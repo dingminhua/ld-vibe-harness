@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '@/i18n/context';
 import { useTheme } from '@/hooks/useTheme';
+import { useRequestRefresh } from '@/hooks/useReadingRefresh';
+import { useProjectScope } from '@/utils/projectContext';
 import { getLanguageSwitchKey, getOppositeLanguageNameKey, getOppositeLocale, type LocaleKey } from '@/i18n/locales';
 import { NAV_ICONS, OBJECT_TYPE_ICONS } from '@/components/SemanticIcon';
 import ProjectSwitcher from '@/components/ProjectSwitcher';
@@ -92,6 +94,8 @@ interface SidebarProps {
 export default function Sidebar({ collapsed, compact = false, onToggle }: SidebarProps) {
   const { locale, setLocale, t } = useI18n();
   const { mode, cycleTheme } = useTheme();
+  const { reloadProjects } = useProjectScope();
+  const requestRefresh = useRequestRefresh();
   const [visibleTooltip, setVisibleTooltip] = useState<{ key: string; position: TooltipPosition } | null>(null);
   const location = useLocation();
   const federationActive = location.pathname === '/federation' || location.pathname.startsWith('/federation/');
@@ -111,11 +115,25 @@ export default function Sidebar({ collapsed, compact = false, onToggle }: Sideba
   };
   const openInBrowser = () => {
     setVisibleTooltip(null);
+    const w = window as Window & {
+      __LDVH_MCP_APP__?: boolean;
+      __LDVH_MCP_APP_BRIDGE__?: { openExternal?: (subPath: string) => void };
+    };
+    if (w.__LDVH_MCP_APP__ && w.__LDVH_MCP_APP_BRIDGE__?.openExternal) {
+      w.__LDVH_MCP_APP_BRIDGE__.openExternal(`${location.pathname}${location.search}`);
+      return;
+    }
     const { origin, pathname, search } = window.location;
     window.open(`${origin}${pathname}${search}`, '_blank', 'noopener,noreferrer');
   };
   const hardReload = () => {
     setVisibleTooltip(null);
+    const w = window as Window & { __LDVH_MCP_APP__?: boolean };
+    if (w.__LDVH_MCP_APP__) {
+      reloadProjects();
+      requestRefresh();
+      return;
+    }
     const { origin, pathname, search } = window.location;
     const params = new URLSearchParams(search);
     params.set('__reload', String(Date.now()));

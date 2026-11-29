@@ -31,8 +31,8 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 | 交付方式 | 本仓库承载 |
 | :--- | :--- |
 | AI 工作引导 | `rules/AGENTS.md`、`skills/`、`PreInvocation` 注入文本、`agents/` |
-| 确定性工具 | `server/mcp-server.js` 暴露的 36 个 MCP 工具、`cli/ldvh.mjs` |
-| Web 呈现 | `web/` 看板与 `/ldvh/settings` 设置页，经 `server/local-daemon.js` 承载 |
+| 确定性工具 | `server/mcp-server.js` 暴露的 36 个模型可见 MCP 工具（另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
+| Web 呈现 | `web/` 看板与 `/ldvh/settings` 设置页，经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` |
 | Git 机械守护 | 受管辖仓库内的 `commit-msg` / `pre-commit` Git Gate |
 
 ### 1.3 四层防线

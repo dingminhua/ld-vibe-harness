@@ -45,8 +45,11 @@ test("MCP Server 端到端闭环：36 工具列表、管辖判定、CLI 安装�
     await client.connect(transport);
 
     const listRes = await client.listTools();
-    assert.equal(listRes.tools.length, 36, `预期恰好 36 个工具，实际 ${listRes.tools.length}`);
-    const names = new Set(listRes.tools.map((tool) => tool.name));
+    const modelTools = listRes.tools.filter((t) => !(t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app"));
+    const appOnlyTools = listRes.tools.filter((t) => t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app");
+    assert.equal(modelTools.length, 36, `预期恰好 36 个模型可见工具，实际 ${modelTools.length}`);
+    assert.deepEqual(appOnlyTools.map((t) => t.name), ["ldvh_app_api_proxy"]);
+    const names = new Set(modelTools.map((tool) => tool.name));
     for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results"]) {
       assert.equal(names.has(removed), false, `${removed} 已被清理，不应再出现`);
     }
@@ -70,7 +73,7 @@ test("MCP Server 端到端闭环：36 工具列表、管辖判定、CLI 安装�
       assert.equal(names.has(`ldvh_spark_${op}`), false, `ldvh_spark_${op} 已更名为 ldvh_intent_${op}`);
       assert.equal(names.has(`ldvh_subgoal_${op}`), false, `ldvh_subgoal_${op} 已更名为 ldvh_milestone_${op}`);
     }
-    for (const tool of listRes.tools) {
+    for (const tool of modelTools) {
       assert.equal(tool.inputSchema?.type, "object", `${tool.name} 缺少 object inputSchema`);
       assert.ok(tool.inputSchema?.properties?._ldvh_context, `${tool.name} 缺少 _ldvh_context 属性`);
     }

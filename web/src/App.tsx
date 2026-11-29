@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Navigate, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { I18nProvider } from '@/i18n/context';
 import Layout from '@/components/Layout';
 import CognitionCenter from '@/pages/CognitionCenter';
@@ -42,16 +42,75 @@ function AppRoutes() {
   );
 }
 
+type McpNavigatePayload = { page?: string | null; projectId?: string | null };
+type LdvhMcpWindow = Window & {
+  __LDVH_MCP_APP__?: boolean;
+  __LDVH_INITIAL_ROUTE__?: string;
+  __LDVH_PENDING_NAV__?: McpNavigatePayload | null;
+};
+
+function McpNavigateBridge() {
+  const navigate = useNavigate();
+  const { selectProject } = useProjectScope();
+
+  useEffect(() => {
+    const w = window as LdvhMcpWindow;
+    if (w.__LDVH_MCP_APP__ !== true) return;
+
+    const applyNav = (detail?: McpNavigatePayload | null) => {
+      if (!detail || typeof detail !== 'object') return;
+      if (typeof detail.projectId === 'string' && detail.projectId.trim()) {
+        selectProject(detail.projectId.trim());
+      }
+      if (typeof detail.page === 'string' && detail.page.trim()) {
+        const cleanPage = detail.page.trim().replace(/^\/+/, '');
+        if (cleanPage) {
+          navigate(`/${cleanPage}`);
+        }
+      }
+    };
+
+    if (w.__LDVH_PENDING_NAV__) {
+      const pending = w.__LDVH_PENDING_NAV__;
+      w.__LDVH_PENDING_NAV__ = null;
+      applyNav(pending);
+    }
+
+    const handler = (event: Event) => {
+      const customEvent = event as CustomEvent<McpNavigatePayload>;
+      applyNav(customEvent.detail);
+    };
+    window.addEventListener('ldvh:mcp-navigate', handler);
+    return () => window.removeEventListener('ldvh:mcp-navigate', handler);
+  }, [navigate, selectProject]);
+
+  return null;
+}
+
 export default function App() {
+  const w = typeof window !== 'undefined' ? (window as LdvhMcpWindow) : undefined;
+  const isMcpApp = w?.__LDVH_MCP_APP__ === true;
+  const inner = (
+    <I18nProvider>
+      <ProjectScopeProvider>
+        <RouteMemoryReporter />
+        <McpNavigateBridge />
+        <AppRoutes />
+      </ProjectScopeProvider>
+    </I18nProvider>
+  );
+
+  if (isMcpApp) {
+    return (
+      <MemoryRouter initialEntries={[w?.__LDVH_INITIAL_ROUTE__ || '/']}>
+        {inner}
+      </MemoryRouter>
+    );
+  }
+
   return (
     <BrowserRouter basename={(import.meta.env?.BASE_URL ?? '/').replace(/\/+$/, '') || '/'}>
-      <I18nProvider>
-        <ProjectScopeProvider>
-          { }
-          <RouteMemoryReporter />
-          <AppRoutes />
-        </ProjectScopeProvider>
-      </I18nProvider>
+      {inner}
     </BrowserRouter>
   );
 }
@@ -61,6 +120,8 @@ function RouteMemoryReporter() {
   const { selectedProjectId } = useProjectScope();
   useEffect(() => {
     try {
+      const w = window as LdvhMcpWindow;
+      if (w.__LDVH_MCP_APP__ === true) return;
       if (window.parent !== window) {
         const base = import.meta.env?.BASE_URL ?? '/';
         window.parent.postMessage({

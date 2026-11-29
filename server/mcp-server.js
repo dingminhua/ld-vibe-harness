@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -59,6 +59,45 @@ const DASHBOARD_TOOL_DEFINITION = Object.freeze({
         { type: "aux_pane", title: "LDVH" },
         { type: "global", title: "LDVH" },
       ],
+    },
+  },
+});
+
+const APP_API_PROXY_TOOL_NAME = "ldvh_app_api_proxy";
+const APP_API_PROXY_ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
+const APP_API_PROXY_MAX_BYTES = 4 * 1024 * 1024;
+
+const APP_API_PROXY_TOOL_DEFINITION = Object.freeze({
+  name: APP_API_PROXY_TOOL_NAME,
+  description: "供 LDVH MCP App 前端内部调用的本地看板 API 代理工具（模型不可见）。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      method: {
+        type: "string",
+        enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+        description: "HTTP 请求方法。",
+      },
+      path: {
+        type: "string",
+        description: "必须以 /ldvh/api 开头的相对路径及查询串。",
+      },
+      headers: {
+        type: "object",
+        additionalProperties: { type: "string" },
+        description: "可选请求头。",
+      },
+      body: {
+        type: "string",
+        description: "可选请求体文本。",
+      },
+    },
+    required: ["path"],
+    additionalProperties: false,
+  },
+  _meta: {
+    ui: {
+      visibility: ["app"],
     },
   },
 });
@@ -198,6 +237,7 @@ export async function createLdvhMcpServer(options = {}) {
       inputSchema: buildMcpInputSchema(descriptor),
     }));
     tools.push(DASHBOARD_TOOL_DEFINITION);
+    tools.push(APP_API_PROXY_TOOL_DEFINITION);
     return { tools };
   });
 
@@ -234,6 +274,104 @@ export async function createLdvhMcpServer(options = {}) {
         },
         content: [{ type: "text", text: lines.join("\n") }],
       };
+    }
+
+    if (toolName === APP_API_PROXY_TOOL_NAME) {
+      if (!daemon?.webUrl) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "LDVH 本地 Web 服务未启用，无法代理 API 请求。" }],
+        };
+      }
+      const args = request?.params?.arguments && typeof request.params.arguments === "object"
+        ? request.params.arguments
+        : {};
+      const rawMethod = typeof args.method === "string" ? args.method.trim().toUpperCase() : "GET";
+      if (!APP_API_PROXY_ALLOWED_METHODS.has(rawMethod)) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `不支持的 HTTP 方法: ${rawMethod}` }],
+        };
+      }
+      const rawPath = typeof args.path === "string" ? args.path.trim() : "";
+      if (
+        !rawPath.startsWith("/ldvh/api")
+        || rawPath.includes("\0")
+        || rawPath.includes("://")
+        || rawPath.includes("\\")
+        || rawPath.includes("..")
+      ) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `非法代理路径（必须为安全的 /ldvh/api 相对路径）: ${rawPath}` }],
+        };
+      }
+      const daemonOrigin = new URL(daemon.webUrl).origin;
+      let targetUrl;
+      try {
+        targetUrl = new URL(rawPath, daemonOrigin);
+      } catch {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `无法解析代理路径: ${rawPath}` }],
+        };
+      }
+      if (
+        targetUrl.origin !== daemonOrigin
+        || (targetUrl.pathname !== "/ldvh/api" && !targetUrl.pathname.startsWith("/ldvh/api/"))
+      ) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `代理目标越界被拒绝: ${targetUrl.toString()}` }],
+        };
+      }
+      const forwardHeaders = {
+        origin: daemonOrigin,
+        referer: `${daemonOrigin}/ldvh/`,
+      };
+      if (args.headers && typeof args.headers === "object") {
+        for (const [k, v] of Object.entries(args.headers)) {
+          const lower = String(k).toLowerCase();
+          if ((lower === "content-type" || lower === "accept") && typeof v === "string") {
+            forwardHeaders[lower] = v;
+          }
+        }
+      }
+      const hasBody = rawMethod !== "GET" && rawMethod !== "HEAD" && typeof args.body === "string";
+      try {
+        const upstream = await fetch(targetUrl.toString(), {
+          method: rawMethod,
+          headers: forwardHeaders,
+          body: hasBody ? args.body : undefined,
+        });
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        if (buf.byteLength > APP_API_PROXY_MAX_BYTES) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: `代理响应体积超出限制 (${buf.byteLength} bytes)` }],
+          };
+        }
+        const contentType = upstream.headers.get("content-type") ?? "application/json; charset=utf-8";
+        const isText = /^(text\/|application\/json|application\/javascript|application\/xml|image\/svg\+xml)/i.test(contentType)
+          || /charset=/i.test(contentType);
+        const bodyText = isText ? buf.toString("utf8") : buf.toString("base64");
+        return {
+          isError: false,
+          structuredContent: {
+            status: upstream.status,
+            statusText: upstream.statusText,
+            contentType,
+            body: bodyText,
+            isBase64: !isText,
+          },
+          content: [{ type: "text", text: JSON.stringify({ status: upstream.status, contentType }) }],
+        };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `代理请求本地看板失败: ${String(error?.message ?? error)}` }],
+        };
+      }
     }
 
     const descriptor = registry.tools.get(toolName);
@@ -282,6 +420,11 @@ export async function createLdvhMcpServer(options = {}) {
         name: "LDVH 治理看板",
         description: "LDVH 本地治理看板与设置面板（Antigravity MCP App）",
         mimeType: LDVH_APP_MIME_TYPE,
+        _meta: {
+          ui: {
+            prefersBorder: false,
+          },
+        },
       },
     ],
   }));
@@ -293,7 +436,8 @@ export async function createLdvhMcpServer(options = {}) {
     }
     const baseWebUrl = daemon?.webUrl ?? null;
     const daemonOrigin = baseWebUrl ? new URL(baseWebUrl).origin : null;
-    const html = buildLdvhMcpAppHtml({ webUrl: baseWebUrl, origin: daemonOrigin });
+    const distDir = join(options.repoRoot ?? REPO_ROOT, "web", "dist");
+    const html = buildLdvhMcpAppHtml({ webUrl: baseWebUrl, origin: daemonOrigin, distDir });
     return {
       contents: [
         {
@@ -303,10 +447,6 @@ export async function createLdvhMcpServer(options = {}) {
           _meta: {
             ui: {
               prefersBorder: false,
-              csp: {
-                frameDomains: daemonOrigin ? [daemonOrigin] : [],
-                connectDomains: daemonOrigin ? [daemonOrigin] : [],
-              },
             },
           },
         },

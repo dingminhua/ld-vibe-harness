@@ -12,7 +12,7 @@
 - 同步核心稳定性与体验改进：
   - 修复 Codex JSON Schema `title` 关键字冲突，取消 `ask-text` 200 字符长度截断限制。
   - Git Gate 去除 `git diff --cached --binary` 避免大二进制文件 `ENOBUFS`，补充 `parseHookPaths` 失效路径自检、署名来源追踪与 `serves` 存量字段平滑清除。
-  - 看板新增预编译直跑产物（`web/api-js` + `web/shared-js`）、聚焦页项目/分支两级条、分面计数、`/api` 来源安全栅栏（放行本机与私有局域网 IPv4）及无管辖项目 `503` 降级响应。
+  - 看板新增预编译直跑产物（`web/api-js` + `web/shared-js`）、聚焦页项目/分支两级条、分面计数、`/api` 来源安全栅栏（放行本机与私有局域网 IPv4 及本地内嵌 iframe）与无管辖项目 `503` 降级响应；MCP App（`ui://ldvh/app.html`）改为单文件自包含打包并通过 app-only `ldvh_app_api_proxy` 转发 API，支持远程 `antigravity.google.com` 全功能直接访问。
 
 
 ## 2.0.0

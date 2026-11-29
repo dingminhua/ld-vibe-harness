@@ -225,24 +225,32 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     assert.ok(types.includes("aux_pane"), "entrypoints 缺少 aux_pane");
     assert.ok(types.includes("global"), "entrypoints 缺少 global");
 
+    const proxyTool = listToolsRes.tools.find((t) => t.name === "ldvh_app_api_proxy");
+    assert.ok(proxyTool, "未在 tools/list 中发现 ldvh_app_api_proxy");
+    assert.deepEqual(proxyTool._meta?.ui?.visibility, ["app"]);
+
     // 2. resources/list 包含 ui://ldvh/app.html
     const listResourcesRes = await client.listResources();
     const appResource = listResourcesRes.resources.find((r) => r.uri === "ui://ldvh/app.html");
     assert.ok(appResource, "resources/list 缺少 ui://ldvh/app.html");
     assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
 
-    // 3. resources/read 返回合法 MCP App HTML 与 CSP frameDomains
+    // 3. resources/read 返回单文件自包含 MCP App HTML（无 iframe、无地址栏、< 10 MiB）
     const readRes = await client.readResource({ uri: "ui://ldvh/app.html" });
     assert.equal(readRes.contents.length, 1);
     const content = readRes.contents[0];
     assert.equal(content.mimeType, "text/html;profile=mcp-app");
-    assert.match(content.text, /ui\/initialize/);
+    assert.equal(content._meta?.ui?.prefersBorder, false);
+    assert.doesNotMatch(content.text, /<iframe/i);
     assert.doesNotMatch(content.text, /ldvh-toolbar/);
-    assert.match(content.text, /referrerpolicy="strict-origin-when-cross-origin"/);
-    assert.match(content.text, /src="http:\/\/127\.0\.0\.1:\d+\/ldvh\/"/);
-    const frameDomains = content._meta?.ui?.csp?.frameDomains ?? [];
-    assert.equal(frameDomains.length, 1);
-    assert.match(frameDomains[0], /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.match(content.text, /ui\/initialize/);
+    assert.match(content.text, /ldvh_app_api_proxy/);
+    assert.match(content.text, /__LDVH_MCP_APP__/);
+    assert.match(content.text, /<div id="root"><\/div>/);
+    assert.match(content.text, /<style>/);
+    assert.match(content.text, /<script type="module">/);
+    assert.doesNotMatch(content.text, /\/ldvh\/assets\/ldvh-plugin-icon/);
+    assert.ok(Buffer.byteLength(content.text, "utf8") < 10 * 1024 * 1024, "单文件 HTML 体积不得超过 10 MiB");
 
     // 4. callTool ldvh_open_dashboard({}) 与 ({ page: "settings" }) 返回真实可访问回环 URL
     const rootCallRes = await client.callTool({
@@ -250,7 +258,9 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
       arguments: {},
     });
     assert.equal(rootCallRes.isError, false);
-    assert.equal(rootCallRes.structuredContent?.webUrl, `${frameDomains[0]}/ldvh/`);
+    const rootWebUrl = rootCallRes.structuredContent?.webUrl;
+    assert.match(rootWebUrl, /^http:\/\/127\.0\.0\.1:\d+\/ldvh\/$/);
+    const daemonOrigin = new URL(rootWebUrl).origin;
 
     const callRes = await client.callTool({
       name: "ldvh_open_dashboard",
@@ -258,8 +268,26 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     });
     assert.equal(callRes.isError, false);
     const webUrl = callRes.structuredContent?.webUrl;
-    assert.equal(webUrl, `${frameDomains[0]}/ldvh/settings`);
+    assert.equal(webUrl, `${daemonOrigin}/ldvh/settings`);
     assert.ok(Array.isArray(callRes.structuredContent?.lanUrls));
+
+    // 5. callTool ldvh_app_api_proxy 正反例校验
+    const proxyOk = await client.callTool({
+      name: "ldvh_app_api_proxy",
+      arguments: { method: "GET", path: "/ldvh/api/health" },
+    });
+    assert.equal(proxyOk.isError, false);
+    assert.equal(proxyOk.structuredContent?.status, 200);
+    const proxyJson = JSON.parse(proxyOk.structuredContent?.body ?? "{}");
+    assert.equal(proxyJson.ok, true);
+
+    for (const badPath of ["/etc/passwd", "http://evil.com/ldvh/api/health", "/ldvh/api/../health"]) {
+      const proxyBad = await client.callTool({
+        name: "ldvh_app_api_proxy",
+        arguments: { method: "GET", path: badPath },
+      });
+      assert.equal(proxyBad.isError, true, `非法路径应被拒绝: ${badPath}`);
+    }
 
     const pageResp = await fetch(webUrl);
     assert.equal(pageResp.status, 200);
