@@ -1,7 +1,7 @@
 {
   "name": "ld-vibe-harness",
   "version": "2.0.0",
-  "description": "LD Vibe Harness (LDVH)：让 AI 编程对齐 Vibe、协调 Coding 的多宿主通用治理插件（Antigravity / Codex / Claude Code / DSH）。",
+  "description": "LD Vibe Harness（LDVH）是 LaoDing 基于长期 AI 协作开发经验所作的探索：对齐 Vibe、协调 Coding，为 Human 与 AI 协同推进长期项目提供清晰边界、可靠依据与可复用的经验、规则和能力（支持 Antigravity / Codex / Claude Code / DSH）。",
   "keywords": [
     "ldvh",
     "ld-vibe-harness",
@@ -22,7 +22,7 @@
     "node": ">=22.15.0"
   },
   "license": "MIT",
-  "author": "dingminhua",
+  "author": "LaoDing <https://github.com/dingminhua>",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dingminhua/ld-vibe-harness.git"

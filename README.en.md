@@ -1,6 +1,8 @@
 # LDVH · LD Vibe Harness
 
-> **Align the vibe, coordinate the coding** — an open-source governance plugin for AI-assisted programming, across hosts.
+> **Align the vibe, coordinate the coding** — an open-source multi-host governance harness for AI-assisted programming.
+
+**LD Vibe Harness** (**LDVH**) is an exploration by LaoDing grounded in long-term AI-assisted software development. It provides clear boundaries, reliable grounds, and reusable experience, rules, and capabilities for Humans and AI working together on long-running projects—keeping work continuous and helping projects grow steadily more stable, controllable, and efficient through real accumulation.
 
 Two chronic problems with AI coding:
 

@@ -1,9 +1,9 @@
 {
   "version": "2.0.0",
   "name": "ldvh",
-  "description": "LD Vibe Harness：对齐 Vibe、协调 Coding。为 AI 编程提供受管辖项目、七类事实源、双源召回、人工门禁、独立代理审核复核、经验积累与摩擦销账。",
+  "description": "LD Vibe Harness（LDVH）：LaoDing 基于长期 AI 协作开发经验的探索。对齐 Vibe、协调 Coding，为 Human 与 AI 协同推进长期项目提供清晰边界、可靠依据与可复用的经验、规则和能力。",
   "author": {
-    "name": "dingminhua",
+    "name": "LaoDing",
     "url": "https://github.com/dingminhua"
   },
   "homepage": "https://github.com/dingminhua/ld-vibe-harness",
@@ -15,8 +15,8 @@
   "interface": {
     "displayName": "LDVH",
     "shortDescription": "对齐 Vibe、协调 Coding 的项目治理插件",
-    "longDescription": "LDVH 为 AI 编程补上工程缰绳：用随仓库走的受控事实源记住项目目标、规范、经验与摩擦；每轮自动召回相关规则；高风险写入必须经 Human 确认；复杂任务可安排独立代理审核方案与复核结果；Git Gate 在提交时做终闸校验；并提供本地 Web 看板。",
-    "developerName": "dingminhua",
+    "longDescription": "LD Vibe Harness 是 LaoDing 基于长期 AI 协作开发经验所作的一种探索，为 Human 与 AI 协同推进长期项目提供清晰边界、可靠依据和可复用的经验、规则与能力，帮助工作持续接续，并为项目在实际积累中逐步变得更稳定、更可控、更高效创造条件，简称为 LDVH。",
+    "developerName": "LaoDing",
     "category": "Engineering",
     "capabilities": ["Interactive", "Read", "Write"],
     "websiteURL": "https://github.com/dingminhua/ld-vibe-harness",
