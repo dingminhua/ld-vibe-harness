@@ -234,6 +234,9 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     const content = readRes.contents[0];
     assert.equal(content.mimeType, "text/html;profile=mcp-app");
     assert.match(content.text, /ui\/initialize/);
+    assert.match(content.text, /ui\/open-link/);
+    assert.match(content.text, /ldvh-open-external-btn/);
+    assert.match(content.text, /referrerpolicy="strict-origin-when-cross-origin"/);
     assert.match(content.text, /http:\/\/127\.0\.0\.1:\d+\/ldvh/);
     const frameDomains = content._meta?.ui?.csp?.frameDomains ?? [];
     assert.equal(frameDomains.length, 1);
@@ -425,7 +428,39 @@ test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域�
     const crossSite = await fetch(`${base}/ldvh/api/cognition`, {
       headers: { "Sec-Fetch-Site": "cross-site" },
     });
-    assert.equal(crossSite.status, 403, "cross-site 请求应被拒绝");
+    assert.equal(crossSite.status, 403, "无来源的 cross-site 请求应被拒绝");
+
+    const embeddedIframeGet = await fetch(`${base}/ldvh/api/cognition`, {
+      headers: {
+        "Sec-Fetch-Site": "cross-site",
+        Referer: `${base}/ldvh/`,
+      },
+    });
+    assert.equal(embeddedIframeGet.status, 503, "内嵌同源 iframe 的 cross-site GET 请求应放行（无项目时透传到 503）");
+
+    const embeddedIframePostOrigin = await fetch(`${base}/ldvh/api/cognition`, {
+      headers: {
+        "Sec-Fetch-Site": "cross-site",
+        Origin: base,
+      },
+    });
+    assert.equal(embeddedIframePostOrigin.status, 503, "内嵌同源 iframe 带本机 Origin 的 cross-site 请求应放行");
+
+    const evilCrossSiteOrigin = await fetch(`${base}/ldvh/api/cognition`, {
+      headers: {
+        "Sec-Fetch-Site": "cross-site",
+        Origin: "https://evil.example.com",
+      },
+    });
+    assert.equal(evilCrossSiteOrigin.status, 403, "外部 Origin 的 cross-site 请求应被拒绝");
+
+    const evilCrossSiteReferer = await fetch(`${base}/ldvh/api/cognition`, {
+      headers: {
+        "Sec-Fetch-Site": "cross-site",
+        Referer: "https://evil.example.com/pwn",
+      },
+    });
+    assert.equal(evilCrossSiteReferer.status, 403, "外部 Referer 的 cross-site 请求应被拒绝");
 
     const { default: expressApp } = await import("../web/api-js/app.js");
     const http = await import("node:http");

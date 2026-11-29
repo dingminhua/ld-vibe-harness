@@ -76,12 +76,38 @@ function isAllowedHostHeader(rawHost: string): boolean {
   return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
 }
 
+function isAllowedOriginOrReferer(rawUrl: string): boolean {
+  if (!rawUrl) return false
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    return isAllowedHostHeader(parsed.host)
+  } catch {
+    return false
+  }
+}
+
 app.use('/api', (req: Request, res: Response, next: NextFunction): void => {
   const host = String(req.headers.host ?? '')
-  const secFetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase()
-  if (!isAllowedHostHeader(host) || secFetchSite === 'cross-site') {
+  if (!isAllowedHostHeader(host)) {
     res.status(403).json({ ok: false, error: 'forbidden origin' })
     return
+  }
+  const origin = String(req.headers.origin ?? '').trim()
+  if (origin && !isAllowedOriginOrReferer(origin)) {
+    res.status(403).json({ ok: false, error: 'forbidden origin' })
+    return
+  }
+  const secFetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase()
+  if (secFetchSite === 'cross-site') {
+    const referer = String(req.headers.referer ?? '').trim()
+    const isLocalEmbedded = origin
+      ? isAllowedOriginOrReferer(origin)
+      : isAllowedOriginOrReferer(referer)
+    if (!isLocalEmbedded) {
+      res.status(403).json({ ok: false, error: 'forbidden origin' })
+      return
+    }
   }
   next()
 })
