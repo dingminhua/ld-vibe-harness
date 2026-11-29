@@ -1,6 +1,7 @@
 {
   "name": "ld-vibe-harness",
-  "version": "2.0.0",
+  "displayName": "LD Vibe Harness (LDVH)",
+  "version": "0.1.0",
   "description": "LD Vibe Harness（LDVH）是 LaoDing 基于长期 AI 协作开发经验所作的探索：对齐 Vibe、协调 Coding，为 Human 与 AI 协同推进长期项目提供清晰边界、可靠依据与可复用的经验、规则和能力（支持 Antigravity / Codex / Claude Code / DSH）。",
   "keywords": [
     "ldvh",
@@ -11,7 +12,8 @@
     "antigravity",
     "codex",
     "claude-code",
-    "dsh"
+    "dsh",
+    "dsh-plugin"
   ],
   "homepage": "https://github.com/dingminhua/ld-vibe-harness#readme",
   "bugs": {
@@ -23,6 +25,19 @@
   },
   "license": "MIT",
   "author": "LaoDing <https://github.com/dingminhua>",
+  "copyright": "Copyright (c) 2026 LaoDing",
+  "icon": "assets/ldvh-plugin-icon-128.png",
+  "main": "./adapters/dsh/index.js",
+  "exports": {
+    ".": "./adapters/dsh/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dingminhua/ld-vibe-harness.git"
@@ -30,6 +45,36 @@
   "bin": {
     "ldvh": "./cli/ldvh.mjs"
   },
+  "files": [
+    "plugin.json",
+    "mcp_config.json",
+    "hooks.json",
+    ".mcp.json",
+    ".codex-plugin/plugin.json",
+    ".claude-plugin/plugin.json",
+    "cordis.patch.yml",
+    "lib",
+    "server",
+    "hooks",
+    "cli",
+    "adapters",
+    "skills",
+    "agents",
+    "rules",
+    "specs",
+    "assets/ldvh-plugin-icon-128.png",
+    "assets/ldvh-plugin-icon-64.png",
+    "web/dist",
+    "web/api-js",
+    "web/shared-js",
+    "web/package.json",
+    "docs/ARCHITECTURE.md",
+    "docs/PRIVACY.md",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
     "yaml": "^2.8.1"
@@ -43,6 +88,9 @@
     "test": "node --test test/*.test.mjs",
     "lint": "eslint .",
     "mcp": "node server/mcp-server.js",
-    "build:web": "cd web && pnpm run build:dsh"
+    "build:web": "pnpm --dir web run build:dsh",
+    "check:pii": "node scripts/check-pii.mjs",
+    "prepack": "npm run build:web && node scripts/check-pii.mjs",
+    "check": "npm run lint && npm run build:web && npm run check:pii && npm test"
   }
 }

@@ -29,9 +29,22 @@ test("适配器契约：三宿主齐全且都满足契约，未知宿主返回 n
 });
 
 test("行业清单：六份根清单与 DSH 子包清单都是合法 JSON 且关键字段齐全", async () => {
+  const root = await readJson("package.json");
+  assert.equal(root.version, "0.1.0");
+  assert.equal(root.copyright, "Copyright (c) 2026 LaoDing");
+  assert.equal(root.dsh?.bundle?.patch, "./cordis.patch.yml");
+  assert.ok(Array.isArray(root.files) && root.files.includes("docs/PRIVACY.md") && root.files.includes("web/dist"));
+  assert.equal(JSON.stringify(root.dependencies ?? {}).includes("@deepseek-ai"), false, "根仓不得依赖 @deepseek-ai/*");
+
+  const license = await readFile(join(REPO_ROOT, "LICENSE"), "utf8");
+  assert.match(license, /Copyright \(c\) 2026 LaoDing/);
+
+  const changelog = await readFile(join(REPO_ROOT, "CHANGELOG.md"), "utf8");
+  assert.ok(changelog.includes(`## [${root.version}]`), `CHANGELOG.md 缺少 ## [${root.version}] 条目`);
+
   const antigravity = await readJson("plugin.json");
   assert.equal(antigravity.name, "ldvh");
-  assert.equal(antigravity.version, "2.0.0");
+  assert.equal(antigravity.version, root.version);
 
   const mcp = await readJson("mcp_config.json");
   assert.ok(mcp.mcpServers?.ldvh?.args?.[0]?.includes("server/mcp-server.js"));
@@ -42,7 +55,7 @@ test("行业清单：六份根清单与 DSH 子包清单都是合法 JSON 且关
 
   const codex = await readJson(".codex-plugin/plugin.json");
   assert.equal(codex.name, "ldvh");
-  assert.equal(codex.version, "2.0.0");
+  assert.equal(codex.version, root.version);
   assert.equal(codex.skills, "./skills/");
   assert.equal(codex.mcpServers, "./.mcp.json");
   assert.ok(codex.interface?.displayName);
@@ -55,16 +68,12 @@ test("行业清单：六份根清单与 DSH 子包清单都是合法 JSON 且关
 
   const claude = await readJson(".claude-plugin/plugin.json");
   assert.equal(claude.name, "ldvh");
-  assert.equal(claude.version, "2.0.0");
+  assert.equal(claude.version, root.version);
 
   const dsh = await readJson("adapters/dsh/package.json");
-  assert.equal(dsh.version, "2.0.0");
+  assert.equal(dsh.version, root.version);
   assert.equal(dsh.main, "./index.js");
   assert.equal(dsh.dsh?.bundle?.patch, "./cordis.patch.yml");
-
-  const root = await readJson("package.json");
-  assert.equal(root.version, "2.0.0");
-  assert.equal(JSON.stringify(root.dependencies ?? {}).includes("@deepseek-ai"), false, "根仓不得依赖 @deepseek-ai/*");
 });
 
 test("3 个通用 skills 与 4 个子代理说明存在且带 frontmatter", async () => {
@@ -91,7 +100,7 @@ test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清�
     for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js"]) {
       await writeFile(join(target, "lib", stale), "// stale\n", "utf8");
     }
-    await writeFile(join(target, "plugin.json"), JSON.stringify({ name: "ldvh", version: "0.1.0" }), "utf8");
+    await writeFile(join(target, "plugin.json"), JSON.stringify({ name: "ldvh", version: "0.0.1-stale" }), "utf8");
     const before = await adapter.inspect({ repoRoot: REPO_ROOT, targetDir: target });
     assert.equal(before.upToDate, false);
     assert.equal(before.obsoleteFiles.length, 3);

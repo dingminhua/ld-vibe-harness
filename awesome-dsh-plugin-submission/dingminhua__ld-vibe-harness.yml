@@ -1,0 +1,7 @@
+url: https://github.com/dingminhua/ld-vibe-harness
+name: dingminhua/ld-vibe-harness
+category: workflow
+icon: https://raw.githubusercontent.com/dingminhua/ld-vibe-harness/main/assets/ldvh-plugin-icon-128.png
+description:
+  en: An exploration by LaoDing grounded in long-term AI-assisted development—aligning vibe and coordinating coding with structured repository-backed facts, dual-source recall, Human Gates, optional peer-review subagents, Git Gate, and a local/remote Web dashboard across Antigravity, Codex, DSH, and Claude Code.
+  zh: LD Vibe Harness（LDVH）是 LaoDing 基于长期 AI 协作开发经验所作的探索：对齐 Vibe、协调 Coding，提供随仓库走的七类结构化事实源、每轮双源召回、高风险人工门禁、可选独立代理审查复核、Git Gate 与本地/远程 Web 看板（支持 Antigravity / Codex / DSH / Claude Code）。

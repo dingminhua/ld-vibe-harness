@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,13 @@ import {
 } from "./mcp-app-html.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const PACKAGE_VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version || "0.1.0";
+  } catch {
+    return "0.1.0";
+  }
+})();
 
 const CONTEXT_PROPERTY_SCHEMA = Object.freeze({
   type: "object",
@@ -226,7 +234,7 @@ export async function createLdvhMcpServer(options = {}) {
   }
 
   const server = new Server(
-    { name: "ld-vibe-harness", version: "2.0.0" },
+    { name: "ld-vibe-harness", version: PACKAGE_VERSION },
     { capabilities: { tools: {}, resources: {} } },
   );
 

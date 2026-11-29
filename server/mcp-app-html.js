@@ -6,6 +6,14 @@ export const LDVH_APP_RESOURCE_URI = "ui://ldvh/app.html";
 export const LDVH_APP_MIME_TYPE = "text/html;profile=mcp-app";
 
 const DEFAULT_DIST_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "web", "dist");
+const PACKAGE_VERSION = (() => {
+  try {
+    const pkgPath = resolve(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+    return JSON.parse(readFileSync(pkgPath, "utf8")).version || "0.1.0";
+  } catch {
+    return "0.1.0";
+  }
+})();
 const ASSET_MIME_MAP = Object.freeze({
   ".png": "image/png",
   ".svg": "image/svg+xml",
@@ -451,7 +459,7 @@ function buildBridgeScript(safeBaseUrl, safeOrigin) {
       method: "ui/initialize",
       params: {
         protocolVersion: "2026-01-26",
-        appInfo: { name: "ld-vibe-harness", version: "2.0.0" },
+        appInfo: { name: "ld-vibe-harness", version: ${JSON.stringify(PACKAGE_VERSION)} },
         appCapabilities: {}
       }
     }, "*");

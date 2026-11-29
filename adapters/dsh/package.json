@@ -1,6 +1,6 @@
 {
   "name": "ldvh-dsh-adapter",
-  "version": "2.0.0",
+  "version": "0.1.0",
   "description": "LDVH 的 DSH 宿主薄适配层：把 ld-vibe-harness 核心作为一个 Cordis 插件接入 DSH。",
   "private": true,
   "license": "MIT",

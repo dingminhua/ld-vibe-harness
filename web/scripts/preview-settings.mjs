@@ -125,7 +125,7 @@ const PROJECTS = {
 		projects: [{
 			id: 'dsh-ldvh',
 			name: 'dsh-ldvh',
-			path: '/Users/dmh2002/DshProject/dsh-ldvh',
+			path: '/Users/you/projects/demo-repo',
 			color: 'emerald',
 			status: { factSource: { state: 'ready' }, hook: { state: 'managed' } },
 		}],

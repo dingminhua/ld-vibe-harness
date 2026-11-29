@@ -1,6 +1,28 @@
-# LDVH · LD Vibe Harness
+<p align="center">
+  <img src="assets/ldvh-plugin-icon-128.png" width="88" alt="LDVH 图标" />
+</p>
 
-> **对齐 Vibe，协调 Coding** —— 开源的多宿主 AI 协作治理框架。
+<h1 align="center">LDVH · LD Vibe Harness</h1>
+
+<p align="center"><b>对齐 Vibe，协调 Coding —— 开源的多宿主 AI 协作治理框架。</b></p>
+
+<p align="center">
+  <a href="README.en.md">English</a> ·
+  <a href="#支持的宿主">支持的宿主</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#web-看板">Web 看板</a> ·
+  <a href="CHANGELOG.md">更新日志</a> ·
+  <a href="RELEASING.md">发布流程</a> ·
+  <a href="https://github.com/dingminhua/ld-vibe-harness/issues">问题反馈</a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/ld-vibe-harness"><img src="https://img.shields.io/npm/v/ld-vibe-harness?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/ld-vibe-harness"><img src="https://img.shields.io/npm/d18m/ld-vibe-harness?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
+  <a href="https://github.com/dingminhua/ld-vibe-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dingminhua/ld-vibe-harness/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dingminhua/ld-vibe-harness?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/dingminhua/ld-vibe-harness/stargazers"><img src="https://img.shields.io/github/stars/dingminhua/ld-vibe-harness?style=flat-square" alt="GitHub stars"></a>
+</p>
 
 **LD Vibe Harness** 是 LaoDing 基于长期 AI 协作开发经验所作的一种探索，为 Human 与 AI 协同推进长期项目提供清晰边界、可靠依据和可复用的经验、规则与能力，帮助工作持续接续，并为项目在实际积累中逐步变得更稳定、更可控、更高效创造条件，简称为 **LDVH**。
 
@@ -109,6 +131,8 @@ npm run lint
 npm test
 ```
 
-## 许可
+## 隐私、发布与许可
 
-MIT。旧版代码保留在分支 `backup/main-legacy`。
+- **隐私与数据边界**：全本地运行、零遥测，详见 [docs/PRIVACY.md](docs/PRIVACY.md)。
+- **发布流程**：详见 [RELEASING.md](RELEASING.md)。
+- **开源许可**：[MIT](LICENSE)（Copyright (c) 2026 LaoDing）。旧版代码归档在分支 `backup/main-legacy`。

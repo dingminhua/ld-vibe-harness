@@ -1,6 +1,28 @@
-# LDVH · LD Vibe Harness
+<p align="center">
+  <img src="assets/ldvh-plugin-icon-128.png" width="88" alt="LDVH Icon" />
+</p>
 
-> **Align the vibe, coordinate the coding** — an open-source multi-host governance harness for AI-assisted programming.
+<h1 align="center">LDVH · LD Vibe Harness</h1>
+
+<p align="center"><b>Align the vibe, coordinate the coding — an open-source multi-host governance harness for AI-assisted programming.</b></p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> ·
+  <a href="#supported-hosts">Supported Hosts</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#web-dashboard">Web Dashboard</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="RELEASING.md">Releasing</a> ·
+  <a href="https://github.com/dingminhua/ld-vibe-harness/issues">Issues</a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/ld-vibe-harness"><img src="https://img.shields.io/npm/v/ld-vibe-harness?style=flat-square&label=npm&color=cb3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/ld-vibe-harness"><img src="https://img.shields.io/npm/d18m/ld-vibe-harness?style=flat-square&label=downloads&color=cb3837" alt="npm downloads"></a>
+  <a href="https://github.com/dingminhua/ld-vibe-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dingminhua/ld-vibe-harness/ci.yml?branch=main&style=flat-square&label=tests" alt="test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dingminhua/ld-vibe-harness?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/dingminhua/ld-vibe-harness/stargazers"><img src="https://img.shields.io/github/stars/dingminhua/ld-vibe-harness?style=flat-square" alt="GitHub stars"></a>
+</p>
 
 **LD Vibe Harness** (**LDVH**) is an exploration by LaoDing grounded in long-term AI-assisted software development. It provides clear boundaries, reliable grounds, and reusable experience, rules, and capabilities for Humans and AI working together on long-running projects—keeping work continuous and helping projects grow steadily more stable, controllable, and efficient through real accumulation.
 
@@ -69,4 +91,8 @@ npm run lint
 npm test
 ```
 
-MIT licensed.
+## Privacy, Releasing & License
+
+- **Privacy**: Local-first with zero telemetry — see [docs/PRIVACY.md](docs/PRIVACY.md).
+- **Release Flow**: See [RELEASING.md](RELEASING.md) (Chinese).
+- **License**: [MIT](LICENSE) (Copyright (c) 2026 LaoDing). Legacy code lives on `backup/main-legacy`.
