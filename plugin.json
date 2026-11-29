@@ -1,0 +1,15 @@
+{
+  "name": "ldvh",
+  "displayName": "LDVH",
+  "version": "2.0.0",
+  "description": "LD Vibe Harness：对齐 Vibe、协调 Coding。为 AI 编程提供受管辖项目、七类事实源、双源召回、人工门禁、独立代理审核复核、经验积累与摩擦销账。",
+  "logo": "assets/ldvh-plugin-icon-128.png",
+  "author": "dingminhua",
+  "homepage": "https://github.com/dingminhua/ld-vibe-harness",
+  "repository": "https://github.com/dingminhua/ld-vibe-harness",
+  "suggestedPrompts": [
+    "检查当前项目是否受 LDVH 管辖，并展示项目目标与待决定事项",
+    "打开 LDVH 看板，查看当前项目的规范、经验与摩擦",
+    "按受控提交流程预检并提交当前改动"
+  ]
+}

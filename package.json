@@ -1,0 +1,48 @@
+{
+  "name": "ld-vibe-harness",
+  "version": "2.0.0",
+  "description": "LD Vibe Harness (LDVH)：让 AI 编程对齐 Vibe、协调 Coding 的多宿主通用治理插件（Antigravity / Codex / Claude Code / DSH）。",
+  "keywords": [
+    "ldvh",
+    "ld-vibe-harness",
+    "mcp",
+    "ai-coding",
+    "governance",
+    "antigravity",
+    "codex",
+    "claude-code",
+    "dsh"
+  ],
+  "homepage": "https://github.com/dingminhua/ld-vibe-harness#readme",
+  "bugs": {
+    "url": "https://github.com/dingminhua/ld-vibe-harness/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "license": "MIT",
+  "author": "dingminhua",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dingminhua/ld-vibe-harness.git"
+  },
+  "bin": {
+    "ldvh": "./cli/ldvh.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.10.0",
+    "globals": "^17.12.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "eslint .",
+    "mcp": "node server/mcp-server.js",
+    "build:web": "cd web && pnpm run build:dsh"
+  }
+}

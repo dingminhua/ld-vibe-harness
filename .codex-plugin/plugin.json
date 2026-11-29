@@ -1,0 +1,31 @@
+{
+  "version": "2.0.0",
+  "name": "ldvh",
+  "description": "LD Vibe Harness：对齐 Vibe、协调 Coding。为 AI 编程提供受管辖项目、七类事实源、双源召回、人工门禁、独立代理审核复核、经验积累与摩擦销账。",
+  "author": {
+    "name": "dingminhua",
+    "url": "https://github.com/dingminhua"
+  },
+  "homepage": "https://github.com/dingminhua/ld-vibe-harness",
+  "repository": "https://github.com/dingminhua/ld-vibe-harness",
+  "license": "MIT",
+  "keywords": ["ldvh", "governance", "mcp", "ai-coding", "memory", "git-gate"],
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "LDVH",
+    "shortDescription": "对齐 Vibe、协调 Coding 的项目治理插件",
+    "longDescription": "LDVH 为 AI 编程补上工程缰绳：用随仓库走的受控事实源记住项目目标、规范、经验与摩擦；每轮自动召回相关规则；高风险写入必须经 Human 确认；复杂任务可安排独立代理审核方案与复核结果；Git Gate 在提交时做终闸校验；并提供本地 Web 看板。",
+    "developerName": "dingminhua",
+    "category": "Engineering",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "websiteURL": "https://github.com/dingminhua/ld-vibe-harness",
+    "defaultPrompt": [
+      "检查当前项目是否受 LDVH 管辖，并展示项目目标与待决定事项"
+    ],
+    "brandColor": "#10B981",
+    "composerIcon": "./assets/ldvh-plugin-icon-128.png",
+    "logo": "./assets/ldvh-plugin-icon-128.png",
+    "screenshots": []
+  }
+}

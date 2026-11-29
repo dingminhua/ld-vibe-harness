@@ -1,0 +1,577 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { createDataPathResolver, writePluginSettings } from "../lib/data-paths.js";
+import { installProject } from "../lib/governed-projects.js";
+import { readRuns } from "../lib/idle-runlog.js";
+import { findReviewAskDecision, reviewAskFingerprint } from "../lib/review-ask.js";
+import { currentRouteValuesFromShellEnvironment } from "../lib/session-signature.js";
+import { createHookEngine, normalizeLdvhToolName } from "../hooks/hook-engine.js";
+import { startLocalDaemon } from "../server/local-daemon.js";
+import { seedFactCorpus } from "./helpers.mjs";
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const RUNNER_PATH = join(REPO_ROOT, "lib", "git-gate-runner.js");
+
+async function initTempRepo(rootDir) {
+  await execFileAsync("git", ["init", "-b", "main"], { cwd: rootDir });
+  await execFileAsync("git", ["config", "user.email", "test@example.com"], { cwd: rootDir });
+  await execFileAsync("git", ["config", "user.name", "Test User"], { cwd: rootDir });
+  await writeFile(join(rootDir, "README.md"), "# demo\n", "utf8");
+  await execFileAsync("git", ["add", "README.md"], { cwd: rootDir });
+  await execFileAsync("git", ["commit", "-m", "chore: init"], { cwd: rootDir });
+}
+
+function runHookScript(scriptRelPath, payload, env = {}) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(process.execPath, [join(REPO_ROOT, scriptRelPath)], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, ...env },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+    child.on("error", rejectPromise);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        rejectPromise(new Error(`Hook ${scriptRelPath} exited ${code}: ${stderr}`));
+        return;
+      }
+      try {
+        resolvePromise(JSON.parse(stdout.trim() || "{}"));
+      } catch (err) {
+        rejectPromise(new Error(`Invalid JSON from ${scriptRelPath}: ${stdout} (${err.message})`));
+      }
+    });
+    child.stdin.end(JSON.stringify(payload));
+  });
+}
+
+test("hooks.json 合法且全部脚本与子代理文件真实存在", async () => {
+  const raw = await readFile(join(REPO_ROOT, "hooks.json"), "utf8");
+  const parsed = JSON.parse(raw);
+  const spec = parsed["ldvh-governance"];
+  assert.equal(spec.enabled, true);
+
+  const commands = [];
+  for (const ev of ["SessionStart", "PreInvocation", "Stop"]) {
+    assert.ok(Array.isArray(spec[ev]) && spec[ev].length > 0, `缺少 ${ev}`);
+    for (const h of spec[ev]) commands.push(h.command);
+  }
+  for (const ev of ["PreToolUse", "PostToolUse"]) {
+    assert.ok(Array.isArray(spec[ev]) && spec[ev].length > 0, `缺少 ${ev}`);
+    for (const grp of spec[ev]) {
+      assert.equal(typeof grp.matcher, "string");
+      for (const h of grp.hooks) commands.push(h.command);
+    }
+  }
+  for (const cmd of commands) {
+    const m = /node\s+(\.\/hooks\/[^\s]+)/.exec(cmd);
+    assert.ok(m, `命令格式须指向 ./hooks/*.mjs: ${cmd}`);
+    await access(join(REPO_ROOT, m[1]));
+  }
+  for (const agentFile of [
+    "ldvh-pre-action-reviewer.md",
+    "ldvh-post-work-reviewer.md",
+    "ldvh-researcher.md",
+    "ldvh-experience-recorder.md",
+  ]) {
+    await access(join(REPO_ROOT, "agents", agentFile));
+  }
+});
+
+test("normalizeLdvhToolName 兼容裸名与 Antigravity MCP 前缀名", () => {
+  assert.equal(normalizeLdvhToolName("ldvh_spark_write"), "ldvh_spark_write");
+  assert.equal(normalizeLdvhToolName("mcp_ldvh_ldvh_ldvh_spark_write"), "ldvh_spark_write");
+  assert.equal(normalizeLdvhToolName("ldvh_ldvh_ldvh_goal_read"), "ldvh_goal_read");
+  assert.equal(normalizeLdvhToolName("read_file"), null);
+});
+
+test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，且 daemon 严格校验 token", async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-hooks-"));
+  const dataDir = join(sandbox, "plugin-data");
+  const governedDir = join(sandbox, "governed-repo");
+  const plainDir = join(sandbox, "plain-repo");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(governedDir, { recursive: true });
+  await mkdir(plainDir, { recursive: true });
+  await initTempRepo(governedDir);
+  await initTempRepo(plainDir);
+  await seedFactCorpus(governedDir, { pitfallCount: 2 });
+
+  const dataPath = createDataPathResolver(dataDir);
+  const installed = await installProject(
+    dataPath,
+    { id: "demo", path: governedDir },
+    { runnerPath: RUNNER_PATH, workspaceRoot: REPO_ROOT },
+  );
+  assert.equal(installed.ok, true);
+
+  const env = { LDVH_DATA_DIR: dataDir, PLUGIN_ROOT: REPO_ROOT };
+
+  try {
+    // 1) 冷启动路径（尚无 runtime.json）：SessionStart 对未管辖项目静默，对受管辖项目注入引导
+    const coldPlain = await runHookScript(
+      "hooks/session-start.mjs",
+      { conversationId: "c-plain", cwd: plainDir, workspacePaths: [plainDir] },
+      env,
+    );
+    assert.deepEqual(coldPlain, {});
+
+    const coldGov = await runHookScript(
+      "hooks/session-start.mjs",
+      { conversationId: "c-cold", cwd: governedDir, workspacePaths: [governedDir] },
+      env,
+    );
+    assert.ok(Array.isArray(coldGov.injectSteps) && coldGov.injectSteps.length === 1);
+    assert.match(coldGov.injectSteps[0].systemMessage.systemMessage, /governed/);
+    assert.match(coldGov.injectSteps[0].systemMessage.metadata.user_markdown, /LDVH 已接管/);
+
+    // 2) 启动常驻 local-daemon：校验 runtime.json 与未授权 401 拒绝
+    const engine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT, runnerPath: RUNNER_PATH });
+    const daemon = await startLocalDaemon({ dataPath, hookEngine: engine });
+    try {
+      const runtime = JSON.parse(await readFile(daemon.runtimeFile, "utf8"));
+      assert.equal(runtime.port, daemon.port);
+      assert.equal(runtime.token, daemon.token);
+
+      const unauth = await fetch(`http://127.0.0.1:${daemon.port}/hooks/session-start`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(unauth.status, 401);
+
+      // 3) PreInvocation 热路径：首次注入召回 + Norm 目录，同回合相同输入去重，新输入重新注入
+      await writePluginSettings(dataPath, { preActionReviewAskEnabled: true });
+      const inv1 = await runHookScript(
+        "hooks/pre-invocation.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          lastUserInput: "把 34 号规范改名成双源召回",
+          invocationNum: 1,
+        },
+        env,
+      );
+      const inv1Text = inv1.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
+      assert.match(inv1Text, /【双源召回/);
+      assert.match(inv1Text, /【事实规范目录/);
+      assert.match(inv1Text, /行动前审查/);
+
+      const invDup = await runHookScript(
+        "hooks/pre-invocation.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          lastUserInput: "把 34 号规范改名成双源召回",
+          invocationNum: 2,
+        },
+        env,
+      );
+      assert.deepEqual(invDup, {}, "同回合多步调模型不得重复注入召回");
+
+      const invNew = await runHookScript(
+        "hooks/pre-invocation.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          lastUserInput: "修改合成方向规范甲",
+          invocationNum: 3,
+        },
+        env,
+      );
+      assert.ok(invNew.injectSteps?.length === 1);
+
+      // 4) PreToolUse：裸名与前缀名识别、Human Gate force_ask、普通工具 allow、ask_question 守卫
+      const preSpark = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          modelName: "gemini-2.5-pro",
+          toolCall: {
+            name: "mcp_ldvh_ldvh_ldvh_spark_write",
+            args: { action: "create", frontmatter_draft: { title: "测试火花" } },
+          },
+        },
+        env,
+      );
+      assert.equal(preSpark.decision, "force_ask");
+      assert.equal(preSpark.overwrite._ldvh_context.humanApprovedViaHook, true);
+      assert.equal(preSpark.overwrite._ldvh_context.cwd, governedDir);
+      assert.equal(preSpark.overwrite._ldvh_context.modelName, "gemini-2.5-pro");
+
+      const preGoalRead = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          modelName: "gemini-2.5-pro",
+          toolCall: { name: "ldvh_goal_read", args: {} },
+        },
+        env,
+      );
+      assert.equal(preGoalRead.decision, "allow");
+      assert.equal(preGoalRead.overwrite._ldvh_context.humanApprovedViaHook, false);
+
+      // ask_question 200 字符放行、201 字符拒绝
+      const okAsk = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: {
+            name: "ask_question",
+            args: { questions: [{ question: "字".repeat(200), options: ["A", "B"] }] },
+          },
+        },
+        env,
+      );
+      assert.equal(okAsk.decision, "allow");
+
+      const longAsk = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: {
+            name: "ask_question",
+            args: { questions: [{ question: "字".repeat(201), options: ["A", "B"] }] },
+          },
+        },
+        env,
+      );
+      assert.equal(longAsk.decision, "deny");
+
+      // 5) run_command 含 git commit 写入 active-git-session.json 并可被 session-signature 读出
+      const gitCmd = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          modelName: "gemini-2.5-pro",
+          toolCall: {
+            name: "run_command",
+            args: { CommandLine: "git commit -F msg.txt" },
+          },
+        },
+        env,
+      );
+      assert.equal(gitCmd.decision, "allow");
+      const origPluginData = process.env.LDVH_DATA_DIR;
+      process.env.LDVH_DATA_DIR = dataDir;
+      try {
+        const route = await currentRouteValuesFromShellEnvironment();
+        assert.equal(route.ok, true);
+        assert.equal(route.value.model, "gemini-2.5-pro");
+      } finally {
+        if (origPluginData === undefined) delete process.env.LDVH_DATA_DIR;
+        else process.env.LDVH_DATA_DIR = origPluginData;
+      }
+
+      // 6) PostToolUse(read_file) + 文件版本守卫
+      const targetFile = join(governedDir, "README.md");
+      await runHookScript(
+        "hooks/post-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: { name: "read_file", args: { Path: targetFile } },
+        },
+        env,
+      );
+      const editClean = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: { name: "edit_file", args: { Path: targetFile } },
+        },
+        env,
+      );
+      assert.equal(editClean.decision, "allow");
+
+      await writeFile(targetFile, "# modified externally\n", "utf8");
+      const editStale = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: { name: "edit_file", args: { Path: targetFile } },
+        },
+        env,
+      );
+      assert.equal(editStale.decision, "deny");
+      assert.match(editStale.reason, /版本守卫/);
+
+      // 7) 子代理权限隔离：未授权禁 create、授权后放行 create 但禁 update 与 arm_delegate
+      await runHookScript(
+        "hooks/post-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: { name: "invoke_subagent", args: { conversationId: "child-unarmed" } },
+        },
+        env,
+      );
+      const childUnarmed = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "child-unarmed",
+          cwd: governedDir,
+          toolCall: { name: "ldvh_pitfall_write", args: { action: "create" } },
+        },
+        env,
+      );
+      assert.equal(childUnarmed.decision, "deny");
+
+      await engine.experienceArming.arm({
+        parentSessionId: "conv-hot",
+        projectPath: await realpath(governedDir),
+        projectId: "demo",
+        purpose: "记录子代理踩坑经验",
+      });
+      await runHookScript(
+        "hooks/post-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: { name: "invoke_subagent", args: { conversationId: "child-armed" } },
+        },
+        env,
+      );
+      const childArmedCreate = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "child-armed",
+          cwd: governedDir,
+          toolCall: { name: "ldvh_pitfall_write", args: { action: "create" } },
+        },
+        env,
+      );
+      assert.equal(childArmedCreate.decision, "allow");
+      assert.equal(childArmedCreate.overwrite._ldvh_context.isSubagent, true);
+
+      const childArmedUpdate = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "child-armed",
+          cwd: governedDir,
+          toolCall: { name: "ldvh_pitfall_write", args: { action: "update" } },
+        },
+        env,
+      );
+      assert.equal(childArmedUpdate.decision, "deny");
+
+      const childArmDelegate = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "child-armed",
+          cwd: governedDir,
+          toolCall: { name: "ldvh_pitfall_arm_delegate", args: {} },
+        },
+        env,
+      );
+      assert.equal(childArmDelegate.decision, "deny");
+
+      // 8) PostToolUse(ask_question) 从 transcript.jsonl 提取选择并落盘 review-ask-decisions.json
+      const transcriptPath = join(sandbox, "transcript.jsonl");
+      await writeFile(
+        transcriptPath,
+        `${JSON.stringify({ type: "tool_result", name: "ask_question", selected: "安排代理" })}\n`,
+        "utf8",
+      );
+      await runHookScript(
+        "hooks/post-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: { name: "ldvh_review_ask", args: { point: "pre-action", task: "修改核心方案" } },
+        },
+        env,
+      );
+      await runHookScript(
+        "hooks/post-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          transcriptPath,
+          toolCall: { name: "ask_question", args: {} },
+        },
+        env,
+      );
+      const expectedFp = reviewAskFingerprint({
+        point: "pre-action",
+        task: "修改核心方案",
+        scope: `session:conv-hot|cwd:${governedDir}`,
+      });
+      const recordedAsk = await findReviewAskDecision(dataPath, expectedFp);
+      assert.equal(recordedAsk.ok, true);
+      assert.equal(recordedAsk.value?.answer, "review");
+
+      // 9) Stop 钩子写入运行日志并放行
+      const stopRes = await runHookScript(
+        "hooks/stop.mjs",
+        { conversationId: "conv-hot", cwd: governedDir, terminationReason: "NO_TOOL_CALL" },
+        env,
+      );
+      assert.equal(stopRes.decision, "allow");
+      const runs = await readRuns(dataPath, { latest: true });
+      assert.equal(runs.ok, true);
+      assert.equal(runs.value.run?.stage, "antigravity/stop");
+    } finally {
+      await daemon.close();
+    }
+
+    // 10) unavailable 状态写工具 fail-closed 拒绝
+    await writeFile(dataPath("ldvh", "governed-projects.yaml"), "invalid: [yaml", "utf8");
+    const unavailableDeny = await runHookScript(
+      "hooks/pre-tool-use.mjs",
+      {
+        conversationId: "conv-bad",
+        cwd: governedDir,
+        toolCall: { name: "ldvh_goal_write", args: { action: "create" } },
+      },
+      env,
+    );
+    assert.equal(unavailableDeny.decision, "deny");
+    assert.match(unavailableDeny.reason, /unavailable/);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+
+async function makeGovernedSandbox(prefix) {
+  const sandbox = await mkdtemp(join(tmpdir(), prefix));
+  const dataDir = join(sandbox, "ldvh-data");
+  const governedDir = join(sandbox, "governed-repo");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(governedDir, { recursive: true });
+  await initTempRepo(governedDir);
+  await seedFactCorpus(governedDir, { pitfallCount: 2 });
+  const dataPath = createDataPathResolver(dataDir);
+  const installed = await installProject(
+    dataPath,
+    { id: "demo", path: governedDir },
+    { runnerPath: RUNNER_PATH, workspaceRoot: REPO_ROOT },
+  );
+  assert.equal(installed.ok, true);
+  const engine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT, runnerPath: RUNNER_PATH });
+  return { sandbox, dataDir, governedDir, dataPath, engine };
+}
+
+test("数据根目录：只认 LDVH_DATA_DIR，忽略宿主注入的 PLUGIN_DATA，缺省回退 ~/.ldvh", async () => {
+  const { resolvePluginDataRoot } = await import("../lib/data-paths.js");
+  const { homedir } = await import("node:os");
+  const { resolve } = await import("node:path");
+  const saved = { data: process.env.LDVH_DATA_DIR, plugin: process.env.PLUGIN_DATA };
+  try {
+    process.env.PLUGIN_DATA = join(tmpdir(), "unrelated-plugin-data");
+    process.env.LDVH_DATA_DIR = join(tmpdir(), "explicit-ldvh-data");
+    assert.equal(resolvePluginDataRoot(), resolve(process.env.LDVH_DATA_DIR));
+    delete process.env.LDVH_DATA_DIR;
+    assert.equal(resolvePluginDataRoot(), join(homedir(), ".ldvh"), "没有 LDVH_DATA_DIR 时不得采用 PLUGIN_DATA");
+  } finally {
+    if (saved.data === undefined) delete process.env.LDVH_DATA_DIR; else process.env.LDVH_DATA_DIR = saved.data;
+    if (saved.plugin === undefined) delete process.env.PLUGIN_DATA; else process.env.PLUGIN_DATA = saved.plugin;
+  }
+});
+
+test("文件版本守卫：连续写入不误拦，外部篡改仍拦截", async () => {
+  const { sandbox, governedDir, engine } = await makeGovernedSandbox("ldvh-guard-");
+  try {
+    const target = join(governedDir, "notes.txt");
+    await writeFile(target, "v1\n", "utf8");
+    const base = { conversationId: "conv-guard", cwd: governedDir };
+    const call = (name) => ({ ...base, toolCall: { name, args: { Path: target } } });
+
+    await engine.handlePostToolUse(call("read_file"));
+    assert.equal((await engine.handlePreToolUse(call("edit_file"))).decision, "allow");
+
+    // 模拟 edit_file 成功：内容变化，随后 PostToolUse 刷新基线
+    await writeFile(target, "v2 changed by our own edit\n", "utf8");
+    await engine.handlePostToolUse(call("edit_file"));
+    assert.equal((await engine.handlePreToolUse(call("edit_file"))).decision, "allow", "自己刚写完再写不应被误拦");
+    await writeFile(target, "v3 second own edit with more bytes\n", "utf8");
+    await engine.handlePostToolUse(call("write_file"));
+    assert.equal((await engine.handlePreToolUse(call("write_file"))).decision, "allow");
+
+    // 外部篡改：未经 PostToolUse 登记
+    await writeFile(target, "tampered outside the agent, different length!!\n", "utf8");
+    const denied = await engine.handlePreToolUse(call("edit_file"));
+    assert.equal(denied.decision, "deny");
+    assert.match(denied.reason, /版本守卫/);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("PreInvocation：召回命中附一行可见回显，并带两积累协助开关提示", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-recall-echo-");
+  try {
+    const res = await engine.handlePreInvocation({
+      conversationId: "conv-echo",
+      cwd: governedDir,
+      lastUserInput: "把 34 号规范改名成双源召回",
+      invocationNum: 1,
+    });
+    const step = res.injectSteps?.[0]?.systemMessage;
+    assert.ok(step, "应注入系统消息");
+    assert.match(step.metadata?.user_markdown ?? "", /LDVH 自主召回|LDVH 常驻索引/);
+    assert.match(step.systemMessage, /【LDVH 协助开关】/);
+    assert.match(step.systemMessage, /经验积累已开启/);
+    assert.match(step.systemMessage, /摩擦发现已开启/);
+
+    await writePluginSettings(dataPath, { experienceAccumulationEnabled: false, frictionDiscoveryEnabled: false });
+    const off = await engine.handlePreInvocation({
+      conversationId: "conv-echo-off",
+      cwd: governedDir,
+      lastUserInput: "修改合成方向规范甲",
+      invocationNum: 1,
+    });
+    assert.doesNotMatch(off.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", /【LDVH 协助开关】/);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("PreToolUse：deny 与 force_ask 都写入事件账（source=hook），allow 不写", async () => {
+  const { readGateEvents } = await import("../lib/gate-events.js");
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-gate-ledger-");
+  try {
+    const base = { conversationId: "conv-ledger", cwd: governedDir, modelName: "gemini-2.5-pro" };
+    const allow = await engine.handlePreToolUse({ ...base, toolCall: { name: "ldvh_goal_read", args: {} } });
+    assert.equal(allow.decision, "allow");
+    assert.equal((await readGateEvents(dataPath)).length, 0, "放行不应落账");
+
+    const ask = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "ldvh_spark_write", args: { action: "create", frontmatter_draft: { title: "火花" } } },
+    });
+    assert.equal(ask.decision, "force_ask");
+    const deny = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "ask_question", args: { questions: [{ question: "字".repeat(201), options: ["A", "B"] }] } },
+    });
+    assert.equal(deny.decision, "deny");
+
+    const events = await readGateEvents(dataPath);
+    assert.equal(events.length, 2);
+    assert.ok(events.every((event) => event.source === "hook"));
+    assert.deepEqual(events.map((event) => event.status), ["needs_human_gate", "rejected"]);
+    assert.equal(events[0].tool, "ldvh_spark_write");
+    assert.equal(events[0].sessionId, "conv-ledger");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

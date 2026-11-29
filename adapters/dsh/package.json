@@ -1,0 +1,29 @@
+{
+  "name": "ldvh-dsh-adapter",
+  "version": "2.0.0",
+  "description": "LDVH 的 DSH 宿主薄适配层：把 ld-vibe-harness 核心作为一个 Cordis 插件接入 DSH。",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-host-webserver": ">=0.1.7-rc.1 <0.3.0",
+    "@deepseek-ai/dsh-tools": ">=0.1.7-rc.1 <0.3.0",
+    "@deepseek-ai/schemastery": "^3.18.4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-host-webserver": { "optional": true },
+    "@deepseek-ai/dsh-tools": { "optional": true },
+    "@deepseek-ai/schemastery": { "optional": true }
+  }
+}

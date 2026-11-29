@@ -1,0 +1,10 @@
+# LDVH 的 DSH 适配层 bundle patch。
+#
+# 把 adapters/dsh/index.js 作为一个 host-plane Cordis 插件接入 DSH：
+# 在 apply(ctx, config) 里注册 LDVH 的全部工具，并（宿主装有 webServer 时）挂载
+# /ldvh/api 与 /ldvh 看板。数据目录与其他宿主共享 ~/.ldvh（可用 LDVH_DATA_DIR 覆盖）。
+#
+# 安装：dsh plugin --profile <profile> add <本目录>
+- insert:
+    - id: dsh-ldvh
+      name: 'ldvh-dsh-adapter'

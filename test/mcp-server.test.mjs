@@ -1,0 +1,266 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+async function initTempGitRepo(rootDir) {
+  await execFileAsync("git", ["init", "-b", "main"], { cwd: rootDir });
+  await execFileAsync("git", ["config", "user.email", "test@example.com"], { cwd: rootDir });
+  await execFileAsync("git", ["config", "user.name", "Test User"], { cwd: rootDir });
+  await writeFile(join(rootDir, "README.md"), "# temp\n", "utf8");
+  await execFileAsync("git", ["add", "README.md"], { cwd: rootDir });
+  await execFileAsync("git", ["commit", "-m", "chore: init"], { cwd: rootDir });
+}
+
+test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装、Goal 读写与 Spark Human Gate", async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-mcp-e2e-"));
+  const dataDir = join(sandbox, "plugin-data");
+  const projectDir = join(sandbox, "demo-repo");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(projectDir, { recursive: true });
+  await initTempGitRepo(projectDir);
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [join(REPO_ROOT, "server", "mcp-server.js")],
+    env: {
+      ...process.env,
+      PLUGIN_ROOT: REPO_ROOT,
+      LDVH_DATA_DIR: dataDir,
+      LDVH_DEFAULT_CWD: projectDir,
+    },
+  });
+  const client = new Client({ name: "ldvh-test-client", version: "1.0.0" });
+
+  try {
+    await client.connect(transport);
+
+    const listRes = await client.listTools();
+    assert.equal(listRes.tools.length, 35, `预期恰好 35 个工具，实际 ${listRes.tools.length}`);
+    const names = new Set(listRes.tools.map((tool) => tool.name));
+    for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results"]) {
+      assert.equal(names.has(removed), false, `${removed} 已被清理，不应再出现`);
+    }
+    assert.ok(names.has("ldvh_open_dashboard"), "缺少 ldvh_open_dashboard");
+    assert.ok(names.has("ldvh_review_ask"), "缺少 ldvh_review_ask");
+    for (const tool of listRes.tools) {
+      assert.equal(tool.inputSchema?.type, "object", `${tool.name} 缺少 object inputSchema`);
+      assert.ok(tool.inputSchema?.properties?._ldvh_context, `${tool.name} 缺少 _ldvh_context 属性`);
+    }
+
+    // 1. 未登记前应返回 not_governed
+    const beforeScope = await client.callTool({
+      name: "ldvh_resolve_governance_scope",
+      arguments: {
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    const beforeText = beforeScope.content.map((c) => c.text).join("\n");
+    assert.match(beforeText, /not_governed/);
+
+    // 2. 通过 CLI 安装管辖项目（含 --human-confirmed）
+    const cliResult = await execFileAsync(
+      process.execPath,
+      [
+        join(REPO_ROOT, "cli", "ldvh.mjs"),
+        "governed-project",
+        "install",
+        "--project",
+        projectDir,
+        "--id",
+        "demo",
+        "--human-confirmed",
+      ],
+      { env: { ...process.env, LDVH_DATA_DIR: dataDir } },
+    );
+    const parsedCli = JSON.parse(cliResult.stdout);
+    assert.equal(parsedCli.ok, true);
+
+    // 3. 登记后应返回 governed
+    const afterScope = await client.callTool({
+      name: "ldvh_resolve_governance_scope",
+      arguments: {
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    assert.match(afterScope.content.map((c) => c.text).join("\n"), /governed/);
+
+    // 4. 能力发现与规范候选读取正常
+    const caps = await client.callTool({
+      name: "ldvh_discover_capabilities",
+      arguments: {
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    assert.match(caps.content.map((c) => c.text).join("\n"), /completed/);
+
+    const specs = await client.callTool({
+      name: "ldvh_read_specification_candidates",
+      arguments: {
+        layer: "L0",
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    assert.match(specs.content.map((c) => c.text).join("\n"), /ldvh-root/);
+
+    // 5. Goal 创建与回读闭环
+    const goalCreate = await client.callTool({
+      name: "ldvh_goal_write",
+      arguments: {
+        action: "create",
+        frontmatter_draft: {
+          title: "Stage 1 MCP 闭环目标",
+          status: "active",
+        },
+        body_markdown: "## 目标陈述\n验证 Antigravity LDVH MCP 工具闭环。",
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    assert.match(goalCreate.content.map((c) => c.text).join("\n"), /completed/);
+
+    const goalRead = await client.callTool({
+      name: "ldvh_goal_read",
+      arguments: {
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    const goalReadText = goalRead.content.map((c) => c.text).join("\n");
+    assert.match(goalReadText, /Stage 1 MCP 闭环目标/);
+    assert.match(goalReadText, /"goal_key": "project-goal"/);
+
+    // 5.5 创建 SubGoal（precheck -> create）作为 Spark 的 serves 目标
+    const subgoalDraft = {
+      title: "验证 Stage 1 子目标",
+      parent_goal: "project-goal",
+      criterion: "MCP 端到端测试全部通过",
+      criterion_kind: "closure-records",
+      alignment: "验证 Antigravity LDVH MCP 工具闭环。",
+    };
+    const subgoalBody = [
+      "## 达成条件",
+      "",
+      "MCP 端到端测试全部通过",
+      "",
+      "## 对齐说明",
+      "",
+      "验证 Antigravity LDVH MCP 工具闭环。",
+      "",
+    ].join("\n");
+    const subgoalPrecheck = await client.callTool({
+      name: "ldvh_subgoal_precheck_create",
+      arguments: {
+        frontmatter_draft: subgoalDraft,
+        body_markdown: subgoalBody,
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    const subgoalPreText = subgoalPrecheck.content.map((c) => c.text).join("\n");
+    const subgoalFpMatch = /candidate_fingerprint:\s*([0-9a-f]+)/i.exec(subgoalPreText)
+      ?? /"candidate_fingerprint"\s*:\s*"([0-9a-f]+)"/i.exec(subgoalPreText);
+    assert.ok(subgoalFpMatch !== null, `未从 subgoal precheck 取得 candidate_fingerprint:\n${subgoalPreText}`);
+
+    const subgoalCreate = await client.callTool({
+      name: "ldvh_subgoal_write",
+      arguments: {
+        action: "create",
+        frontmatter_draft: subgoalDraft,
+        body_markdown: subgoalBody,
+        expected_candidate_fingerprint: subgoalFpMatch[1],
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    const subgoalCreateText = subgoalCreate.content.map((c) => c.text).join("\n");
+    assert.match(subgoalCreateText, /completed/);
+    const subgoalUidMatch = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(subgoalCreateText);
+    assert.ok(subgoalUidMatch !== null, `未从 subgoal create 取得 object_uid:\n${subgoalCreateText}`);
+
+    // 6. Human Gate fail-closed：Spark 先过 precheck 拿到 candidate_fingerprint，再验证 write 无审批必拒、有审批放行
+    const sparkDraft = {
+      title: "验证 Spark Human Gate",
+      summary: "验证 Spark 创建与 PreToolUse force_ask 门禁闭环。",
+      status: "open",
+      priority: "P2",
+      serves: subgoalUidMatch[1],
+      question: "是否验证 PreToolUse force_ask 门禁？",
+      scope_boundary: "仅验证测试仓库",
+      intent: "验证 Spark Human Gate",
+    };
+    const sparkBody = [
+      "## 当前理解",
+      "",
+      "验证 Antigravity PreToolUse force_ask 对 Spark 创建的门禁拦截与放行。",
+      "",
+      "## 调查问题",
+      "",
+      "是否验证 PreToolUse force_ask 门禁？",
+      "",
+      "## 调查边界",
+      "",
+      "仅验证测试仓库",
+      "",
+    ].join("\n");
+    const dedupResult = "已执行 ldvh_spark_list，当前无同类 Spark。";
+
+    const sparkPrecheck = await client.callTool({
+      name: "ldvh_spark_precheck_create",
+      arguments: {
+        frontmatter_draft: sparkDraft,
+        body_markdown: sparkBody,
+        dedup_result: dedupResult,
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    const precheckText = sparkPrecheck.content.map((c) => c.text).join("\n");
+    const fpMatch = /candidate_fingerprint:\s*([0-9a-f]+)/i.exec(precheckText)
+      ?? /"candidate_fingerprint"\s*:\s*"([0-9a-f]+)"/i.exec(precheckText);
+    assert.ok(fpMatch !== null, `未从 precheck 结果取得 candidate_fingerprint:\n${precheckText}`);
+
+    const sparkArgs = {
+      action: "create",
+      dedup_result: dedupResult,
+      expected_candidate_fingerprint: fpMatch[1],
+      frontmatter_draft: sparkDraft,
+      body_markdown: sparkBody,
+    };
+
+    const sparkDenied = await client.callTool({
+      name: "ldvh_spark_write",
+      arguments: {
+        ...sparkArgs,
+        _ldvh_context: {
+          cwd: projectDir,
+          conversationId: "conv-1",
+          modelName: "gemini-2.5-pro",
+          humanApprovedViaHook: false,
+        },
+      },
+    });
+    assert.match(sparkDenied.content.map((c) => c.text).join("\n"), /rejected/);
+
+    const sparkAllowed = await client.callTool({
+      name: "ldvh_spark_write",
+      arguments: {
+        ...sparkArgs,
+        _ldvh_context: {
+          cwd: projectDir,
+          conversationId: "conv-1",
+          modelName: "gemini-2.5-pro",
+          humanApprovedViaHook: true,
+        },
+      },
+    });
+    assert.match(sparkAllowed.content.map((c) => c.text).join("\n"), /completed/);
+  } finally {
+    try { await client.close(); } catch { /* ignore */ }
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

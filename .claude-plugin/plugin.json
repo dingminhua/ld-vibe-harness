@@ -1,0 +1,16 @@
+{
+  "name": "ldvh",
+  "version": "2.0.0",
+  "description": "LD Vibe Harness：对齐 Vibe、协调 Coding。为 AI 编程提供受管辖项目、七类事实源、双源召回、人工门禁、独立代理审核复核、经验积累与摩擦销账。",
+  "author": {
+    "name": "dingminhua",
+    "url": "https://github.com/dingminhua"
+  },
+  "homepage": "https://github.com/dingminhua/ld-vibe-harness",
+  "repository": "https://github.com/dingminhua/ld-vibe-harness",
+  "license": "MIT",
+  "keywords": ["ldvh", "governance", "mcp", "ai-coding", "memory", "git-gate"],
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/",
+  "agents": "./agents/"
+}

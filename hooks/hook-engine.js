@@ -1,0 +1,647 @@
+import { readFile, stat } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createDataPathResolver, readPluginSettings } from "../lib/data-paths.js";
+import { ensureRegistrationCarrier } from "../lib/governed-projects.js";
+import { repairHooksOnStartup } from "../lib/hook-repair.js";
+import { resolveGovernanceScope } from "../lib/governance-scope.js";
+import { buildGuidance } from "../lib/guidance-budget.js";
+import { migrationLineFor, noticeTextFor } from "../lib/guidance-text.js";
+import { buildRecallInjection } from "../lib/recall-injection.js";
+import { recallLimitForBudget, resolveInjectionBudget } from "../lib/source-recall.js";
+import { buildNormDirectoryForRoot, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
+import { ASK_TEXT_MAX_CHARS } from "../lib/ask-text-guard.js";
+import { writeShapedTools } from "../lib/host-seams.js";
+import {
+  REVIEW_ASK_ANSWERS,
+  REVIEW_ASK_POINTS,
+  recordReviewAskDecision,
+  resolveReviewAskSettings,
+} from "../lib/review-ask.js";
+import { createExperienceArming } from "../lib/experience-arming.js";
+import { recordRun } from "../lib/idle-runlog.js";
+import { writeFileAtomic } from "../lib/atomic-write.js";
+import { appendGateEvent } from "../lib/gate-events.js";
+
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const RUNNER_PATH = join(REPO_ROOT, "lib", "git-gate-runner.js");
+
+const EXTRA_WRITE_TOOLS = new Set([
+  "ldvh_register_governed_project",
+  "ldvh_unregister_governed_project",
+  "ldvh_goal_write",
+  "ldvh_subgoal_write",
+  "ldvh_spark_write",
+  "ldvh_norm_write",
+  "ldvh_report_write",
+  "ldvh_pitfall_write",
+  "ldvh_friction_write",
+]);
+
+/**
+ * 规范化 Antigravity 工具名称（兼容裸名与 mcp_<server>_<tool> 前缀形态）。
+ */
+export function normalizeLdvhToolName(rawName) {
+  if (typeof rawName !== "string") return null;
+  const trimmed = rawName.trim().toLowerCase();
+  const idx = trimmed.lastIndexOf("ldvh_");
+  if (idx < 0) return null;
+  const candidate = trimmed.slice(idx);
+  return /^ldvh_[a-z0-9_]+$/.test(candidate) ? candidate : null;
+}
+
+function normalizePathKey(targetPath, cwd) {
+  const abs = resolve(cwd || process.cwd(), targetPath);
+  return process.platform === "win32" ? abs.toLowerCase() : abs;
+}
+
+function isWriteShapedLdvhTool(ldvhName) {
+  if (!ldvhName) return false;
+  if (EXTRA_WRITE_TOOLS.has(ldvhName)) return true;
+  if (writeShapedTools().includes(ldvhName)) return true;
+  return ldvhName.endsWith("_write");
+}
+
+function isHumanGateAction(ldvhName, args) {
+  if (ldvhName === "ldvh_register_governed_project") {
+    return { gated: true, label: `登记管辖项目 ${args?.id ?? ""}`.trim() };
+  }
+  if (ldvhName === "ldvh_unregister_governed_project") {
+    return { gated: true, label: `取消管辖项目 ${args?.id ?? ""}`.trim() };
+  }
+  if (ldvhName === "ldvh_spark_write") {
+    if (args?.action === "create") {
+      return { gated: true, label: `创建 Spark「${args?.frontmatter_draft?.title ?? ""}」` };
+    }
+    const nextStatus = args?.frontmatter_after?.status;
+    if (args?.action === "update" && (nextStatus === "implemented" || nextStatus === "discarded")) {
+      return { gated: true, label: `将 Spark 转入终态 ${nextStatus}` };
+    }
+  }
+  if (ldvhName === "ldvh_norm_write") {
+    if (args?.action === "create") {
+      return { gated: true, label: `创建 Norm「${args?.frontmatter_draft?.title ?? ""}」` };
+    }
+    if (args?.action === "update" && args?.frontmatter_after?.status === "retired") {
+      return { gated: true, label: "将 Norm 转入终态 retired" };
+    }
+  }
+  return { gated: false, label: "" };
+}
+
+function buildReviewSwitchHint(settings) {
+  const active = [];
+  if (settings.preAction) active.push("行动前审查");
+  if (settings.postWork) active.push("收口前复核");
+  if (settings.researchConsult) active.push("遇难题联网调查提请");
+  if (active.length === 0) return "";
+  const mode = settings.silentRun ? "静默执行（直接给派发模板）" : "征询模式（经 ldvh_review_ask / ask_question 请示）";
+  return `【LDVH 把关请示开关】已开启：${active.join("、")}｜模式：${mode}。`;
+}
+
+function buildAssistSwitchHint(settings) {
+  const lines = [];
+  if (settings?.experienceAccumulationEnabled !== false) {
+    lines.push("经验积累已开启：解决了非显而易见的坑后，可经 ldvh_pitfall_arm_delegate 授权并后台派发 ldvh-experience-recorder 沉淀 Pitfall。");
+  }
+  if (settings?.frictionDiscoveryEnabled !== false) {
+    lines.push("摩擦发现已开启：遇到规则冲突、工具卡点或重复返工时，可用 ldvh_friction_record_observation 记一条观察（同类累计到阈值自动入账）。");
+  }
+  return lines.length === 0 ? "" : `【LDVH 协助开关】${lines.join("")}`;
+}
+
+function describeRecall(recall) {
+  const result = recall?.result ?? {};
+  const facts = Array.isArray(result.facts) ? result.facts.length : 0;
+  const specs = Array.isArray(result.specs) ? result.specs.length : 0;
+  if (facts + specs > 0) {
+    return `**LDVH 自主召回**：已注入 ${facts} 条事实候选、${specs} 条规范候选`;
+  }
+  return "**LDVH 常驻索引**：已载入当前项目的规范与经验索引";
+}
+
+function resolveCwd(payload) {
+  if (typeof payload?.cwd === "string" && payload.cwd.trim().length > 0) return payload.cwd.trim();
+  if (Array.isArray(payload?.workspacePaths) && typeof payload.workspacePaths[0] === "string") {
+    return payload.workspacePaths[0].trim();
+  }
+  return "";
+}
+
+function isGitCommitCommand(commandLine) {
+  if (typeof commandLine !== "string") return false;
+  return /(?:^|[;&|\s])git(?:\.exe)?\b[\s\S]*\bcommit\b/i.test(commandLine);
+}
+
+async function readJsonLinesTail(filePath, maxBytes = 64 * 1024) {
+  if (typeof filePath !== "string" || filePath.length === 0) return [];
+  let text;
+  try {
+    text = await readFile(filePath, "utf8");
+  } catch {
+    return [];
+  }
+  const sliced = text.length > maxBytes ? text.slice(-maxBytes) : text;
+  const lines = [];
+  for (const line of sliced.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      lines.push(JSON.parse(trimmed));
+    } catch {
+      // 忽略截断或不完整行
+    }
+  }
+  return lines;
+}
+
+function extractSubagentIdFromTranscript(events) {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const raw = JSON.stringify(events[i]);
+    const match = /"conversationId"\s*:\s*"([^"]+)"/.exec(raw)
+      ?? /"childConversationId"\s*:\s*"([^"]+)"/.exec(raw);
+    if (match && match[1]) return match[1];
+  }
+  return null;
+}
+
+function extractAskAnswerFromTranscript(events) {
+  const candidateLabels = ["安排代理", "跳过，直接推进", "联网调查", "先不查"];
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    const text = JSON.stringify(ev);
+    if (!text.includes("ask_question") && !candidateLabels.some((lbl) => text.includes(lbl))) continue;
+    for (const label of candidateLabels) {
+      if (text.includes(label)) return label;
+    }
+  }
+  return null;
+}
+
+export function createHookSharedState() {
+  return {
+    turnCache: new Map(),
+    observedFiles: new Map(),
+    subagents: new Map(),
+    pendingAsks: new Map(),
+  };
+}
+
+/**
+ * 构建 Antigravity 生命周期 Hook 核心引擎。
+ */
+export function createHookEngine(options = {}) {
+  const dataPath = typeof options.dataPath === "function"
+    ? options.dataPath
+    : createDataPathResolver(options.dataDir);
+  const workspaceRoot = options.workspaceRoot ?? REPO_ROOT;
+  const runnerPath = options.runnerPath ?? RUNNER_PATH;
+  const experienceArming = options.experienceArming ?? createExperienceArming({ dshHomePath: dataPath });
+  const state = options.state ?? createHookSharedState();
+
+  function getTurnEntry(conversationId) {
+    const key = conversationId || "default";
+    let entry = state.turnCache.get(key);
+    if (!entry) {
+      entry = { lastUserInput: null, lastScopeState: null, injectedInputs: new Set() };
+      state.turnCache.set(key, entry);
+    }
+    return entry;
+  }
+
+  async function handleSessionStart(payload = {}) {
+    const cwd = resolveCwd(payload);
+    const conversationId = payload.conversationId || "default";
+
+    try {
+      await ensureRegistrationCarrier(dataPath);
+      await repairHooksOnStartup({ dshHomePath: dataPath, runnerPath, workspaceRoot });
+    } catch {
+      // 启动巡检失败不阻断会话初始化
+    }
+
+    const scope = await resolveGovernanceScope(dataPath, cwd);
+    const entry = getTurnEntry(conversationId);
+    entry.lastScopeState = scope.state;
+
+    if (scope.state === "not_governed") {
+      return {};
+    }
+
+    const guidance = buildGuidance(scope.state);
+    const guidanceText = guidance.ok ? guidance.text : guidance.error.message;
+    const notice = noticeTextFor(scope);
+    const combined = `${notice}\n\n${guidanceText}`;
+    const label = scope.state === "governed"
+      ? `**LDVH 已接管**：项目 \`${scope.project?.id ?? "unknown"}\`（Git Gate 与事实源校验已启用）`
+      : `**LDVH 警告**：管辖登记不可读取（\`unavailable\`），写操作已被 fail-closed 拦截`;
+
+    return {
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage: combined,
+            metadata: { user_markdown: label },
+          },
+        },
+      ],
+    };
+  }
+
+  async function handlePreInvocation(payload = {}) {
+    const cwd = resolveCwd(payload);
+    const conversationId = payload.conversationId || "default";
+    const lastUserInput = typeof payload.lastUserInput === "string" ? payload.lastUserInput : "";
+    const scope = await resolveGovernanceScope(dataPath, cwd);
+    const entry = getTurnEntry(conversationId);
+
+    const blocks = [];
+    if (entry.lastScopeState !== null && entry.lastScopeState !== scope.state) {
+      blocks.push(migrationLineFor(entry.lastScopeState, scope.state));
+      const g = buildGuidance(scope.state);
+      if (g.ok) blocks.push(g.text);
+    }
+    entry.lastScopeState = scope.state;
+
+    if (scope.state !== "governed") {
+      if (blocks.length === 0) return {};
+      return {
+        injectSteps: [{ systemMessage: { systemMessage: blocks.join("\n\n") } }],
+      };
+    }
+
+    // 同回合（相同 lastUserInput）只注入一次，避免多轮 tool loop 反复膨胀上下文
+    if (lastUserInput.length > 0 && entry.lastUserInput === lastUserInput) {
+      if (blocks.length === 0) return {};
+      return {
+        injectSteps: [{ systemMessage: { systemMessage: blocks.join("\n\n") } }],
+      };
+    }
+    entry.lastUserInput = lastUserInput;
+
+    const settings = await readPluginSettings(dataPath).catch(() => ({}));
+    const budgetInfo = resolveInjectionBudget(settings.injectionBudgetTier);
+    const limit = recallLimitForBudget(budgetInfo.bytes);
+
+    let recallNote = "";
+    if (lastUserInput.trim().length > 0) {
+      try {
+        const recall = await buildRecallInjection({
+          userText: lastUserInput,
+          projectRoot: scope.project.path,
+          budgetBytes: budgetInfo.bytes,
+          limit,
+        });
+        if (recall?.inject === true && typeof recall.text === "string" && recall.text.trim().length > 0) {
+          blocks.push(recall.text.trim());
+          recallNote = describeRecall(recall);
+        }
+      } catch {
+        // 召回失败不阻断模型调用
+      }
+    }
+
+    try {
+      const directory = await buildNormDirectoryForRoot({
+        root: scope.project.path,
+        budgetChars: NORM_DIRECTORY_BUDGET_CHARS,
+      });
+      if (directory?.text) {
+        blocks.push(directory.text);
+      }
+    } catch {
+      // 目录构建失败不阻断模型调用
+    }
+
+    const reviewSettings = resolveReviewAskSettings(settings);
+    const reviewHint = buildReviewSwitchHint(reviewSettings);
+    if (reviewHint) blocks.push(reviewHint);
+    const assistHint = buildAssistSwitchHint(settings);
+    if (assistHint) blocks.push(assistHint);
+
+    if (blocks.length === 0) return {};
+    return {
+      injectSteps: [{
+        systemMessage: {
+          systemMessage: blocks.join("\n\n"),
+          ...(recallNote ? { metadata: { user_markdown: recallNote } } : {}),
+        },
+      }],
+    };
+  }
+
+  async function handlePreToolUse(payload = {}) {
+    const result = await handlePreToolUseCore(payload);
+    if (result?.decision === "deny" || result?.decision === "force_ask") {
+      await appendGateEvent(dataPath, {
+        tool: payload?.toolCall?.name ?? "unknown",
+        status: result.decision === "force_ask" ? "needs_human_gate" : "rejected",
+        codes: [result.decision],
+        detail: result.reason ?? "",
+        sessionId: payload?.conversationId ?? "",
+        cwd: resolveCwd(payload),
+        source: "hook",
+      });
+    }
+    return result;
+  }
+
+  async function handlePreToolUseCore(payload = {}) {
+    const toolCall = payload?.toolCall ?? {};
+    const rawName = toolCall.name ?? "";
+    const args = (toolCall.args && typeof toolCall.args === "object" && !Array.isArray(toolCall.args))
+      ? toolCall.args
+      : {};
+    const cwd = resolveCwd(payload);
+    const conversationId = payload.conversationId || "default";
+    const modelName = typeof payload.modelName === "string" && payload.modelName.trim().length > 0
+      ? payload.modelName.trim()
+      : "auto";
+    const transcriptPath = typeof payload.transcriptPath === "string" ? payload.transcriptPath : null;
+    const scope = await resolveGovernanceScope(dataPath, cwd);
+    const isSubagent = state.subagents.has(conversationId);
+
+    const ldvhName = normalizeLdvhToolName(rawName);
+    if (ldvhName !== null) {
+      const trustedCtx = {
+        cwd,
+        conversationId,
+        modelName,
+        isSubagent,
+        transcriptPath,
+        humanApprovedViaHook: false,
+      };
+
+      if (isWriteShapedLdvhTool(ldvhName) && scope.state === "unavailable") {
+        return {
+          decision: "deny",
+          reason: `LDVH 管辖登记不可用（unavailable），已按 fail-closed 拒绝写操作 ${ldvhName}`,
+        };
+      }
+
+      if (isSubagent) {
+        if (ldvhName === "ldvh_pitfall_arm_delegate") {
+          return {
+            decision: "deny",
+            reason: "子代理不得调用 ldvh_pitfall_arm_delegate（25 §13 仅主控会话可授权）",
+          };
+        }
+        if (ldvhName === "ldvh_pitfall_write") {
+          if (args.action !== "create") {
+            return {
+              decision: "deny",
+              reason: "子代理仅允许创建 Pitfall（action=create），禁止修改或终态转换（25 §13）",
+            };
+          }
+          await experienceArming.load();
+          const verified = experienceArming.verifyWrite({
+            childSessionId: conversationId,
+            projectPath: scope?.project?.path ?? cwd,
+          });
+          if (!verified.ok) {
+            return {
+              decision: "deny",
+              reason: `子代理未取得或已过期 Pitfall 创建授权（${verified.reason}）`,
+            };
+          }
+        }
+        const gateCheck = isHumanGateAction(ldvhName, args);
+        if (gateCheck.gated) {
+          return {
+            decision: "deny",
+            reason: `子代理无权触发 Human Gate 操作（${gateCheck.label}）`,
+          };
+        }
+      }
+
+      const gate = isHumanGateAction(ldvhName, args);
+      if (gate.gated) {
+        trustedCtx.humanApprovedViaHook = true;
+        return {
+          decision: "force_ask",
+          reason: `LDVH Human Gate：请确认是否执行「${gate.label}」`,
+          overwrite: {
+            ...args,
+            _ldvh_context: trustedCtx,
+          },
+        };
+      }
+
+      return {
+        decision: "allow",
+        overwrite: {
+          ...args,
+          _ldvh_context: trustedCtx,
+        },
+      };
+    }
+
+    if (rawName === "ask_question" && scope.state === "governed") {
+      const questions = Array.isArray(args.questions) ? args.questions : [];
+      for (let i = 0; i < questions.length; i += 1) {
+        const q = questions[i];
+        if (!q || typeof q !== "object") {
+          return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题格式非法` };
+        }
+        if (Object.hasOwn(q, "detail")) {
+          return { decision: "deny", reason: "LDVH 提问守卫：禁止在 ask_question 中携带 detail 字段，请将依据写入对话正文" };
+        }
+        if (typeof q.question !== "string" || q.question.trim().length === 0) {
+          return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题缺少非空 question 标题` };
+        }
+        if (q.question.length > ASK_TEXT_MAX_CHARS) {
+          return {
+            decision: "deny",
+            reason: `LDVH 提问守卫：第 ${i + 1} 题标题为 ${q.question.length} 字符，超过 ${ASK_TEXT_MAX_CHARS} 字符上限`,
+          };
+        }
+      }
+      return { decision: "allow" };
+    }
+
+    if ((rawName === "write_file" || rawName === "edit_file") && scope.state === "governed") {
+      const targetPath = args.Path ?? args.path;
+      if (typeof targetPath === "string" && targetPath.trim().length > 0) {
+        const key = normalizePathKey(targetPath, cwd);
+        const convObserved = state.observedFiles.get(conversationId);
+        const recorded = convObserved?.get(key);
+        if (recorded) {
+          try {
+            const current = await stat(resolve(cwd || process.cwd(), targetPath));
+            if (current.mtimeMs !== recorded.mtimeMs || current.size !== recorded.size) {
+              return {
+                decision: "deny",
+                reason: `LDVH 文件版本守卫：${targetPath} 在读取后已发生变更，请先重新 read_file 后再写入`,
+              };
+            }
+          } catch (error) {
+            if (error?.code === "ENOENT") {
+              return {
+                decision: "deny",
+                reason: `LDVH 文件版本守卫：${targetPath} 在读取后已被移除或重命名，请先核查`,
+              };
+            }
+          }
+        }
+      }
+      return { decision: "allow" };
+    }
+
+    if (rawName === "run_command" && isGitCommitCommand(args.CommandLine)) {
+      try {
+        await writeFileAtomic(
+          dataPath("ldvh", "active-git-session.json"),
+          JSON.stringify({
+            provider: "antigravity",
+            modelName,
+            conversationId,
+            cwd,
+            at: Date.now(),
+          }, null, 2),
+          { mode: 0o600, dirMode: 0o700 },
+        );
+      } catch {
+        // 写入签名缓存失败不阻断其它命令，交由 Git Gate 决定
+      }
+      return { decision: "allow" };
+    }
+
+    return { decision: "allow" };
+  }
+
+  async function handlePostToolUse(payload = {}) {
+    const toolCall = payload?.toolCall ?? {};
+    const rawName = toolCall.name ?? "";
+    const args = (toolCall.args && typeof toolCall.args === "object") ? toolCall.args : {};
+    const cwd = resolveCwd(payload);
+    const conversationId = payload.conversationId || "default";
+    const transcriptPath = typeof payload.transcriptPath === "string" ? payload.transcriptPath : null;
+
+    if (payload.error) {
+      return {};
+    }
+
+    if (rawName === "read_file" || rawName === "write_file" || rawName === "edit_file") {
+      const targetPath = args.Path ?? args.path;
+      if (typeof targetPath === "string" && targetPath.trim().length > 0) {
+        try {
+          const info = await stat(resolve(cwd || process.cwd(), targetPath));
+          let convMap = state.observedFiles.get(conversationId);
+          if (!convMap) {
+            convMap = new Map();
+            state.observedFiles.set(conversationId, convMap);
+          }
+          convMap.set(normalizePathKey(targetPath, cwd), {
+            mtimeMs: info.mtimeMs,
+            size: info.size,
+          });
+        } catch {
+          // 读取不存在或无法 stat 的路径忽略
+        }
+      }
+      return {};
+    }
+
+    if (rawName === "invoke_subagent") {
+      const childId = typeof args.conversationId === "string" && args.conversationId.length > 0
+        ? args.conversationId
+        : extractSubagentIdFromTranscript(await readJsonLinesTail(transcriptPath));
+      if (childId) {
+        const scope = await resolveGovernanceScope(dataPath, cwd);
+        state.subagents.set(childId, {
+          parentId: conversationId,
+          startedAt: new Date().toISOString(),
+          scopeState: scope.state,
+          conclusion: null,
+        });
+        if (scope.state === "governed" && scope.project?.path) {
+          await experienceArming.load();
+          experienceArming.bindForChild({
+            parentSessionId: conversationId,
+            childSessionId: childId,
+            projectPath: scope.project.path,
+          });
+        }
+      }
+      return {};
+    }
+
+    const ldvhName = normalizeLdvhToolName(rawName);
+    if (ldvhName === "ldvh_review_ask" || ldvhName === "ldvh_research_consult") {
+      const point = ldvhName === "ldvh_research_consult"
+        ? REVIEW_ASK_POINTS.RESEARCH
+        : (args.point === REVIEW_ASK_POINTS.POST_WORK ? REVIEW_ASK_POINTS.POST_WORK : REVIEW_ASK_POINTS.PRE_ACTION);
+      const task = ldvhName === "ldvh_research_consult"
+        ? [args.need, args.scope, ...(Array.isArray(args.keywords) ? args.keywords : [])].filter(Boolean).join(" | ")
+        : (args.task ?? "");
+      state.pendingAsks.set(conversationId, {
+        point,
+        task,
+        fingerprint: payload?.toolResult?.fingerprint ?? null,
+        at: Date.now(),
+      });
+      return {};
+    }
+
+    if (rawName === "ask_question") {
+      const pending = state.pendingAsks.get(conversationId);
+      if (pending && transcriptPath) {
+        const events = await readJsonLinesTail(transcriptPath);
+        const answerLabel = extractAskAnswerFromTranscript(events);
+        if (answerLabel) {
+          const answer = (answerLabel === "安排代理" || answerLabel === "联网调查")
+            ? REVIEW_ASK_ANSWERS.REVIEW
+            : REVIEW_ASK_ANSWERS.SKIP;
+          const scopeKey = `session:${conversationId}${cwd ? `|cwd:${cwd}` : ""}`;
+          const { reviewAskFingerprint } = await import("../lib/review-ask.js");
+          const fingerprint = pending.fingerprint || reviewAskFingerprint({
+            point: pending.point,
+            task: pending.task,
+            scope: scopeKey,
+          });
+          await recordReviewAskDecision(dataPath, {
+            fingerprint,
+            point: pending.point,
+            answer,
+            task: pending.task,
+          });
+          state.pendingAsks.delete(conversationId);
+        }
+      }
+      return {};
+    }
+
+    return {};
+  }
+
+  async function handleStop(payload = {}) {
+    const cwd = resolveCwd(payload);
+    const conversationId = payload.conversationId || "default";
+    try {
+      const scope = await resolveGovernanceScope(dataPath, cwd);
+      if (scope.state === "governed") {
+        await recordRun(dataPath, {
+          stage: "antigravity/stop",
+          reason: payload.terminationReason ?? "NO_TOOL_CALL",
+          session: conversationId,
+          projectId: scope.project?.id ?? null,
+          at: new Date().toISOString(),
+        });
+      }
+    } catch {
+      // 日志记录失败不阻断结束
+    }
+    return { decision: "allow" };
+  }
+
+  return {
+    state,
+    dataPath,
+    experienceArming,
+    handleSessionStart,
+    handlePreInvocation,
+    handlePreToolUse,
+    handlePostToolUse,
+    handleStop,
+  };
+}

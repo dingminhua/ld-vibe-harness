@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ldvh": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/server/mcp-server.js"],
+      "env": {
+        "PLUGIN_ROOT": "${PLUGIN_ROOT}"
+      }
+    }
+  }
+}

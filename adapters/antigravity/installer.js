@@ -1,0 +1,114 @@
+import { rm } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { copyFileTo, linkDependencyDir, mirrorDir, pathKind, readJsonIfExists } from "../_fs.js";
+
+export const host = "antigravity";
+export const displayName = "Antigravity";
+export const manifestPaths = Object.freeze(["plugin.json", "mcp_config.json", "hooks.json", "rules/AGENTS.md"]);
+export const capabilities = Object.freeze({
+  mcp: true,
+  hooks: true,
+  subagents: true,
+  embeddedUi: true,
+  webDashboard: true,
+  gitGate: true,
+});
+
+const FILES = Object.freeze(["plugin.json", "mcp_config.json", "hooks.json", "package.json", "LICENSE"]);
+const MIRRORED_DIRS = Object.freeze(["lib", "server", "hooks", "cli", "adapters", "specs", "rules", "skills", "agents", "assets"]);
+const WEB_MIRRORED = Object.freeze(["api", "shared", "src", "public", "scripts", "dist"]);
+const WEB_FILES = Object.freeze([
+  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.app.json",
+  "tsconfig.node.json", "vite.config.ts", "tailwind.config.js", "postcss.config.js", "index.html",
+]);
+const OBSOLETE_LIB_FILES = Object.freeze(["host-automation-probe.js", "module-freshness.js", "subagent-result.js"]);
+
+export function defaultTargetDir() {
+  return join(homedir(), ".gemini", "config", "plugins", "ldvh");
+}
+
+export async function inspect({ repoRoot, targetDir = defaultTargetDir() } = {}) {
+  const target = resolve(targetDir);
+  const kind = await pathKind(target);
+  const deployed = kind === "dir" ? await readJsonIfExists(join(target, "plugin.json")) : null;
+  const source = await readJsonIfExists(join(resolve(repoRoot), "plugin.json"));
+  const obsolete = [];
+  for (const name of OBSOLETE_LIB_FILES) {
+    if (await pathKind(join(target, "lib", name)) !== "missing") obsolete.push(name);
+  }
+  return {
+    host,
+    targetDir: target,
+    targetKind: kind,
+    realDirectory: kind === "dir",
+    problems: kind === "symlink" ? ["目标是符号链接或 Junction，Antigravity 加载器会跳过，必须是真实目录"] : [],
+    deployedVersion: deployed?.version ?? null,
+    sourceVersion: source?.version ?? null,
+    upToDate: deployed?.version !== undefined && deployed?.version === source?.version,
+    obsoleteFiles: obsolete,
+    nodeModules: await pathKind(join(target, "node_modules")),
+    webNodeModules: await pathKind(join(target, "web", "node_modules")),
+  };
+}
+
+function plan() {
+  return {
+    files: [...FILES],
+    mirroredDirs: [...MIRRORED_DIRS],
+    webMirrored: WEB_MIRRORED.map((name) => `web/${name}`),
+    webFiles: WEB_FILES.map((name) => `web/${name}`),
+    removeObsolete: OBSOLETE_LIB_FILES.map((name) => `lib/${name}`),
+    link: ["node_modules", "web/node_modules"],
+  };
+}
+
+export async function install({ repoRoot, targetDir = defaultTargetDir(), apply = false } = {}) {
+  const root = resolve(repoRoot);
+  const target = resolve(targetDir);
+  const steps = plan();
+  const state = await inspect({ repoRoot: root, targetDir: target });
+  if (state.targetKind === "symlink") {
+    return { ok: false, host, applied: false, error: { code: "target_is_link", message: state.problems[0] }, plan: steps };
+  }
+  if (apply !== true) {
+    return { ok: true, host, applied: false, targetDir: target, plan: steps, note: "仅为演练；加 --apply 才会写入" };
+  }
+  if (target === root) {
+    return { ok: false, host, applied: false, error: { code: "target_is_source", message: "目标目录不能就是源仓库" }, plan: steps };
+  }
+  for (const name of FILES) await copyFileTo(join(root, name), join(target, name));
+  for (const name of MIRRORED_DIRS) await mirrorDir(join(root, name), join(target, name));
+  for (const name of WEB_MIRRORED) {
+    if (await pathKind(join(root, "web", name)) === "dir") await mirrorDir(join(root, "web", name), join(target, "web", name));
+  }
+  for (const name of WEB_FILES) {
+    if (await pathKind(join(root, "web", name)) === "file") await copyFileTo(join(root, "web", name), join(target, "web", name));
+  }
+  const removed = [];
+  for (const name of OBSOLETE_LIB_FILES) {
+    const file = join(target, "lib", name);
+    if (await pathKind(file) !== "missing") {
+      await rm(file, { force: true });
+      removed.push(`lib/${name}`);
+    }
+  }
+  const links = {
+    nodeModules: await linkDependencyDir(join(root, "node_modules"), join(target, "node_modules")),
+    webNodeModules: await linkDependencyDir(join(root, "web", "node_modules"), join(target, "web", "node_modules")),
+  };
+  const after = await inspect({ repoRoot: root, targetDir: target });
+  return { ok: after.realDirectory && after.upToDate, host, applied: true, targetDir: target, removed, links, state: after };
+}
+
+export function describeSetup({ repoRoot } = {}) {
+  const cli = join(resolve(repoRoot ?? "."), "cli", "ldvh.mjs");
+  return [
+    "Antigravity 接入：",
+    `1. 执行 node "${cli}" host setup --host antigravity --apply，把插件同步到 ${defaultTargetDir()}（必须是真实目录）。`,
+    "2. 在 Antigravity 的插件管理页确认 LDVH 已启用，必要时刷新 MCP 服务。",
+    "3. 在对话中调用 ldvh_open_dashboard 打开看板，或浏览器访问 http://127.0.0.1:3299/ldvh/。",
+  ].join("\n");
+}
+
+export default { host, displayName, manifestPaths, capabilities, inspect, install, describeSetup };

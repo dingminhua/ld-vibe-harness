@@ -1,0 +1,397 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { createDataPathResolver } from "../lib/data-paths.js";
+import { createHookEngine } from "../hooks/hook-engine.js";
+import { startLocalDaemon } from "../server/local-daemon.js";
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+async function initTempGitRepo(rootDir) {
+  await execFileAsync("git", ["init", "-b", "main"], { cwd: rootDir });
+  await execFileAsync("git", ["config", "user.email", "test@example.com"], { cwd: rootDir });
+  await execFileAsync("git", ["config", "user.name", "Test User"], { cwd: rootDir });
+  await writeFile(join(rootDir, "README.md"), "# temp\n", "utf8");
+  await execFileAsync("git", ["add", "README.md"], { cwd: rootDir });
+  await execFileAsync("git", ["commit", "-m", "chore: init"], { cwd: rootDir });
+}
+
+test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目生命周期与 SPA 托管", async () => {
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-web-daemon-")));
+  const dataDir = join(sandbox, "plugin-data");
+  const projectDir = join(sandbox, "demo-repo");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(projectDir, { recursive: true });
+  await initTempGitRepo(projectDir);
+
+  const dataPath = createDataPathResolver(dataDir);
+  const hookEngine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT });
+  const daemon = await startLocalDaemon({
+    dataPath,
+    hookEngine,
+    repoRoot: REPO_ROOT,
+    workspaceRoot: REPO_ROOT,
+    enableWeb: true,
+  });
+
+  try {
+    assert.equal(daemon.listenHost, "0.0.0.0");
+    assert.ok(Array.isArray(daemon.lanUrls));
+    assert.ok(daemon.webUrl && daemon.webUrl.endsWith("/ldvh"), `非法 webUrl: ${daemon.webUrl}`);
+    const origin = new URL(daemon.webUrl).origin;
+
+    // 1. /ldvh/api/health
+    const healthRes = await fetch(`${origin}/ldvh/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.ok, true);
+
+    // 2. SPA 首页（已构建产物非占位页）
+    const spaRes = await fetch(`${origin}/ldvh/`);
+    assert.equal(spaRes.status, 200);
+    const spaHtml = await spaRes.text();
+    assert.match(spaHtml, /<div id="root"><\/div>/);
+
+    // 3. 设置读取与保存
+    const settingsGet = await fetch(`${origin}/ldvh/api/plugin-settings`);
+    assert.equal(settingsGet.status, 200);
+    const settingsGetJson = await settingsGet.json();
+    assert.equal(settingsGetJson.ok, true);
+    assert.equal(settingsGetJson.settings.injectionBudgetTier, 10);
+    assert.equal(settingsGetJson.runtime.webUrl, daemon.webUrl);
+
+    const settingsPost = await fetch(`${origin}/ldvh/api/plugin-settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        injectionBudgetTier: 30,
+        preActionReviewAskEnabled: true,
+      }),
+    });
+    assert.equal(settingsPost.status, 200);
+    const settingsPostJson = await settingsPost.json();
+    assert.equal(settingsPostJson.ok, true);
+    assert.equal(settingsPostJson.settings.injectionBudgetTier, 30);
+    assert.equal(settingsPostJson.settings.preActionReviewAskEnabled, true);
+
+    const settingsVerify = await fetch(`${origin}/ldvh/api/plugin-settings`).then((r) => r.json());
+    assert.equal(settingsVerify.settings.injectionBudgetTier, 30);
+    assert.equal(settingsVerify.settings.preActionReviewAskEnabled, true);
+
+    // 4. 局域网 Origin 放行 & 公网跨站非法 Origin 拦截
+    const lanPost = await fetch(`${origin}/ldvh/api/plugin-settings`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://192.168.1.20:3299",
+      },
+      body: JSON.stringify({ injectionBudgetTier: 40 }),
+    });
+    assert.equal(lanPost.status, 200);
+    await fetch(`${origin}/ldvh/api/plugin-settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ injectionBudgetTier: 30 }),
+    });
+
+    const evilPost = await fetch(`${origin}/ldvh/api/plugin-settings`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example",
+      },
+      body: JSON.stringify({ injectionBudgetTier: 50 }),
+    });
+    assert.equal(evilPost.status, 403);
+
+    // 5. 管辖项目 inspect -> install(缺确认拒) -> install(确认通过) -> color -> unregister
+    const inspectRes = await fetch(`${origin}/ldvh/api/governed-projects/inspect`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: projectDir }),
+    }).then((r) => r.json());
+    assert.equal(inspectRes.ok, true);
+    assert.equal(inspectRes.value.projectRoot, projectDir);
+
+    const installNoConfirm = await fetch(`${origin}/ldvh/api/governed-projects/install`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "demo", path: projectDir }),
+    }).then((r) => r.json());
+    assert.equal(installNoConfirm.ok, false);
+    assert.equal(installNoConfirm.error.code, "human_intent_required");
+
+    // 回归校验：即使宿主存在未过期 active-git-session.json 与 LDVH_MODEL_NAME，安装 Hook 的 preflight 也不应被覆盖干扰
+    const prevPluginData = process.env.LDVH_DATA_DIR;
+    const prevModelName = process.env.LDVH_MODEL_NAME;
+    await mkdir(join(dataDir, "ldvh"), { recursive: true });
+    await writeFile(
+      join(dataDir, "ldvh", "active-git-session.json"),
+      JSON.stringify({
+        provider: "antigravity",
+        modelName: "gemini-4-hydrogen-high",
+        conversationId: "reg-conv",
+        cwd: projectDir,
+        at: Date.now(),
+      }),
+      "utf8",
+    );
+    process.env.LDVH_DATA_DIR = dataDir;
+    process.env.LDVH_MODEL_NAME = "gemini-4-hydrogen-high";
+    let installOk;
+    try {
+      installOk = await fetch(`${origin}/ldvh/api/governed-projects/install`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: "demo", path: projectDir, human_confirmed: true }),
+      }).then((r) => r.json());
+    } finally {
+      if (prevPluginData === undefined) delete process.env.LDVH_DATA_DIR;
+      else process.env.LDVH_DATA_DIR = prevPluginData;
+      if (prevModelName === undefined) delete process.env.LDVH_MODEL_NAME;
+      else process.env.LDVH_MODEL_NAME = prevModelName;
+    }
+    assert.equal(installOk.ok, true, `install 失败: ${JSON.stringify(installOk)}`);
+
+    const colorOk = await fetch(`${origin}/ldvh/api/governed-projects/color`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: "demo", color: "emerald" }),
+    }).then((r) => r.json());
+    assert.equal(colorOk.ok, true);
+    assert.equal(colorOk.value.projects.find((p) => p.id === "demo")?.color, "emerald");
+
+    const unregisterOk = await fetch(`${origin}/ldvh/api/governed-projects/unregister`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "demo", path: projectDir, human_confirmed: true }),
+    }).then((r) => r.json());
+    assert.equal(unregisterOk.ok, true);
+  } finally {
+    await daemon.close();
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resources/ui://、callTool）", async () => {
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-mcp-app-")));
+  const dataDir = join(sandbox, "plugin-data");
+  await mkdir(dataDir, { recursive: true });
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [join(REPO_ROOT, "server", "mcp-server.js")],
+    env: {
+      ...process.env,
+      PLUGIN_ROOT: REPO_ROOT,
+      LDVH_DATA_DIR: dataDir,
+    },
+  });
+  const client = new Client({ name: "ldvh-mcp-app-test-client", version: "1.0.0" });
+
+  try {
+    await client.connect(transport);
+
+    // 1. tools/list 包含 ldvh_open_dashboard 及 Antigravity UI entrypoints
+    const listToolsRes = await client.listTools();
+    const dashTool = listToolsRes.tools.find((t) => t.name === "ldvh_open_dashboard");
+    assert.ok(dashTool, "未在 tools/list 中发现 ldvh_open_dashboard");
+    assert.equal(dashTool._meta?.ui?.resourceUri, "ui://ldvh/app.html");
+    const entrypoints = dashTool._meta?.["com.google.antigravity/ui"]?.entrypoints ?? [];
+    const types = entrypoints.map((e) => e.type);
+    assert.ok(types.includes("aux_pane"), "entrypoints 缺少 aux_pane");
+    assert.ok(types.includes("global"), "entrypoints 缺少 global");
+
+    // 2. resources/list 包含 ui://ldvh/app.html
+    const listResourcesRes = await client.listResources();
+    const appResource = listResourcesRes.resources.find((r) => r.uri === "ui://ldvh/app.html");
+    assert.ok(appResource, "resources/list 缺少 ui://ldvh/app.html");
+    assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
+
+    // 3. resources/read 返回合法 MCP App HTML 与 CSP frameDomains
+    const readRes = await client.readResource({ uri: "ui://ldvh/app.html" });
+    assert.equal(readRes.contents.length, 1);
+    const content = readRes.contents[0];
+    assert.equal(content.mimeType, "text/html;profile=mcp-app");
+    assert.match(content.text, /ui\/initialize/);
+    assert.match(content.text, /http:\/\/127\.0\.0\.1:\d+\/ldvh/);
+    const frameDomains = content._meta?.ui?.csp?.frameDomains ?? [];
+    assert.equal(frameDomains.length, 1);
+    assert.match(frameDomains[0], /^http:\/\/127\.0\.0\.1:\d+$/);
+
+    // 4. callTool ldvh_open_dashboard({ page: "settings" }) 返回真实可访问回环 URL
+    const callRes = await client.callTool({
+      name: "ldvh_open_dashboard",
+      arguments: { page: "settings" },
+    });
+    assert.equal(callRes.isError, false);
+    const webUrl = callRes.structuredContent?.webUrl;
+    assert.equal(webUrl, `${frameDomains[0]}/ldvh/settings`);
+    assert.ok(Array.isArray(callRes.structuredContent?.lanUrls));
+
+    const pageResp = await fetch(webUrl);
+    assert.equal(pageResp.status, 200);
+    const pageHtml = await pageResp.text();
+    assert.match(pageHtml, /<div id="root"><\/div>/);
+  } finally {
+    try { await client.close(); } catch { /* ignore */ }
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("阶段3：Express 业务 API 懒启动与反代冒烟测试", async () => {
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-web-proxy-")));
+  const dataDir = join(sandbox, "plugin-data");
+  const projectDir = join(sandbox, "proxy-repo");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(projectDir, { recursive: true });
+  await initTempGitRepo(projectDir);
+
+  const dataPath = createDataPathResolver(dataDir);
+  const hookEngine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT });
+  const daemon = await startLocalDaemon({
+    dataPath,
+    hookEngine,
+    repoRoot: REPO_ROOT,
+    workspaceRoot: REPO_ROOT,
+    enableWeb: true,
+    webWatchSource: false,
+  });
+
+  try {
+    const origin = new URL(daemon.webUrl).origin;
+
+    const installOk = await fetch(`${origin}/ldvh/api/governed-projects/install`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "proxy-demo", path: projectDir, human_confirmed: true }),
+    }).then((r) => r.json());
+    assert.equal(installOk.ok, true);
+
+    // 首次请求 /ldvh/api/settings/governed-projects 会懒启动 tsx Express 子进程
+    const exprRes = await fetch(`${origin}/ldvh/api/settings/governed-projects`);
+    assert.equal(exprRes.status, 200);
+    const exprJson = await exprRes.json();
+    assert.equal(exprJson.ok, true);
+    assert.ok(Array.isArray(exprJson.projects));
+    assert.ok(exprJson.projects.some((p) => p.id === "proxy-demo"), "Express 后端未读取到已登记项目");
+  } finally {
+    await daemon.close();
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+
+test("事件账直读：Hook 与 MCP 事件进入 gate-events.jsonl 后，诊断接口返回真实聚合", async () => {
+  const { appendGateEvent } = await import("../lib/gate-events.js");
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-gate-report-")));
+  const dataDir = join(sandbox, "ldvh-data");
+  await mkdir(dataDir, { recursive: true });
+  const dataPath = createDataPathResolver(dataDir);
+  await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", source: "mcp" });
+  await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", source: "mcp" });
+  await appendGateEvent(dataPath, {
+    tool: "ldvh_spark_write", status: "needs_human_gate", codes: ["force_ask"], detail: "需要 Human 确认", sessionId: "s2", source: "hook",
+  });
+
+  const hookEngine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT });
+  const daemon = await startLocalDaemon({
+    dataPath,
+    hookEngine,
+    repoRoot: REPO_ROOT,
+    workspaceRoot: REPO_ROOT,
+    enableWeb: true,
+    webWatchSource: false,
+  });
+  try {
+    const origin = new URL(daemon.webUrl).origin;
+    const res = await fetch(`${origin}/ldvh/api/diagnostics/gate`);
+    assert.equal(res.status, 200);
+    const report = await res.json();
+    assert.equal(report.ok, true);
+    assert.equal(report.totals.calls, 3);
+    assert.equal(report.totals.completed, 2);
+    assert.equal(report.totals.failed, 1);
+    assert.equal(report.scope.sessionsScanned, 2);
+    const goalRead = report.byTool.find((item) => item.tool === "ldvh_goal_read");
+    assert.equal(goalRead.calls, 2);
+    assert.ok(report.byStatus.some((item) => item.status === "needs_human_gate" && item.count === 1));
+    assert.ok(report.byCode.some((item) => item.code === "force_ask"));
+    assert.equal(report.recentFailures[0].tool, "ldvh_spark_write");
+  } finally {
+    await daemon.close();
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("MCP 服务每次工具调用都落事件账，且摩擦观察带会话上下文能解析项目并晋升", async () => {
+  const { readGateEvents } = await import("../lib/gate-events.js");
+  const { installProject } = await import("../lib/governed-projects.js");
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-friction-e2e-")));
+  const dataDir = join(sandbox, "ldvh-data");
+  const projectDir = join(sandbox, "friction-repo");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(projectDir, { recursive: true });
+  await initTempGitRepo(projectDir);
+  const dataPath = createDataPathResolver(dataDir);
+  const installed = await installProject(
+    dataPath,
+    { id: "friction-demo", path: projectDir },
+    { runnerPath: join(REPO_ROOT, "lib", "git-gate-runner.js"), workspaceRoot: REPO_ROOT },
+  );
+  assert.equal(installed.ok, true);
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [join(REPO_ROOT, "server", "mcp-server.js")],
+    env: { ...process.env, PLUGIN_ROOT: REPO_ROOT, LDVH_DATA_DIR: dataDir, LDVH_DEFAULT_CWD: projectDir },
+  });
+  const client = new Client({ name: "ldvh-friction-test-client", version: "1.0.0" });
+  const context = { cwd: projectDir, conversationId: "friction-conv", modelName: "gemini-2.5-pro", isSubagent: true };
+  try {
+    await client.connect(transport);
+    const scope = await client.callTool({ name: "ldvh_resolve_governance_scope", arguments: { _ldvh_context: context } });
+    assert.match(scope.content.map((c) => c.text).join("\n"), /governed/);
+
+    const observe = (n) => client.callTool({
+      name: "ldvh_friction_record_observation",
+      arguments: {
+        phenomenon: `第 ${n} 次 CI 构建耗时超过 8 分钟`,
+        evidence: `build log line ${n}: total 8m12s`,
+        group: "ci-slow",
+        title: "CI 构建过慢",
+        basis: "同一阻碍反复出现，拖慢每次验证",
+        attribution: "CI 流水线配置",
+        anchor: `turn ${n}`,
+        _ldvh_context: context,
+      },
+    });
+    const texts = [];
+    for (let n = 1; n <= 3; n += 1) {
+      const res = await observe(n);
+      texts.push(res.content.map((c) => c.text).join("\n"));
+    }
+    for (const text of texts) {
+      assert.doesNotMatch(text, /no_project/, `不应再因拿不到会话而报 no_project：\n${text}`);
+      assert.match(text, /result: recorded/);
+    }
+    assert.match(texts[2], /promotion: \{[^}]*"skipped":false/, `第 3 次应进入晋升流程：\n${texts[2]}`);
+    assert.doesNotMatch(texts[2], /"failed":true/, `晋升不应因会话签名缺失而失败：\n${texts[2]}`);
+
+    const events = await readGateEvents(dataPath);
+    assert.ok(events.length >= 4, `每次工具调用都应落账，实际 ${events.length} 条`);
+    assert.ok(events.every((event) => event.source === "mcp"));
+    assert.ok(events.some((event) => event.tool === "ldvh_friction_record_observation"));
+  } finally {
+    try { await client.close(); } catch { /* ignore */ }
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

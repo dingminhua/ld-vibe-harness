@@ -1,0 +1,28 @@
+# 变更日志
+
+## 2.0.0
+
+单核多壳重构：一个宿主无关的核心 + 三层很薄的宿主适配壳。旧版代码保留在分支 `backup/main-legacy`。
+
+### 新增
+
+- 行业标准多平台清单：`plugin.json`（Antigravity）、`.codex-plugin/plugin.json` 与 `.mcp.json`（Codex / Claude Code）、`.claude-plugin/plugin.json`（Claude Code）、`adapters/dsh`（DSH Cordis 插件）。
+- 三宿主共享数据目录 `~/.ldvh`，可用 `LDVH_DATA_DIR` 覆盖；不再读取宿主注入的 `PLUGIN_DATA`，避免同一宿主内 Hook 与 MCP 分库。
+- `ldvh host <list|inspect|setup>` 命令：查看宿主能力、检查接入状态、演练或执行安装。
+- 事件账 `gate-events.jsonl`：记录真实的工具调用与拦截，Web 诊断页直接读取。
+- `ldvh_review_ask` 新增 `record_decision`，可显式留痕“已安排审核/已跳过”。
+- 召回命中时附带一行用户可见回显；经验积累与摩擦发现开关状态随会话注入。
+- 3 个通用中文 `skills/`：`ldvh-onboarding`、`ldvh-controlled-commit`、`ldvh-governance-flow`；4 个子代理说明已重写。
+- 本地 Web 看板默认监听 `0.0.0.0:3299`，局域网可访问。
+
+### 修复
+
+- 连续 `write_file` / `edit_file` 被文件版本守卫误拦：写成功后刷新版本基线。
+- `ldvh_friction_record_observation` 在 Antigravity 下取不到项目与会话签名，导致无法晋升。
+- Git Hook 安装自检被活跃会话签名干扰。
+
+### 移除
+
+- 工具：`ldvh_probe_host_automation`、`ldvh_inspect_loaded_modules`、`ldvh_collect_subagent_results`（工具总数 38 → 35）。
+- 倒计时自动放行设置 `reviewAskTimeoutEnabled`、`reviewAskTimeoutSeconds` 及相关文案。
+- Web 诊断页对 DSH 会话压缩日志与 `zstd` 的依赖。

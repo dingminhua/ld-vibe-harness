@@ -1,0 +1,205 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters, validateAdapterContract } from "../adapters/_contract.js";
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+async function readJson(rel) {
+  return JSON.parse(await readFile(join(REPO_ROOT, rel), "utf8"));
+}
+
+test("适配器契约：三宿主齐全且都满足契约，未知宿主返回 null", () => {
+  assert.deepEqual([...SUPPORTED_HOSTS], ["antigravity", "codex", "dsh"]);
+  for (const adapter of listHostAdapters()) {
+    const verdict = validateAdapterContract(adapter);
+    assert.equal(verdict.ok, true, `${adapter.host}: ${verdict.problems.join("; ")}`);
+    assert.equal(getHostAdapter(adapter.host), adapter);
+  }
+  assert.equal(getHostAdapter("cursor"), null);
+  assert.equal(getHostAdapter("__proto__"), null);
+  assert.equal(validateAdapterContract({ host: "x" }).ok, false);
+  assert.equal(validateAdapterContract(null).ok, false);
+});
+
+test("行业清单：六份根清单与 DSH 子包清单都是合法 JSON 且关键字段齐全", async () => {
+  const antigravity = await readJson("plugin.json");
+  assert.equal(antigravity.name, "ldvh");
+  assert.equal(antigravity.version, "2.0.0");
+
+  const mcp = await readJson("mcp_config.json");
+  assert.ok(mcp.mcpServers?.ldvh?.args?.[0]?.includes("server/mcp-server.js"));
+  assert.equal(mcp.mcpServers.ldvh.env?.PLUGIN_DATA, undefined, "不得向 MCP 注入 PLUGIN_DATA，否则与 Hook 分库");
+
+  const hooks = await readJson("hooks.json");
+  assert.equal(hooks["ldvh-governance"]?.enabled, true);
+
+  const codex = await readJson(".codex-plugin/plugin.json");
+  assert.equal(codex.name, "ldvh");
+  assert.equal(codex.version, "2.0.0");
+  assert.equal(codex.skills, "./skills/");
+  assert.equal(codex.mcpServers, "./.mcp.json");
+  assert.ok(codex.interface?.displayName);
+
+  const dotMcp = await readJson(".mcp.json");
+  const server = dotMcp.mcpServers?.ldvh;
+  assert.ok(server, ".mcp.json 缺少 ldvh 服务");
+  assert.equal(server.command, "node");
+  assert.deepEqual(server.args, ["./server/mcp-server.js"]);
+
+  const claude = await readJson(".claude-plugin/plugin.json");
+  assert.equal(claude.name, "ldvh");
+  assert.equal(claude.version, "2.0.0");
+
+  const dsh = await readJson("adapters/dsh/package.json");
+  assert.equal(dsh.version, "2.0.0");
+  assert.equal(dsh.main, "./index.js");
+  assert.equal(dsh.dsh?.bundle?.patch, "./cordis.patch.yml");
+
+  const root = await readJson("package.json");
+  assert.equal(root.version, "2.0.0");
+  assert.equal(JSON.stringify(root.dependencies ?? {}).includes("@deepseek-ai"), false, "根仓不得依赖 @deepseek-ai/*");
+});
+
+test("3 个通用 skills 与 4 个子代理说明存在且带 frontmatter", async () => {
+  for (const name of ["ldvh-onboarding", "ldvh-controlled-commit", "ldvh-governance-flow"]) {
+    const text = await readFile(join(REPO_ROOT, "skills", name, "SKILL.md"), "utf8");
+    assert.match(text, /^---\r?\nname: /, `${name} 缺少 frontmatter`);
+  }
+  const agents = await readdir(join(REPO_ROOT, "agents"));
+  assert.equal(agents.filter((file) => file.endsWith(".md")).length, 4);
+});
+
+test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清掉废弃文件、联接依赖", async () => {
+  const adapter = getHostAdapter("antigravity");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-ag-install-"));
+  const target = join(sandbox, "plugins", "ldvh");
+  try {
+    const dry = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target });
+    assert.equal(dry.ok, true);
+    assert.equal(dry.applied, false);
+    assert.equal(await lstat(target).then(() => true, () => false), false, "演练不得创建目标目录");
+
+    // 预置一个“旧版本”：含 3 个废弃文件与陈旧版本号
+    await mkdir(join(target, "lib"), { recursive: true });
+    for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js"]) {
+      await writeFile(join(target, "lib", stale), "// stale\n", "utf8");
+    }
+    await writeFile(join(target, "plugin.json"), JSON.stringify({ name: "ldvh", version: "0.1.0" }), "utf8");
+    const before = await adapter.inspect({ repoRoot: REPO_ROOT, targetDir: target });
+    assert.equal(before.upToDate, false);
+    assert.equal(before.obsoleteFiles.length, 3);
+
+    const applied = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true });
+    assert.equal(applied.ok, true, JSON.stringify(applied.error ?? applied.state));
+    assert.equal(applied.state.realDirectory, true);
+    assert.equal(applied.state.upToDate, true);
+    assert.deepEqual(applied.state.obsoleteFiles, []);
+    for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js"]) {
+      assert.equal(await lstat(join(target, "lib", stale)).then(() => true, () => false), false, `${stale} 应已被清除`);
+    }
+    assert.equal(applied.links.nodeModules.linked, true);
+    for (const rel of ["hooks.json", "mcp_config.json", "server/mcp-server.js", "skills/ldvh-onboarding/SKILL.md", "web/dist/index.html", "adapters/_contract.js"]) {
+      assert.ok(await lstat(join(target, rel)).then(() => true, () => false), `缺少 ${rel}`);
+    }
+
+    const again = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true });
+    assert.equal(again.ok, true, "重复安装应幂等");
+    assert.equal(again.links.nodeModules.linked, false);
+  } finally {
+    await rm(join(target, "node_modules"), { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+    await rm(join(target, "web", "node_modules"), { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Antigravity 安装器：目标是符号链接时拒绝", async () => {
+  const adapter = getHostAdapter("antigravity");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-ag-link-"));
+  try {
+    const real = join(sandbox, "real");
+    await mkdir(real, { recursive: true });
+    const link = join(sandbox, "link");
+    const { symlink } = await import("node:fs/promises");
+    await symlink(real, link, process.platform === "win32" ? "junction" : "dir");
+    const result = await adapter.install({ repoRoot: REPO_ROOT, targetDir: link, apply: true });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, "target_is_link");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Codex 安装器：沙盒内幂等写入 config.toml 并同步 skills（绝不碰真实 ~/.codex）", async () => {
+  const adapter = getHostAdapter("codex");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-codex-home-"));
+  try {
+    const before = await adapter.inspect({ repoRoot: REPO_ROOT, codexHome: sandbox });
+    assert.equal(before.mcpConfigured, false);
+    assert.equal(before.skillsSynced.length, 0);
+
+    await writeFile(join(sandbox, "config.toml"), 'model = "x"\n', "utf8");
+    const dry = await adapter.install({ repoRoot: REPO_ROOT, codexHome: sandbox });
+    assert.equal(dry.applied, false);
+    assert.match(dry.tomlSnippet, /\[mcp_servers\.ldvh\]/);
+    assert.equal(await readFile(join(sandbox, "config.toml"), "utf8"), 'model = "x"\n', "演练不得改 config.toml");
+
+    const first = await adapter.install({ repoRoot: REPO_ROOT, codexHome: sandbox, apply: true });
+    assert.equal(first.ok, true);
+    assert.equal(first.alreadyConfigured, false);
+    const second = await adapter.install({ repoRoot: REPO_ROOT, codexHome: sandbox, apply: true });
+    assert.equal(second.ok, true);
+    assert.equal(second.alreadyConfigured, true);
+
+    const toml = await readFile(join(sandbox, "config.toml"), "utf8");
+    assert.equal(toml.match(/\[mcp_servers\.ldvh\]/g).length, 1, "不得重复追加");
+    assert.ok(toml.startsWith('model = "x"'), "原有配置须保留");
+    assert.match(toml, /args = \["[^"\\]+\/server\/mcp-server\.js"\]/, "应写入正斜杠绝对路径");
+    assert.equal(first.state.skillsMissing.length, 0);
+    assert.equal(first.state.skillsSynced.length, 3);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("DSH 适配器：入口导出契约完整，inspect 报告就绪", async () => {
+  const mod = await import("../adapters/dsh/index.js");
+  assert.equal(mod.name, "dsh-ldvh");
+  assert.deepEqual([...mod.inject], ["tools", "systemPrompt"]);
+  assert.equal(typeof mod.apply, "function");
+  assert.ok(mod.Config, "应导出 Config");
+
+  const source = await readFile(join(REPO_ROOT, "adapters", "dsh", "index.js"), "utf8");
+  assert.doesNotMatch(source, /greeting-enforcer/);
+  assert.doesNotMatch(source, /reviewAskTimeout/);
+
+  const state = await getHostAdapter("dsh").inspect({ repoRoot: REPO_ROOT });
+  assert.equal(state.ready, true, `缺少：${state.missing.join(", ")}`);
+});
+
+test("CLI：host list 与 host inspect 退出码 0 并输出合法 JSON", async () => {
+  const cli = join(REPO_ROOT, "cli", "ldvh.mjs");
+  const list = await execFileAsync(process.execPath, [cli, "host", "list"]);
+  const listed = JSON.parse(list.stdout);
+  assert.equal(listed.ok, true);
+  assert.deepEqual(listed.hosts.map((h) => h.host), ["antigravity", "codex", "dsh"]);
+
+  const inspected = JSON.parse((await execFileAsync(process.execPath, [cli, "host", "inspect", "--host", "dsh"])).stdout);
+  assert.equal(inspected.ok, true);
+  assert.equal(inspected.host, "dsh");
+
+  await assert.rejects(
+    execFileAsync(process.execPath, [cli, "host", "inspect", "--host", "nope"]),
+    (error) => error.code === 1 && JSON.parse(error.stdout).error.code === "unknown_host",
+  );
+  await assert.rejects(
+    execFileAsync(process.execPath, [cli, "host", "bogus"]),
+    (error) => error.code === 2,
+  );
+});
