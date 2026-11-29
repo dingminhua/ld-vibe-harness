@@ -9,6 +9,10 @@
 - 业务系统「火花记录」→「意图记录」（`specs/31-意图记录系统规范.md`）。
 - 工具总数由 35 增至 36（新增只读工具 `ldvh_session_signature`），`goal.md` 里的历史 `## 子目标` 段仍按旧规则只读识别。
 - 升级影响：旧版 `ldvh-base/sparks/`、`ldvh-base/subgoals/` 下的存量对象不会被识别，需手工迁移目录与 `fact_type_key`、`intent` 字段。
+- 温和统一签名引导与 Hook 懒加载适配：
+  - 修复 Antigravity 下懒加载 MCP 工具（`call_mcp_tool` / `mcp_tool`）未命中 `hooks.json` matcher 与 `hook-engine.js` 未解包 `Arguments` 导致 `_ldvh_context` 注入缺失、`ldvh_resolve_governance_scope` 误判为 `not_governed` 及 Human Gate 漏触发的问题；同步在 `SessionStart` 与 `PreInvocation` 补充 `gate-events.jsonl` 可观测记账。
+  - 在 `rules/AGENTS.md` 与 `skills/ldvh-controlled-commit/SKILL.md` 明确 AI 发起的 `git commit` 一律先查 `ldvh_session_signature` 并附带 `LDVH-Provider` / `LDVH-Model` 签名（温和方案，不阻碍手工提交与 `git merge`）。
+  - 全面重构 Web 看板帮助页（`/help`）为 5 章节现代操作手册（快速上手含一键复制提示词、事实与系统、防线与署名、看板与多宿主、自检与排错），并同步更新 `README.md`、`README.en.md` 与 `docs/ARCHITECTURE.md`。
 - 同步核心稳定性与体验改进：
   - 修复 Codex JSON Schema `title` 关键字冲突，取消 `ask-text` 200 字符长度截断限制。
   - Git Gate 去除 `git diff --cached --binary` 避免大二进制文件 `ENOBUFS`，补充 `parseHookPaths` 失效路径自检、署名来源追踪与 `serves` 存量字段平滑清除。

@@ -1,7 +1,6 @@
 import type { ComponentType } from 'react';
 import {
   Activity,
-  BookOpen,
   BrainCircuit,
   CircleHelp,
   ClipboardCheck,
@@ -14,10 +13,8 @@ import {
   GitCommit,
   Github,
   GitPullRequestArrow,
-  FileSignature,
   FolderTree,
   Globe2,
-  Hand,
   Info,
   KeyRound,
   Layers,
@@ -30,7 +27,6 @@ import {
   PackageCheck,
   Receipt,
   Rocket,
-  Route,
   Ruler,
   ShieldCheck,
   Snail,
@@ -123,13 +119,11 @@ export const SYSTEM_ICONS: Record<string, SemanticIconComponent> = {
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const HELP_TAB_ICONS: Record<string, SemanticIconComponent> = {
-  start: Rocket,
-  overview: BookOpen,
-  objects: Layers,
-  systems: Route,
-  gates: Hand,
-  entries: Compass,
-  trust: ShieldCheck,
+  quickstart: Rocket,
+  facts: Layers,
+  guards: ShieldCheck,
+  workspace: Compass,
+  verify: ClipboardCheck,
 };
 
 // eslint-disable-next-line react-refresh/only-export-components

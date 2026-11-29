@@ -17,7 +17,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": ".*ldvh_.*|ask_question|write_file|edit_file|run_command|invoke_subagent",
+        "matcher": "call_mcp_tool|mcp_tool|.*ldvh_.*|ask_question|write_file|edit_file|run_command|invoke_subagent",
         "hooks": [
           {
             "type": "command",
@@ -29,7 +29,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "read_file|write_file|edit_file|ask_question|invoke_subagent|.*ldvh_.*",
+        "matcher": "call_mcp_tool|mcp_tool|read_file|write_file|edit_file|ask_question|invoke_subagent|.*ldvh_.*",
         "hooks": [
           {
             "type": "command",

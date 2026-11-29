@@ -32,8 +32,8 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 | :--- | :--- |
 | AI 工作引导 | `rules/AGENTS.md`、`skills/`、`PreInvocation` 注入文本、`agents/` |
 | 确定性工具 | `server/mcp-server.js` 暴露的 36 个模型可见 MCP 工具（另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
-| Web 呈现 | `web/` 看板与 `/ldvh/settings` 设置页，经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` |
-| Git 机械守护 | 受管辖仓库内的 `commit-msg` / `pre-commit` Git Gate |
+| Web 呈现 | `web/` 看板（含 5 章节帮助手册 `/help`、跨平台原生目录选择设置页 `/settings`），经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` |
+| Git 机械守护 | 受管辖仓库内的 `commit-msg` / `pre-commit` Git Gate（仅强拦触及 `ldvh-base/` 或 `specs/` 的受控提交；AI 发起的所有提交按温和引导统一附带 `LDVH-Provider` / `LDVH-Model` 签名） |
 
 ### 1.3 四层防线
 
@@ -60,7 +60,7 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 
 | 宿主 | 清单 | 适配点 |
 | :--- | :--- | :--- |
-| Antigravity | `plugin.json`、`mcp_config.json`、`hooks.json`、`rules/AGENTS.md` | Hook 载荷翻译（`hooks/*.mjs`）、会话签名、MCP App 内嵌看板；安装器同步到 `~/.gemini/config/plugins/ldvh`（必须是真实目录，Junction 会被加载器跳过） |
+| Antigravity | `plugin.json`、`mcp_config.json`、`hooks.json`、`rules/AGENTS.md` | Hook 载荷翻译（`hooks/*.mjs`，同时兼容直连工具与懒加载 `call_mcp_tool` / `mcp_tool` 解包及 `overwrite.Arguments._ldvh_context` 注入）、会话签名、`SessionStart` / `PreInvocation` 记账入 `gate-events.jsonl`、MCP App 内嵌看板；安装器同步到 `~/.gemini/config/plugins/ldvh`（必须是真实目录，Junction 会被加载器跳过） |
 | Codex | `.codex-plugin/plugin.json`、`.mcp.json`、`skills/` | 无 Hook 与子代理接口，三把关退化为按 skills 自觉执行；安装器可把 `[mcp_servers.ldvh]`（绝对路径）写入 `~/.codex/config.toml` |
 | DSH | `adapters/dsh/{package.json,cordis.patch.yml,index.js}` | Cordis 插件：注册核心工具、装宿主接缝、挂载 `/ldvh/api` 与 `/ldvh` |
 | Claude Code（预留） | `.claude-plugin/plugin.json`，复用 `.mcp.json` | 暂无专用适配代码 |

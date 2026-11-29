@@ -13,7 +13,7 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验、摩�
 
 | 宿主 | 接入方式 | MCP 工具 | Hook 自动注入 | 子代理把关 | 内嵌看板 |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅ | ✅ | ✅ |
+| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅（兼容直连与 `call_mcp_tool`） | ✅ | ✅（本地 + 远程自包含 MCP App） |
 | Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | — | 浏览器 |
 | DSH | `adapters/dsh`（Cordis 插件） | ✅ | — | ✅ | ✅ |
 | Claude Code | `.claude-plugin/plugin.json`（预留） | ✅ | — | — | 浏览器 |
@@ -75,7 +75,15 @@ node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-r
 
 ## Web 看板
 
-本地 Web 看板与设置页默认监听 `0.0.0.0:3299`（端口被占用时回退到随机空闲端口），本机与局域网设备都能访问：`http://127.0.0.1:3299/ldvh/`。诊断页读取插件自己的事件账 `~/.ldvh/ldvh/gate-events.jsonl`，展示真实的工具调用与拦截情况。
+- **多端访问**：本地守护服务默认监听 `0.0.0.0:3299`（端口冲突自动顺延），本机与局域网设备均可访问 `http://127.0.0.1:3299/ldvh/`。Antigravity 面板内的 MCP App（`ui://ldvh/app.html`）采用单文件自包含打包并通过 `ldvh_app_api_proxy` 隧道代理请求，在远程 `antigravity.google.com` 同样全功能直连可用。
+- **核心页面**：聚焦（项目/分支两级视角）、七类事实对象看板、目录、变更、提交、诊断（直读 `~/.ldvh/ldvh/gate-events.jsonl` 与摩擦观察进度）、设置（支持跨平台系统原生目录选择框与把关/积累开关）以及全新 5 章节帮助手册（`/help`）。
+- **预编译直跑**：前端构建产物包含 `web/api-js` 与 `web/shared-js` 预编译后端，免实时转译启动。
+
+## 受控提交与统一署名
+
+- 仓库提供 **36 个模型可见 MCP 工具**（含只读路由自查工具 `ldvh_session_signature`）及 app-only 隧道工具 `ldvh_app_api_proxy`。
+- 在受管辖仓库中，AI 发起任何 `git commit` 均统一先查询 `ldvh_session_signature`，使用中文标题、`关键变更:` 以及 `LDVH-Provider` / `LDVH-Model` trailer 署名；Git Gate 仅在暂存区触及 `ldvh-base/` 或 `specs/` 时强拦，不阻碍人类手工提交与 `git merge`。
+- **术语提示**：v2 已将 `Spark → Intent`（`ldvh-base/intents/`）、`SubGoal → Milestone`（`ldvh-base/milestones/`）彻底统一；旧仓迁移指引见看板帮助页「自检与排错」。
 
 ## 目录结构
 

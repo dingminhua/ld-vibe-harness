@@ -11,7 +11,7 @@ import { installProject } from "../lib/governed-projects.js";
 import { readRuns } from "../lib/idle-runlog.js";
 import { findReviewAskDecision, reviewAskFingerprint } from "../lib/review-ask.js";
 import { currentRouteValuesFromShellEnvironment } from "../lib/session-signature.js";
-import { createHookEngine, normalizeLdvhToolName } from "../hooks/hook-engine.js";
+import { createHookEngine, normalizeLdvhToolName, unwrapLdvhToolCall } from "../hooks/hook-engine.js";
 import { startLocalDaemon } from "../server/local-daemon.js";
 import { seedFactCorpus } from "./helpers.mjs";
 
@@ -65,6 +65,14 @@ test("hooks.json 合法且全部脚本与子代理文件真实存在", async () 
   for (const ev of ["SessionStart", "PreInvocation", "Stop"]) {
     assert.ok(Array.isArray(spec[ev]) && spec[ev].length > 0, `缺少 ${ev}`);
     for (const h of spec[ev]) commands.push(h.command);
+  }
+  assert.ok(Array.isArray(spec.PreToolUse) && spec.PreToolUse.length > 0, "缺少 PreToolUse");
+  assert.ok(Array.isArray(spec.PostToolUse) && spec.PostToolUse.length > 0, "缺少 PostToolUse");
+  for (const ev of ["PreToolUse", "PostToolUse"]) {
+    const matcher = new RegExp(`^(?:${spec[ev][0].matcher})$`);
+    assert.ok(matcher.test("call_mcp_tool"), `${ev} matcher 必须匹配 call_mcp_tool`);
+    assert.ok(matcher.test("mcp_tool"), `${ev} matcher 必须匹配 mcp_tool`);
+    assert.ok(matcher.test("ldvh_resolve_governance_scope"), `${ev} matcher 必须匹配 ldvh_resolve_governance_scope`);
   }
   for (const ev of ["PreToolUse", "PostToolUse"]) {
     assert.ok(Array.isArray(spec[ev]) && spec[ev].length > 0, `缺少 ${ev}`);
@@ -571,6 +579,117 @@ test("PreToolUse：deny 与 force_ask 都写入事件账（source=hook），allo
     assert.deepEqual(events.map((event) => event.status), ["needs_human_gate", "rejected"]);
     assert.equal(events[0].tool, "ldvh_intent_write");
     assert.equal(events[0].sessionId, "conv-ledger");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入 _ldvh_context、绝不误拦其它服务", async () => {
+  const { readGateEvents } = await import("../lib/gate-events.js");
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-lazy-mcp-");
+  try {
+    assert.equal(unwrapLdvhToolCall("call_mcp_tool", { ServerName: "other", ToolName: "search_docs", Arguments: {} }), null);
+    const wrappedDirect = unwrapLdvhToolCall("call_mcp_tool", { ServerName: "ldvh_ldvh", ToolName: "ldvh_goal_read", Arguments: {} });
+    assert.equal(wrappedDirect?.ldvhName, "ldvh_goal_read");
+    assert.equal(wrappedDirect?.wrapped, true);
+
+    const base = { conversationId: "conv-lazy", cwd: governedDir, modelName: "gemini-4-neon-high" };
+
+    // 1) call_mcp_tool + 对象型 Arguments（或缺失 Arguments）
+    const scopeRes = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "call_mcp_tool",
+        args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_resolve_governance_scope" },
+      },
+    });
+    assert.equal(scopeRes.decision, "allow");
+    assert.equal(scopeRes.overwrite?.Arguments?._ldvh_context?.cwd, governedDir);
+    assert.equal(scopeRes.overwrite?.Arguments?._ldvh_context?.conversationId, "conv-lazy");
+    assert.equal(scopeRes.overwrite?.Arguments?._ldvh_context?.modelName, "gemini-4-neon-high");
+    assert.equal(scopeRes.overwrite?.Arguments?._ldvh_context?.humanApprovedViaHook, false);
+
+    // 2) call_mcp_tool + JSON 字符串型 Arguments 触发 Human Gate force_ask
+    const intentRes = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "ldvh_ldvh",
+          ToolName: "ldvh_intent_write",
+          Arguments: JSON.stringify({ action: "create", frontmatter_draft: { title: "懒加载意图" } }),
+        },
+      },
+    });
+    assert.equal(intentRes.decision, "force_ask");
+    assert.match(intentRes.reason, /懒加载意图/);
+    assert.equal(typeof intentRes.overwrite?.Arguments, "string");
+    const parsedArgs = JSON.parse(intentRes.overwrite.Arguments);
+    assert.equal(parsedArgs.action, "create");
+    assert.equal(parsedArgs._ldvh_context.humanApprovedViaHook, true);
+    assert.equal(parsedArgs._ldvh_context.cwd, governedDir);
+
+    // 3) mcp_tool + 小写 toolName / arguments
+    const normRes = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "mcp_tool",
+        args: {
+          serverName: "ldvh_ldvh",
+          toolName: "ldvh_norm_write",
+          arguments: { action: "create", frontmatter_draft: { title: "测试 Norm" } },
+        },
+      },
+    });
+    assert.equal(normRes.decision, "force_ask");
+    assert.equal(normRes.overwrite?.arguments?._ldvh_context?.humanApprovedViaHook, true);
+
+    // 4) 非 LDVH 的 call_mcp_tool 原样放行且不注入 overwrite
+    const otherRes = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "call_mcp_tool",
+        args: { ServerName: "other_srv", ToolName: "search_docs", Arguments: { q: "test" } },
+      },
+    });
+    assert.deepEqual(otherRes, { decision: "allow" });
+
+    // 5) 事件账记录解包后的真实工具名，而非泛化的 call_mcp_tool
+    const events = await readGateEvents(dataPath);
+    assert.deepEqual(events.map((e) => e.tool), ["ldvh_intent_write", "ldvh_norm_write"]);
+
+    // 6) PostToolUse 经 call_mcp_tool 调用 ldvh_review_ask 正确登记 pendingAsks 并配合 ask_question 落盘
+    const transcriptFile = join(sandbox, "transcript.jsonl");
+    await writeFile(
+      transcriptFile,
+      `${JSON.stringify({ tool: "ask_question", answer: "安排代理" })}\n`,
+      "utf8",
+    );
+    await engine.handlePostToolUse({
+      ...base,
+      transcriptPath: transcriptFile,
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "ldvh_ldvh",
+          ToolName: "ldvh_review_ask",
+          Arguments: { point: "pre-action", task: "懒加载审查任务" },
+        },
+      },
+    });
+    await engine.handlePostToolUse({
+      ...base,
+      transcriptPath: transcriptFile,
+      toolCall: { name: "ask_question", args: {} },
+    });
+    const fp = reviewAskFingerprint({
+      point: "pre-action",
+      task: "懒加载审查任务",
+      scope: `session:conv-lazy|cwd:${governedDir}`,
+    });
+    const found = await findReviewAskDecision(dataPath, fp);
+    assert.equal(found.ok, true);
+    assert.equal(found.value?.answer, "review");
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }

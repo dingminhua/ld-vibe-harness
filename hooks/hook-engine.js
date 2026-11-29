@@ -49,6 +49,87 @@ export function normalizeLdvhToolName(rawName) {
   return /^ldvh_[a-z0-9_]+$/.test(candidate) ? candidate : null;
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * 解包直接调用或经 Antigravity 懒加载包装（call_mcp_tool / mcp_tool）发起的 LDVH 工具调用。
+ * 非 LDVH 的其它 MCP 服务调用返回 null，绝不干预。
+ */
+export function unwrapLdvhToolCall(rawName, rawArgs) {
+  const safeArgs = isPlainObject(rawArgs) ? rawArgs : {};
+  const direct = normalizeLdvhToolName(rawName);
+  if (direct !== null) {
+    return {
+      ldvhName: direct,
+      toolArgs: safeArgs,
+      wrapped: false,
+      argsKey: null,
+      argsWasString: false,
+    };
+  }
+
+  const candidateInnerName = safeArgs.ToolName ?? safeArgs.toolName ?? safeArgs.tool_name;
+  const isWrapperName = rawName === "call_mcp_tool" || rawName === "mcp_tool";
+  if (!isWrapperName && typeof candidateInnerName !== "string") {
+    return null;
+  }
+
+  const innerLdvhName = normalizeLdvhToolName(candidateInnerName);
+  if (innerLdvhName === null) {
+    return null;
+  }
+
+  let argsKey = "Arguments";
+  if (Object.hasOwn(safeArgs, "Arguments")) {
+    argsKey = "Arguments";
+  } else if (Object.hasOwn(safeArgs, "arguments")) {
+    argsKey = "arguments";
+  }
+
+  const rawInner = safeArgs[argsKey];
+  let toolArgs = {};
+  let argsWasString = false;
+  if (isPlainObject(rawInner)) {
+    toolArgs = rawInner;
+  } else if (typeof rawInner === "string" && rawInner.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(rawInner);
+      if (isPlainObject(parsed)) {
+        toolArgs = parsed;
+        argsWasString = true;
+      }
+    } catch {
+      toolArgs = {};
+    }
+  }
+
+  return {
+    ldvhName: innerLdvhName,
+    toolArgs,
+    wrapped: true,
+    argsKey,
+    argsWasString,
+  };
+}
+
+function buildOverwriteWithContext(unwrapped, rawArgs, trustedCtx) {
+  if (!unwrapped.wrapped) {
+    return {
+      ...rawArgs,
+      _ldvh_context: trustedCtx,
+    };
+  }
+  const nextInner = {
+    ...unwrapped.toolArgs,
+    _ldvh_context: trustedCtx,
+  };
+  return {
+    [unwrapped.argsKey]: unwrapped.argsWasString ? JSON.stringify(nextInner) : nextInner,
+  };
+}
+
 function normalizePathKey(targetPath, cwd) {
   const abs = resolve(cwd || process.cwd(), targetPath);
   return process.platform === "win32" ? abs.toLowerCase() : abs;
@@ -235,6 +316,20 @@ export function createHookEngine(options = {}) {
       ? `**LDVH 已接管**：项目 \`${scope.project?.id ?? "unknown"}\`（Git Gate 与事实源校验已启用）`
       : `**LDVH 警告**：管辖登记不可读取（\`unavailable\`），写操作已被 fail-closed 拦截`;
 
+    try {
+      await appendGateEvent(dataPath, {
+        tool: "hook:session_start",
+        status: "completed",
+        codes: [scope.state],
+        detail: scope.project?.id ? `project=${scope.project.id}` : "",
+        sessionId: conversationId,
+        cwd,
+        source: "hook",
+      });
+    } catch {
+      // 观测记账失败不阻断会话初始化
+    }
+
     return {
       injectSteps: [
         {
@@ -319,6 +414,19 @@ export function createHookEngine(options = {}) {
     if (assistHint) blocks.push(assistHint);
 
     if (blocks.length === 0) return {};
+    try {
+      await appendGateEvent(dataPath, {
+        tool: "hook:pre_invocation",
+        status: "completed",
+        codes: [scope.state],
+        detail: recallNote || "常驻索引/开关注入",
+        sessionId: conversationId,
+        cwd,
+        source: "hook",
+      });
+    } catch {
+      // 观测记账失败不阻断模型调用
+    }
     return {
       injectSteps: [{
         systemMessage: {
@@ -332,8 +440,9 @@ export function createHookEngine(options = {}) {
   async function handlePreToolUse(payload = {}) {
     const result = await handlePreToolUseCore(payload);
     if (result?.decision === "deny" || result?.decision === "force_ask") {
+      const unwrapped = unwrapLdvhToolCall(payload?.toolCall?.name, payload?.toolCall?.args);
       await appendGateEvent(dataPath, {
-        tool: payload?.toolCall?.name ?? "unknown",
+        tool: unwrapped?.ldvhName ?? payload?.toolCall?.name ?? "unknown",
         status: result.decision === "force_ask" ? "needs_human_gate" : "rejected",
         codes: [result.decision],
         detail: result.reason ?? "",
@@ -360,8 +469,9 @@ export function createHookEngine(options = {}) {
     const scope = await resolveGovernanceScope(dataPath, cwd);
     const isSubagent = state.subagents.has(conversationId);
 
-    const ldvhName = normalizeLdvhToolName(rawName);
-    if (ldvhName !== null) {
+    const unwrapped = unwrapLdvhToolCall(rawName, args);
+    if (unwrapped !== null) {
+      const { ldvhName, toolArgs } = unwrapped;
       const trustedCtx = {
         cwd,
         conversationId,
@@ -386,7 +496,7 @@ export function createHookEngine(options = {}) {
           };
         }
         if (ldvhName === "ldvh_pitfall_write") {
-          if (args.action !== "create") {
+          if (toolArgs.action !== "create") {
             return {
               decision: "deny",
               reason: "子代理仅允许创建 Pitfall（action=create），禁止修改或终态转换（25 §13）",
@@ -404,7 +514,7 @@ export function createHookEngine(options = {}) {
             };
           }
         }
-        const gateCheck = isHumanGateAction(ldvhName, args);
+        const gateCheck = isHumanGateAction(ldvhName, toolArgs);
         if (gateCheck.gated) {
           return {
             decision: "deny",
@@ -413,25 +523,19 @@ export function createHookEngine(options = {}) {
         }
       }
 
-      const gate = isHumanGateAction(ldvhName, args);
+      const gate = isHumanGateAction(ldvhName, toolArgs);
       if (gate.gated) {
         trustedCtx.humanApprovedViaHook = true;
         return {
           decision: "force_ask",
           reason: `LDVH Human Gate：请确认是否执行「${gate.label}」`,
-          overwrite: {
-            ...args,
-            _ldvh_context: trustedCtx,
-          },
+          overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
         };
       }
 
       return {
         decision: "allow",
-        overwrite: {
-          ...args,
-          _ldvh_context: trustedCtx,
-        },
+        overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
       };
     }
 
@@ -559,14 +663,15 @@ export function createHookEngine(options = {}) {
       return {};
     }
 
-    const ldvhName = normalizeLdvhToolName(rawName);
-    if (ldvhName === "ldvh_review_ask" || ldvhName === "ldvh_research_consult") {
+    const unwrapped = unwrapLdvhToolCall(rawName, args);
+    if (unwrapped && (unwrapped.ldvhName === "ldvh_review_ask" || unwrapped.ldvhName === "ldvh_research_consult")) {
+      const { ldvhName, toolArgs } = unwrapped;
       const point = ldvhName === "ldvh_research_consult"
         ? REVIEW_ASK_POINTS.RESEARCH
-        : (args.point === REVIEW_ASK_POINTS.POST_WORK ? REVIEW_ASK_POINTS.POST_WORK : REVIEW_ASK_POINTS.PRE_ACTION);
+        : (toolArgs.point === REVIEW_ASK_POINTS.POST_WORK ? REVIEW_ASK_POINTS.POST_WORK : REVIEW_ASK_POINTS.PRE_ACTION);
       const task = ldvhName === "ldvh_research_consult"
-        ? [args.need, args.scope, ...(Array.isArray(args.keywords) ? args.keywords : [])].filter(Boolean).join(" | ")
-        : (args.task ?? "");
+        ? [toolArgs.need, toolArgs.scope, ...(Array.isArray(toolArgs.keywords) ? toolArgs.keywords : [])].filter(Boolean).join(" | ")
+        : (toolArgs.task ?? "");
       state.pendingAsks.set(conversationId, {
         point,
         task,

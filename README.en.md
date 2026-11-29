@@ -13,7 +13,7 @@ LDVH puts a harness on the AI. Goals, ideas, norms, lessons and frictions become
 
 | Host | Integration | MCP tools | Hook injection | Sub-agent review | Embedded dashboard |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅ | ✅ | ✅ |
+| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅ (direct & `call_mcp_tool`) | ✅ | ✅ (local + remote self-contained MCP App) |
 | Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | — | browser |
 | DSH | `adapters/dsh` (Cordis plugin) | ✅ | — | ✅ | ✅ |
 | Claude Code | `.claude-plugin/plugin.json` (reserved) | ✅ | — | — | browser |
@@ -48,7 +48,15 @@ Without `--apply`, `host setup` is a dry run.
 
 ## Web dashboard
 
-The dashboard listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`, reachable from the LAN as well.
+- **Local, LAN & Remote**: The daemon listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`. The Antigravity MCP App (`ui://ldvh/app.html`) is bundled as a self-contained single HTML file tunneling API calls via `ldvh_app_api_proxy`, so it works cleanly even on remote `antigravity.google.com`.
+- **Pages**: Focus (project/branch switcher), 7 fact-type views, Directory, Changes, Commits, Diagnostics (`~/.ldvh/ldvh/gate-events.jsonl` & friction counters), Settings (native OS folder picker & review/assist toggles), and a redesigned 5-chapter Help guide (`/help`).
+- **Prebuilt API**: `pnpm run build:dsh` outputs precompiled `web/api-js` and `web/shared-js` for instant startup.
+
+## Controlled commits & unified signing
+
+- Exposes **36 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`.
+- In governed repos, AI-initiated commits query `ldvh_session_signature` and attach `LDVH-Provider` / `LDVH-Model` trailers, while Git Gate only enforces strict checks when `ldvh-base/` or `specs/` are staged (leaving manual human commits and `git merge` unhindered).
+- **Terminology**: v2 standardized `Intent` (replacing `Spark`) and `Milestone` (replacing `SubGoal`); see the Help page's Verify & FAQ chapter for legacy repo migration steps.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) and [CHANGELOG.md](CHANGELOG.md). Legacy code lives on the `backup/main-legacy` branch.
 
