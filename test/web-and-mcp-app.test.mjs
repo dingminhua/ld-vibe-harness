@@ -45,7 +45,7 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
   try {
     assert.equal(daemon.listenHost, "0.0.0.0");
     assert.ok(Array.isArray(daemon.lanUrls));
-    assert.ok(daemon.webUrl && daemon.webUrl.endsWith("/ldvh"), `非法 webUrl: ${daemon.webUrl}`);
+    assert.ok(daemon.webUrl && daemon.webUrl.endsWith("/ldvh/"), `非法 webUrl: ${daemon.webUrl}`);
     const origin = new URL(daemon.webUrl).origin;
 
     // 1. /ldvh/api/health
@@ -57,6 +57,9 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
     // 2. SPA 首页（已构建产物非占位页）
     const spaRes = await fetch(`${origin}/ldvh/`);
     assert.equal(spaRes.status, 200);
+    const noSlashRes = await fetch(`${origin}/ldvh`, { redirect: "manual" });
+    assert.equal(noSlashRes.status, 302);
+    assert.equal(noSlashRes.headers.get("location"), "/ldvh/");
     const spaHtml = await spaRes.text();
     assert.match(spaHtml, /<div id="root"><\/div>/);
 
@@ -234,15 +237,21 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     const content = readRes.contents[0];
     assert.equal(content.mimeType, "text/html;profile=mcp-app");
     assert.match(content.text, /ui\/initialize/);
-    assert.match(content.text, /ui\/open-link/);
-    assert.match(content.text, /ldvh-open-external-btn/);
+    assert.doesNotMatch(content.text, /ldvh-toolbar/);
     assert.match(content.text, /referrerpolicy="strict-origin-when-cross-origin"/);
-    assert.match(content.text, /http:\/\/127\.0\.0\.1:\d+\/ldvh/);
+    assert.match(content.text, /src="http:\/\/127\.0\.0\.1:\d+\/ldvh\/"/);
     const frameDomains = content._meta?.ui?.csp?.frameDomains ?? [];
     assert.equal(frameDomains.length, 1);
     assert.match(frameDomains[0], /^http:\/\/127\.0\.0\.1:\d+$/);
 
-    // 4. callTool ldvh_open_dashboard({ page: "settings" }) 返回真实可访问回环 URL
+    // 4. callTool ldvh_open_dashboard({}) 与 ({ page: "settings" }) 返回真实可访问回环 URL
+    const rootCallRes = await client.callTool({
+      name: "ldvh_open_dashboard",
+      arguments: {},
+    });
+    assert.equal(rootCallRes.isError, false);
+    assert.equal(rootCallRes.structuredContent?.webUrl, `${frameDomains[0]}/ldvh/`);
+
     const callRes = await client.callTool({
       name: "ldvh_open_dashboard",
       arguments: { page: "settings" },

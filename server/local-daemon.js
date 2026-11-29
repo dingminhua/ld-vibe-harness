@@ -209,14 +209,14 @@ export async function startLocalDaemon({
     proxyHandler = createProxyHandler(webApiProcess);
   }
 
-  const currentWebUrl = () => (enableWeb ? `http://${loopbackHost}:${actualPort}/ldvh` : null);
+  const currentWebUrl = () => (enableWeb ? `http://${loopbackHost}:${actualPort}/ldvh/` : null);
   const currentLanUrls = () => {
     if (!enableWeb) return [];
     if (listenHost === "0.0.0.0" || listenHost === "::") {
-      return listLanIpv4Addresses().map((ip) => `http://${ip}:${actualPort}/ldvh`);
+      return listLanIpv4Addresses().map((ip) => `http://${ip}:${actualPort}/ldvh/`);
     }
     if (listenHost !== "127.0.0.1" && listenHost !== "localhost") {
-      return [`http://${listenHost}:${actualPort}/ldvh`];
+      return [`http://${listenHost}:${actualPort}/ldvh/`];
     }
     return [];
   };
@@ -237,9 +237,9 @@ export async function startLocalDaemon({
       return;
     }
 
-    if (enableWeb && (pathname === "/" && (req.method === "GET" || req.method === "HEAD"))) {
+    if (enableWeb && ((pathname === "/" || pathname === "/ldvh") && (req.method === "GET" || req.method === "HEAD"))) {
       res.statusCode = 302;
-      res.setHeader("location", "/ldvh/");
+      res.setHeader("location", `/ldvh/${url.search}`);
       res.end();
       return;
     }
