@@ -750,7 +750,7 @@ export function getObjectStatusHint(type: string, status: string, locale: string
 
 export const UI_LOCALES = {
   zh: {
-    'logo.tagline': '把目标、规矩、决定与踩坑经验落成随 Git 演进的结构化事实，用自动召回、人工门禁与 Git Gate 约束 AI 协作',
+    'logo.tagline': '把目标、规范、意图与踩坑经验落成随 Git 演进的结构化事实，用轻量索引召回、人工门禁与 Git Gate 约束 AI 协作',
 
     'nav.cognition': '聚焦',    'nav.projectFiles': '目录',
     'nav.pitfalls': '经验',
@@ -1532,7 +1532,7 @@ export const UI_LOCALES = {
 
   },
   en: {
-    'logo.tagline': 'Persist goals, rules, decisions, and pitfalls as Git-tracked structured facts with automatic recall, Human Gates, and a Git Gate',
+    'logo.tagline': 'Persist goals, norms, intents, and pitfalls as Git-tracked structured facts with lightweight index recall, Human Gates, and a Git Gate',
 
     'nav.cognition': 'Focus',    'nav.projectFiles': 'Directory',
     'nav.pitfalls': 'Pitfalls',

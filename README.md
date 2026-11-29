@@ -4,7 +4,7 @@
 
 <h1 align="center">LDVH · LD Vibe Harness</h1>
 
-<p align="center"><b>把目标、规矩、决定与踩坑经验落成随 Git 演进的结构化事实，用自动召回、人工门禁与 Git Gate 约束 AI 协作。</b></p>
+<p align="center"><b>把目标、规范、意图与踩坑经验落成随 Git 演进的结构化事实，用轻量索引召回、人工门禁与 Git Gate 约束 AI 协作。</b></p>
 
 <p align="center">
   <a href="README.en.md">English</a> ·

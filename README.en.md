@@ -4,7 +4,7 @@
 
 <h1 align="center">LDVH · LD Vibe Harness</h1>
 
-<p align="center"><b>Persist goals, rules, decisions, and pitfalls as Git-tracked structured facts, and constrain AI coding with automatic recall, Human Gates, and a Git Gate.</b></p>
+<p align="center"><b>Persist goals, norms, intents, and pitfalls as Git-tracked structured facts, and constrain AI coding with lightweight index recall, Human Gates, and a Git Gate.</b></p>
 
 <p align="center">
   <a href="README.md">简体中文</a> ·
