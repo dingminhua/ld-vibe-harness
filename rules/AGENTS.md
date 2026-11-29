@@ -11,6 +11,6 @@
 5. **Human Gate 与把关请示**：
    - 登记/取消管辖、Intent 与 Norm 的创建与终态由 Human 决定，未获确认不得继续。
    - 复杂任务按开关在「方案成形、尚未产生副作用」与「工作做完、尚未收口」两处，通过 `ldvh_review_ask` 请示是否安排独立代理审核/复核；遇到自己不掌握的外部信息，先查内部事实源，仍缺再用 `ldvh_research_consult` 请示是否联网调查。
-6. **受控提交**：`git commit` 前先用 `ldvh_precheck_git_commit` 预检候选提交信息与暂存区；Git Gate 会在提交时再次校验。
+6. **受控提交与统一署名**：在受管辖仓库中，只要是由 AI 发起的 `git commit`（无论是否改动 `ldvh-base/` 或 `specs/`），一律先用 `ldvh_session_signature` 读取权威会话路由，并在提交说明中写明中文标题、`关键变更:` 以及 `LDVH-Provider` / `LDVH-Model` 签名；涉及 `ldvh-base/` 或 `specs/` 时，提交前还须先用 `ldvh_precheck_git_commit` 预检，Git Gate 会在提交时再次校验（纯代码提交与 `git merge` 不被 Git Gate 强拦，不阻碍人工手工提交）。
 7. **积累与销账**：解决了非显而易见的坑，经 `ldvh_pitfall_arm_delegate` 授权后由 `ldvh-experience-recorder` 沉淀为 Pitfall；遇到重复卡点或规则冲突，用 `ldvh_friction_record_observation` 记一条摩擦观察。
 8. **据实声明**：只陈述工具输出与实测验证过的事实；依据不足、权限受阻、状态漂移或校验未通过时停止并如实交还。

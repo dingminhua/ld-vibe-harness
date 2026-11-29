@@ -5,7 +5,7 @@ description: 在受 LDVH 管辖的仓库中执行受控提交：先机械预检�
 
 # LDVH 受控提交
 
-受管辖仓库的 `git commit` 会被 Git Gate（`commit-msg` / `pre-commit`）校验。先预检再提交，可避免反复被拦。
+受管辖仓库中，触及 `ldvh-base/` 或 `specs/` 的 `git commit` 会被 Git Gate（`commit-msg` / `pre-commit`）强制拦截校验；纯代码提交与 `git merge` 按规则作为普通提交放行，以免阻碍人工手工提交。**但只要是由 AI 发起的提交（无论是否触及 `ldvh-base/`），都应统一查询 `ldvh_session_signature` 并按下方格式附上中文关键变更与 `LDVH-Provider` / `LDVH-Model` 签名，确保全量可追溯。**
 
 ## 提交信息格式
 
@@ -28,13 +28,14 @@ LDVH-Model: <当前会话的模型名>
 ## 步骤
 
 1. `git status` / `git diff --cached` 确认暂存区正是要提交的内容。
-2. 起草提交信息，调用 `ldvh_precheck_git_commit`（参数 `message`）。
-3. 看 `mechanical_outcome`：
+2. 调用 `ldvh_session_signature` 读取当前会话权威的 `provider` 与 `model`（切勿凭印象猜测或沿用旧会话模型名）。
+3. 起草包含中文标题、`关键变更:` 以及 `LDVH-Provider` / `LDVH-Model` 的提交信息；涉及 `ldvh-base/` 或 `specs/` 时，调用 `ldvh_precheck_git_commit`（参数 `message`）预检（纯业务代码提交未触发受控预检时，也应保留完整的中文关键变更与 `LDVH-Provider` / `LDVH-Model` trailer）。
+4. 看 `mechanical_outcome`：
    - `passed`：可以提交，并记下返回的 `snapshot_identity`。
    - `failed`：按 `issues` 逐条修正后重新预检，不要绕过。
    - `unverifiable`：通常是会话签名无法追溯，如实报告，不要手填一个“看起来对”的签名。
-4. 用预检通过的原文执行 `git commit`。
-5. 提交时 Git Gate 的 stderr 会打印 `snapshot_identity`，与预检结果一致即说明预检与实际提交对应同一份内容。
+5. 用预检通过的原文执行 `git commit`。
+6. 提交时 Git Gate 的 stderr 会打印 `snapshot_identity`，与预检结果一致即说明预检与实际提交对应同一份内容。
 
 ## 纪律
 
