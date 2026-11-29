@@ -52,5 +52,5 @@ export function hasChecklist(value: string) {
 export function isObjectRef(refId: string) {
   const match = refId.match(/^([a-z]+)-\d+$/);
   if (!match) return false;
-  return ['pitfall', 'spark', 'report', 'friction', 'norm', 'subgoal'].includes(match[1]);
+  return ['pitfall', 'intent', 'report', 'friction', 'norm', 'milestone'].includes(match[1]);
 }

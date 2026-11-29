@@ -2,12 +2,12 @@ import { getCategoryLabel } from '../i18n/locales.ts';
 
 export const CATEGORY_COLORS: Record<string, string> = {
   pitfall: '#ef4444',
-  spark: '#eab308',
+  intent: '#eab308',
   report: '#14b8a6',
   friction: '#f97316',
   norm: '#8b5cf6',
   goal: '#10b981',
-  subgoal: '#84cc16',
+  milestone: '#84cc16',
   external_research: '#0ea5e9',
   internal_audit: '#8b5cf6',
   technical_assessment: '#f59e0b',

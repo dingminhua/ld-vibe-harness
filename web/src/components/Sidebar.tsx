@@ -22,7 +22,7 @@ type NavIcon = ElementType<LucideProps>;
 
 const NAV_ITEMS: { to: string; labelKey: LocaleKey; icon: NavIcon }[] = [
   { to: '/', labelKey: 'nav.cognition', icon: NAV_ICONS.cognition },
-  { to: '/objects/spark', labelKey: 'nav.sparks', icon: OBJECT_TYPE_ICONS.spark },
+  { to: '/objects/intent', labelKey: 'nav.intents', icon: OBJECT_TYPE_ICONS.intent },
   { to: '/objects/norm', labelKey: 'nav.norms', icon: OBJECT_TYPE_ICONS.norm },
   { to: '/objects/report', labelKey: 'nav.studies', icon: OBJECT_TYPE_ICONS.report },
   { to: '/objects/pitfall', labelKey: 'nav.pitfalls', icon: OBJECT_TYPE_ICONS.pitfall },
@@ -37,7 +37,7 @@ const NAV_ITEMS: { to: string; labelKey: LocaleKey; icon: NavIcon }[] = [
 
 const FEDERATION_NAV_ITEMS: { to: string; labelKey: LocaleKey; icon: NavIcon; disabled?: boolean }[] = [
   { to: '/federation', labelKey: 'nav.cognition', icon: NAV_ICONS.cognition },
-  { to: '/federation/objects/spark', labelKey: 'nav.sparks', icon: OBJECT_TYPE_ICONS.spark },
+  { to: '/federation/objects/intent', labelKey: 'nav.intents', icon: OBJECT_TYPE_ICONS.intent },
   { to: '/federation/objects/norm', labelKey: 'nav.norms', icon: OBJECT_TYPE_ICONS.norm },
   { to: '/federation/objects/report', labelKey: 'nav.studies', icon: OBJECT_TYPE_ICONS.report },
   { to: '/federation/objects/pitfall', labelKey: 'nav.pitfalls', icon: OBJECT_TYPE_ICONS.pitfall },

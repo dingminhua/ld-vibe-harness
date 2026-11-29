@@ -140,48 +140,48 @@ export function sessionPersistenceWithRoutingLog(base, { provider = "test-provid
 	});
 }
 
-export function subGoalUid(n) {
+export function milestoneUid(n) {
 	return `${String(n).padStart(8, "0")}-1111-4111-8111-${String(n).padStart(12, "0")}`;
 }
 
-export const UNKNOWN_SUBGOAL_UID = "00000099-9999-4999-8999-999999999999";
+export const UNKNOWN_MILESTONE_UID = "00000099-9999-4999-8999-999999999999";
 
-export async function seedSubGoals(factSourceRoot, anchors = ["SG-1", "SG-2"], { status = "active", parentGoal = "project-goal", indexOffset = 0 } = {}) {
-	await mkdir(join(factSourceRoot, "subgoals"), { recursive: true });
+export async function seedMilestones(factSourceRoot, anchors = ["SG-1", "SG-2"], { status = "active", parentGoal = "project-goal", indexOffset = 0 } = {}) {
+	await mkdir(join(factSourceRoot, "milestones"), { recursive: true });
 	const byLabel = {};
 	for (const [i, label] of anchors.entries()) {
 		const n = i + 1 + indexOffset;
-		const uid = subGoalUid(n);
+		const uid = milestoneUid(n);
 		byLabel[label] = uid;
 		const fm = [
-			"title: 测试子目标 " + label,
+			"title: 测试里程碑 " + label,
 			"order: " + n,
 			"status: " + status,
 			"parent_goal: " + parentGoal,
-			"criterion: 测试子目标 " + label + " 的达成判据",
+			"criterion: 测试里程碑 " + label + " 的达成判据",
 			"criterion_kind: closure-records",
 			"alignment: 服务于测试目标陈述",
 			...(status === "retired" ? ["disposition: 测试作废"] : []),
 			"object_uid: " + uid,
-			"fact_type_key: subgoal",
+			"fact_type_key: milestone",
 			"created_at: 2026-09-15T00:00:00.000Z",
 			"change_log:",
 			"  - at: 2026-09-15T00:00:00.000Z",
 			"    summary: 测试夹具",
 		].join("\n");
 		const body = [
-			"# 测试子目标 " + label,
+			"# 测试里程碑 " + label,
 			"",
 			"## 达成条件",
 			"",
-			"测试子目标 " + label + " 的达成判据",
+			"测试里程碑 " + label + " 的达成判据",
 			"",
 			"## 对齐说明",
 			"",
 			"服务于测试目标陈述",
 			"",
 		].join("\n");
-		await writeFile(join(factSourceRoot, "subgoals", `subgoal-${uid}.md`), `---\n${fm}\n---\n\n${body}`, "utf8");
+		await writeFile(join(factSourceRoot, "milestones", `milestone-${uid}.md`), `---\n${fm}\n---\n\n${body}`, "utf8");
 	}
 	return byLabel;
 }

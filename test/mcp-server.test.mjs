@@ -21,7 +21,7 @@ async function initTempGitRepo(rootDir) {
   await execFileAsync("git", ["commit", "-m", "chore: init"], { cwd: rootDir });
 }
 
-test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装、Goal 读写与 Spark Human Gate", async () => {
+test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装、Goal 读写与 Intent Human Gate", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-mcp-e2e-"));
   const dataDir = join(sandbox, "plugin-data");
   const projectDir = join(sandbox, "demo-repo");
@@ -52,6 +52,12 @@ test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装�
     }
     assert.ok(names.has("ldvh_open_dashboard"), "缺少 ldvh_open_dashboard");
     assert.ok(names.has("ldvh_review_ask"), "缺少 ldvh_review_ask");
+    for (const op of ["read", "list", "precheck_create", "write"]) {
+      assert.ok(names.has(`ldvh_intent_${op}`), `缺少 ldvh_intent_${op}`);
+      assert.ok(names.has(`ldvh_milestone_${op}`), `缺少 ldvh_milestone_${op}`);
+      assert.equal(names.has(`ldvh_spark_${op}`), false, `ldvh_spark_${op} 已更名为 ldvh_intent_${op}`);
+      assert.equal(names.has(`ldvh_subgoal_${op}`), false, `ldvh_subgoal_${op} 已更名为 ldvh_milestone_${op}`);
+    }
     for (const tool of listRes.tools) {
       assert.equal(tool.inputSchema?.type, "object", `${tool.name} 缺少 object inputSchema`);
       assert.ok(tool.inputSchema?.properties?._ldvh_context, `${tool.name} 缺少 _ldvh_context 属性`);
@@ -137,15 +143,15 @@ test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装�
     assert.match(goalReadText, /Stage 1 MCP 闭环目标/);
     assert.match(goalReadText, /"goal_key": "project-goal"/);
 
-    // 5.5 创建 SubGoal（precheck -> create）作为 Spark 的 serves 目标
-    const subgoalDraft = {
-      title: "验证 Stage 1 子目标",
+    // 5.5 创建 Milestone（precheck -> create）作为 Intent 的 serves 目标
+    const milestoneDraft = {
+      title: "验证 Stage 1 里程碑",
       parent_goal: "project-goal",
       criterion: "MCP 端到端测试全部通过",
       criterion_kind: "closure-records",
       alignment: "验证 Antigravity LDVH MCP 工具闭环。",
     };
-    const subgoalBody = [
+    const milestoneBody = [
       "## 达成条件",
       "",
       "MCP 端到端测试全部通过",
@@ -155,49 +161,49 @@ test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装�
       "验证 Antigravity LDVH MCP 工具闭环。",
       "",
     ].join("\n");
-    const subgoalPrecheck = await client.callTool({
-      name: "ldvh_subgoal_precheck_create",
+    const milestonePrecheck = await client.callTool({
+      name: "ldvh_milestone_precheck_create",
       arguments: {
-        frontmatter_draft: subgoalDraft,
-        body_markdown: subgoalBody,
+        frontmatter_draft: milestoneDraft,
+        body_markdown: milestoneBody,
         _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
       },
     });
-    const subgoalPreText = subgoalPrecheck.content.map((c) => c.text).join("\n");
-    const subgoalFpMatch = /candidate_fingerprint:\s*([0-9a-f]+)/i.exec(subgoalPreText)
-      ?? /"candidate_fingerprint"\s*:\s*"([0-9a-f]+)"/i.exec(subgoalPreText);
-    assert.ok(subgoalFpMatch !== null, `未从 subgoal precheck 取得 candidate_fingerprint:\n${subgoalPreText}`);
+    const milestonePreText = milestonePrecheck.content.map((c) => c.text).join("\n");
+    const milestoneFpMatch = /candidate_fingerprint:\s*([0-9a-f]+)/i.exec(milestonePreText)
+      ?? /"candidate_fingerprint"\s*:\s*"([0-9a-f]+)"/i.exec(milestonePreText);
+    assert.ok(milestoneFpMatch !== null, `未从 milestone precheck 取得 candidate_fingerprint:\n${milestonePreText}`);
 
-    const subgoalCreate = await client.callTool({
-      name: "ldvh_subgoal_write",
+    const milestoneCreate = await client.callTool({
+      name: "ldvh_milestone_write",
       arguments: {
         action: "create",
-        frontmatter_draft: subgoalDraft,
-        body_markdown: subgoalBody,
-        expected_candidate_fingerprint: subgoalFpMatch[1],
+        frontmatter_draft: milestoneDraft,
+        body_markdown: milestoneBody,
+        expected_candidate_fingerprint: milestoneFpMatch[1],
         _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
       },
     });
-    const subgoalCreateText = subgoalCreate.content.map((c) => c.text).join("\n");
-    assert.match(subgoalCreateText, /completed/);
-    const subgoalUidMatch = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(subgoalCreateText);
-    assert.ok(subgoalUidMatch !== null, `未从 subgoal create 取得 object_uid:\n${subgoalCreateText}`);
+    const milestoneCreateText = milestoneCreate.content.map((c) => c.text).join("\n");
+    assert.match(milestoneCreateText, /completed/);
+    const milestoneUidMatch = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(milestoneCreateText);
+    assert.ok(milestoneUidMatch !== null, `未从 milestone create 取得 object_uid:\n${milestoneCreateText}`);
 
-    // 6. Human Gate fail-closed：Spark 先过 precheck 拿到 candidate_fingerprint，再验证 write 无审批必拒、有审批放行
-    const sparkDraft = {
-      title: "验证 Spark Human Gate",
-      summary: "验证 Spark 创建与 PreToolUse force_ask 门禁闭环。",
+    // 6. Human Gate fail-closed：Intent 先过 precheck 拿到 candidate_fingerprint，再验证 write 无审批必拒、有审批放行
+    const intentDraft = {
+      title: "验证 Intent Human Gate",
+      summary: "验证 Intent 创建与 PreToolUse force_ask 门禁闭环。",
       status: "open",
       priority: "P2",
-      serves: subgoalUidMatch[1],
+      serves: milestoneUidMatch[1],
       question: "是否验证 PreToolUse force_ask 门禁？",
       scope_boundary: "仅验证测试仓库",
-      intent: "验证 Spark Human Gate",
+      purpose: "验证 Intent Human Gate",
     };
-    const sparkBody = [
+    const intentBody = [
       "## 当前理解",
       "",
-      "验证 Antigravity PreToolUse force_ask 对 Spark 创建的门禁拦截与放行。",
+      "验证 Antigravity PreToolUse force_ask 对 Intent 创建的门禁拦截与放行。",
       "",
       "## 调查问题",
       "",
@@ -208,34 +214,34 @@ test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装�
       "仅验证测试仓库",
       "",
     ].join("\n");
-    const dedupResult = "已执行 ldvh_spark_list，当前无同类 Spark。";
+    const dedupResult = "已执行 ldvh_intent_list，当前无同类 Intent。";
 
-    const sparkPrecheck = await client.callTool({
-      name: "ldvh_spark_precheck_create",
+    const intentPrecheck = await client.callTool({
+      name: "ldvh_intent_precheck_create",
       arguments: {
-        frontmatter_draft: sparkDraft,
-        body_markdown: sparkBody,
+        frontmatter_draft: intentDraft,
+        body_markdown: intentBody,
         dedup_result: dedupResult,
         _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
       },
     });
-    const precheckText = sparkPrecheck.content.map((c) => c.text).join("\n");
+    const precheckText = intentPrecheck.content.map((c) => c.text).join("\n");
     const fpMatch = /candidate_fingerprint:\s*([0-9a-f]+)/i.exec(precheckText)
       ?? /"candidate_fingerprint"\s*:\s*"([0-9a-f]+)"/i.exec(precheckText);
     assert.ok(fpMatch !== null, `未从 precheck 结果取得 candidate_fingerprint:\n${precheckText}`);
 
-    const sparkArgs = {
+    const intentArgs = {
       action: "create",
       dedup_result: dedupResult,
       expected_candidate_fingerprint: fpMatch[1],
-      frontmatter_draft: sparkDraft,
-      body_markdown: sparkBody,
+      frontmatter_draft: intentDraft,
+      body_markdown: intentBody,
     };
 
-    const sparkDenied = await client.callTool({
-      name: "ldvh_spark_write",
+    const intentDenied = await client.callTool({
+      name: "ldvh_intent_write",
       arguments: {
-        ...sparkArgs,
+        ...intentArgs,
         _ldvh_context: {
           cwd: projectDir,
           conversationId: "conv-1",
@@ -244,12 +250,12 @@ test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装�
         },
       },
     });
-    assert.match(sparkDenied.content.map((c) => c.text).join("\n"), /rejected/);
+    assert.match(intentDenied.content.map((c) => c.text).join("\n"), /rejected/);
 
-    const sparkAllowed = await client.callTool({
-      name: "ldvh_spark_write",
+    const intentAllowed = await client.callTool({
+      name: "ldvh_intent_write",
       arguments: {
-        ...sparkArgs,
+        ...intentArgs,
         _ldvh_context: {
           cwd: projectDir,
           conversationId: "conv-1",
@@ -258,7 +264,7 @@ test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装�
         },
       },
     });
-    assert.match(sparkAllowed.content.map((c) => c.text).join("\n"), /completed/);
+    assert.match(intentAllowed.content.map((c) => c.text).join("\n"), /completed/);
   } finally {
     try { await client.close(); } catch { /* ignore */ }
     await rm(sandbox, { recursive: true, force: true });

@@ -10,7 +10,7 @@ import { resolveCurrentWebProject, WebGovernanceError } from './governanceScope.
 import { FACT_LIST_FIELD_NAMES } from './factFieldContract.js'
 import { getGitCommit } from './git.js'
 
-export const ACTIVE_OBJECT_TYPES = ['pitfall', 'spark', 'report', 'friction', 'norm', 'subgoal'] as const
+export const ACTIVE_OBJECT_TYPES = ['pitfall', 'intent', 'report', 'friction', 'norm', 'milestone'] as const
 export const OBJECT_TYPES = ACTIVE_OBJECT_TYPES
 export type ObjectType = (typeof OBJECT_TYPES)[number]
 
@@ -351,11 +351,11 @@ type ServingWorkRow = {
 }
 
 async function deriveServingWorkIndex(scope: LocalFactScope): Promise<{
-  bySubGoal: Map<string, ServingWorkRow[]>
+  byMilestone: Map<string, ServingWorkRow[]>
   unreadable: string[]
 }> {
-  const types = ['spark'] as const
-  const bySubGoal = new Map<string, ServingWorkRow[]>()
+  const types = ['intent'] as const
+  const byMilestone = new Map<string, ServingWorkRow[]>()
   const unreadable: string[] = []
   for (const type of types) {
     let listed
@@ -381,7 +381,7 @@ async function deriveServingWorkIndex(scope: LocalFactScope): Promise<{
       const status = typeof item.fact_object.status === 'string' ? item.fact_object.status : ''
       for (const target of targets) {
         if (typeof target !== 'string' || target.length === 0) continue
-        const rows = bySubGoal.get(target) ?? []
+        const rows = byMilestone.get(target) ?? []
         rows.push({
           object_uid: uid,
           type,
@@ -391,15 +391,15 @@ async function deriveServingWorkIndex(scope: LocalFactScope): Promise<{
           governed_project_id: item.object_ref.governed_project_id,
           href: `/objects/${type}/${item.object_ref.object_id}`,
         })
-        bySubGoal.set(target, rows)
+        byMilestone.set(target, rows)
       }
     }
   }
-  return { bySubGoal, unreadable }
+  return { byMilestone, unreadable }
 }
 
 export async function deriveServingWorkIndexForScope(scope: LocalFactScope): Promise<{
-  bySubGoal: Map<string, ServingWorkRow[]>
+  byMilestone: Map<string, ServingWorkRow[]>
   unreadable: string[]
 }> {
   return deriveServingWorkIndex(scope)
@@ -407,10 +407,10 @@ export async function deriveServingWorkIndexForScope(scope: LocalFactScope): Pro
 
 async function deriveServingWork(
   scope: LocalFactScope,
-  subGoalUid: string,
+  milestoneUid: string,
 ): Promise<{ items: ServingWorkRow[]; unreadable: string[] }> {
   const index = await deriveServingWorkIndex(scope)
-  return { items: index.bySubGoal.get(subGoalUid) ?? [], unreadable: index.unreadable }
+  return { items: index.byMilestone.get(milestoneUid) ?? [], unreadable: index.unreadable }
 }
 
 export async function listObjects(type: ObjectType, _baseDir?: string, status?: string, scope?: LocalFactScope): Promise<WebFactResult | WebFactError> {
@@ -420,14 +420,14 @@ export async function listObjects(type: ObjectType, _baseDir?: string, status?: 
     if (listed.status !== 'complete') return notIntegrated(type, listed.issues[0]?.message ?? `类型 ${type} 无法列举`)
     const uidTargets = await currentProjectUidTargets(resolvedScope)
     const refSourceIndex = await currentProjectFactRefSources(resolvedScope)
-    const servingWork = type === 'subgoal' ? await deriveServingWorkIndex(resolvedScope) : null
+    const servingWork = type === 'milestone' ? await deriveServingWorkIndex(resolvedScope) : null
     const projectedItems = await Promise.all(
       listed.items.map(async (item) => {
         const projected = await projectListItemWithAssociations(type, item, resolvedScope, uidTargets, refSourceIndex)
         if (servingWork === null) return projected
-        const subGoalUid = typeof item.fact_object?.object_uid === 'string' ? item.fact_object.object_uid : ''
-        if (!subGoalUid) return projected
-        const derived = servingWork.bySubGoal.get(subGoalUid) ?? []
+        const milestoneUid = typeof item.fact_object?.object_uid === 'string' ? item.fact_object.object_uid : ''
+        if (!milestoneUid) return projected
+        const derived = servingWork.byMilestone.get(milestoneUid) ?? []
         return {
           ...projected,
           serving_work: derived,
@@ -454,7 +454,7 @@ export async function listObjects(type: ObjectType, _baseDir?: string, status?: 
   }
 }
 
-const OBJECT_ID_PATTERN = /^(pitfall|spark|report|friction|norm|subgoal)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
+const OBJECT_ID_PATTERN = /^(pitfall|intent|report|friction|norm|milestone)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
 
 export async function showObject(id: string, scope?: LocalFactScope): Promise<WebFactResult | WebFactError> {
   const match = OBJECT_ID_PATTERN.exec(id)
@@ -482,10 +482,10 @@ export async function showObject(id: string, scope?: LocalFactScope): Promise<We
     if (associations.length > 0) data.factAssociations = associations
     const refs = await projectFactRefs(item, resolvedScope, uidTargets)
     if (refs.length > 0) data.factRefs = refs
-    if (type === 'subgoal') {
-      const subGoalUid = typeof item.fact_object.object_uid === 'string' ? item.fact_object.object_uid : ''
-      if (subGoalUid) {
-        const derived = await deriveServingWork(resolvedScope, subGoalUid)
+    if (type === 'milestone') {
+      const milestoneUid = typeof item.fact_object.object_uid === 'string' ? item.fact_object.object_uid : ''
+      if (milestoneUid) {
+        const derived = await deriveServingWork(resolvedScope, milestoneUid)
         data.serving_work = derived.items
         if (derived.items.length === 0) data.serving_empty = true
         if (derived.unreadable.length > 0) data.serving_unreadable = derived.unreadable

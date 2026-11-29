@@ -903,11 +903,11 @@ test("白名单改为「失败关闭」：未知 kind 须被排除，不得按�
 });
 
 
-test("31 §10：注入路径须把 Spark 排除在声明范围外（否则规范与实现相反）", async () => {
+test("31 §10：注入路径须把 Intent 排除在声明范围外（否则规范与实现相反）", async () => {
 	const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
 	const { tmpdir } = await import("node:os");
 	const { join: joinPath } = await import("node:path");
-	const project = await mkdtemp(joinPath(tmpdir(), "ldvh-injspark-"));
+	const project = await mkdtemp(joinPath(tmpdir(), "ldvh-injintent-"));
 	const write = async (dir, type, uid, title, status) => {
 		await mkdir(joinPath(project, "ldvh-base", dir), { recursive: true });
 		await writeFile(
@@ -917,7 +917,7 @@ test("31 §10：注入路径须把 Spark 排除在声明范围外（否则规范
 		);
 	};
 	try {
-		await write("sparks", "spark", "44444444-4444-4444-8444-444444444444", "注入范围测试 火花条目", "open");
+		await write("intents", "intent", "44444444-4444-4444-8444-444444444444", "注入范围测试 意图条目", "open");
 		await write("pitfalls", "pitfall", "55555555-5555-4555-8555-555555555555", "注入范围测试 经验条目", "active");
 
 		const built = await buildRecallInjection({
@@ -928,12 +928,12 @@ test("31 §10：注入路径须把 Spark 排除在声明范围外（否则规范
 		});
 		assert.equal(built.inject, true, "前提：本回合应进入注入路径");
 		const types = built.result.facts.map((f) => f.type);
-		assert.ok(!types.includes("spark"), `注入候选不得含 spark，实测：${types.join(",")}`);
+		assert.ok(!types.includes("intent"), `注入候选不得含 intent，实测：${types.join(",")}`);
 		assert.ok(types.includes("pitfall"), "同批 pitfall 仍须进入注入（排除是定向的）");
 		assert.equal(built.result.uncheckedRange.excludedByTypeFilter.length, 0);
 		assert.ok(
-			built.result.uncheckedRange.excludedByScope.some((f) => f.type === "spark"),
-			"excludedByScope 须如实列出被排除的 spark",
+			built.result.uncheckedRange.excludedByScope.some((f) => f.type === "intent"),
+			"excludedByScope 须如实列出被排除的 intent",
 		);
 	} finally {
 		await rm(project, { recursive: true, force: true });
@@ -943,8 +943,8 @@ test("31 §10：注入路径须把 Spark 排除在声明范围外（否则规范
 test("34 §12：注入面须**无条件**披露声明范围（含 complete 与零命中两种情形）", async () => {
 	const { renderRecallRow } = await import("../lib/recall-injection.js");
 	const scope = {
-		types: ["spark"],
-		entryByType: { spark: "ldvh_spark_list" },
+		types: ["intent"],
+		entryByType: { intent: "ldvh_intent_list" },
 	};
 	const mk = (over) => ({
 		specs: [],
@@ -956,24 +956,24 @@ test("34 §12：注入面须**无条件**披露声明范围（含 complete 与�
 			excludedByTypeFilter: [],
 			excludedByStatus: [],
 			excludedByTypeWhitelist: [],
-			excludedByScope: [{ type: "spark", title: "x", path: "p" }],
+			excludedByScope: [{ type: "intent", title: "x", path: "p" }],
 		},
 		...over,
 	});
 
 	const complete = renderRecallRow(mk({ recallCompleteness: "complete" }));
 	assert.ok(
-		complete.includes("不含 spark"),
+		complete.includes("不含 intent"),
 		"complete 时也须披露声明范围——否则范围变更在注入面完全不可见",
 	);
-	assert.ok(complete.includes("ldvh_spark_list"), "披露须给出替代入口，不能只说「不含 spark」");
+	assert.ok(complete.includes("ldvh_intent_list"), "披露须给出替代入口，不能只说「不含 intent」");
 	assert.ok(
 		!complete.includes("本次召回完整度"),
 		"complete 时不应打印三态行（既有纪律：稳态安静）",
 	);
 
 	const partial = renderRecallRow(mk({ recallCompleteness: "partial" }));
-	assert.ok(partial.includes("不含 spark") && partial.includes("本次召回完整度"));
+	assert.ok(partial.includes("不含 intent") && partial.includes("本次召回完整度"));
 
 	const zero = renderRecallRow(mk({ recallCompleteness: "complete" }));
 	assert.ok(zero.includes("未命中候选"));
@@ -981,14 +981,14 @@ test("34 §12：注入面须**无条件**披露声明范围（含 complete 与�
 		!zero.includes("必要时请自行扩大检索"),
 		"有声明范围时不得邀请扩大检索——那条路径上永远取不到被排除的类型",
 	);
-	assert.ok(zero.includes("ldvh_spark_list"), "零命中时须指向替代入口");
+	assert.ok(zero.includes("ldvh_intent_list"), "零命中时须指向替代入口");
 
 	const noScope = renderRecallRow({
 		...mk({ recallCompleteness: "complete" }),
 		uncheckedRange: { ...mk().uncheckedRange, scopeExcluded: null, excludedByScope: [] },
 	});
 	assert.ok(noScope.includes("必要时请自行扩大检索"), "无排除范围时不该删掉这句");
-	assert.ok(!noScope.includes("不含 spark"), "无排除范围时不该凭空出现范围声明");
+	assert.ok(!noScope.includes("不含 intent"), "无排除范围时不该凭空出现范围声明");
 });
 
 

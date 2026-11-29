@@ -8,9 +8,9 @@ import {
   FrictionCardContent,
   NormCardContent,
   PitfallCardContent,
-  SparkCardContent,
+  IntentCardContent,
   ResearchCardContent,
-  SubGoalCardContent,
+  MilestoneCardContent,
 } from '@/pages/ObjectList';
 import { fetchFederationObjects, type FederationObjectItem, type FederationProjectOption } from '@/utils/api';
 import { useProjectScope } from '@/utils/projectContext';
@@ -19,7 +19,7 @@ import { getTypeLabel } from '@/i18n/locales';
 import { projectColorVar, resolvedProjectColorKey } from '@/shared/projectColors';
 import { LDVH_ERROR_SURFACE_CLASS, LDVH_ERROR_TITLE_CLASS } from '@/utils/semanticColors';
 
-const OBJECT_TYPES = ['pitfall', 'spark', 'report', 'friction', 'norm', 'subgoal'] as const;
+const OBJECT_TYPES = ['pitfall', 'intent', 'report', 'friction', 'norm', 'milestone'] as const;
 
 function ProjectFilterChips({
   projects,
@@ -111,11 +111,11 @@ export default function FederationObjects() {
 
   const renderContent = (item: FederationObjectItem) => {
     if (currentType === 'pitfall') return <PitfallCardContent obj={item} />;
-    if (currentType === 'spark') return <SparkCardContent obj={item} />;
+    if (currentType === 'intent') return <IntentCardContent obj={item} />;
     if (currentType === 'report') return <ResearchCardContent obj={item} />;
     if (currentType === 'friction') return <FrictionCardContent obj={item} />;
     if (currentType === 'norm') return <NormCardContent obj={item} />;
-    if (currentType === 'subgoal') return <SubGoalCardContent obj={item} />;
+    if (currentType === 'milestone') return <MilestoneCardContent obj={item} />;
     return null;
   };
 

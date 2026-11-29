@@ -8,12 +8,12 @@ import { copyText } from '@/utils/clipboard';
 import { LDVH_ERROR_TEXT_CLASS } from '@/utils/semanticColors';
 import { getTypeSurfaceTint } from '@/utils/typeSurface';
 import StatusBadge from '@/components/StatusBadge';
-import SubGoalOrderBadge from '@/components/SubGoalOrderBadge';
+import MilestoneOrderBadge from '@/components/MilestoneOrderBadge';
 import {
-  SubGoalCriterionSurface,
-  SubGoalServingWorkZone,
-} from '@/components/SubGoalCardParts';
-import ServingSparkProgressBar from '@/components/ServingSparkProgressBar';
+  MilestoneCriterionSurface,
+  MilestoneServingWorkZone,
+} from '@/components/MilestoneCardParts';
+import ServingIntentProgressBar from '@/components/ServingIntentProgressBar';
 
 function toggleOnKeyboard(event: KeyboardEvent<HTMLDivElement>, toggle: () => void) {
   if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -21,7 +21,7 @@ function toggleOnKeyboard(event: KeyboardEvent<HTMLDivElement>, toggle: () => vo
   toggle();
 }
 
-type SubGoalRowData = {
+type MilestoneRowData = {
   id: string;
   text: string;
   status?: string;
@@ -33,12 +33,12 @@ type SubGoalRowData = {
   legacy?: boolean;
 };
 
-function SubGoalRow({ subGoal }: { subGoal: SubGoalRowData }) {
+function MilestoneRow({ milestone }: { milestone: MilestoneRowData }) {
   const { t, locale } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const toggleExpanded = () => setExpanded((current) => !current);
 
-  const hasObject = Boolean(subGoal.object_uid);
+  const hasObject = Boolean(milestone.object_uid);
 
   return (
     <li className="min-w-0 py-2">
@@ -46,7 +46,7 @@ function SubGoalRow({ subGoal }: { subGoal: SubGoalRowData }) {
       <div className="flex min-w-0 items-start gap-x-2 gap-y-1">
         { }
         <span className="flex h-6 shrink-0 items-center">
-          <SubGoalOrderBadge value={subGoal.order} />
+          <MilestoneOrderBadge value={milestone.order} />
         </span>
         { }
         <button
@@ -55,26 +55,26 @@ function SubGoalRow({ subGoal }: { subGoal: SubGoalRowData }) {
           onClick={toggleExpanded}
           className="ldvh-body min-w-0 flex-1 break-words cursor-pointer text-left hover:text-ldvh-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ldvh-accent/50"
         >
-          {subGoal.text}
+          {milestone.text}
         </button>
         { }
-        {subGoal.status && subGoal.status !== 'active' && (
+        {milestone.status && milestone.status !== 'active' && (
           <span className="flex h-6 shrink-0 items-center">
             <StatusBadge
-              status={subGoal.status}
-              statusLabel={getObjectStatusLocale('subgoal', subGoal.status, locale)}
-              objectType="subgoal"
+              status={milestone.status}
+              statusLabel={getObjectStatusLocale('milestone', milestone.status, locale)}
+              objectType="milestone"
               size="xs"
               variant="compact"
             />
           </span>
         )}
         { }
-        {subGoal.legacy && (
+        {milestone.legacy && (
           <span className="flex h-6 shrink-0 items-center">
             <span
               className="ldvh-chip-sm shrink-0 border-ldvh-border bg-transparent text-ldvh-text-secondary"
-              title={t('goalDetail.subGoalLegacy')}
+              title={t('goalDetail.milestoneLegacy')}
             >
               legacy
             </span>
@@ -83,22 +83,22 @@ function SubGoalRow({ subGoal }: { subGoal: SubGoalRowData }) {
         { }
         {hasObject && (
           <div className="flex min-w-0 shrink-0 items-center">
-            <ServingSparkProgressBar
-              rows={subGoal.serving_work ?? []}
-              unreadable={subGoal.serving_unreadable}
-              progressLabel={t('objectList.subGoalSparkProgress')}
-              emptyLabel={t('objectList.subGoalSparkProgressEmpty')}
-              allDiscardedLabel={t('objectList.subGoalSparkProgressAllDiscarded')}
-              unavailableLabel={t('objectList.subGoalSparkProgressUnavailable')}
-              unknownStatusLabel={(count) => t('objectList.subGoalSparkProgressUnknown', { count: String(count) })}
+            <ServingIntentProgressBar
+              rows={milestone.serving_work ?? []}
+              unreadable={milestone.serving_unreadable}
+              progressLabel={t('objectList.milestoneIntentProgress')}
+              emptyLabel={t('objectList.milestoneIntentProgressEmpty')}
+              allDiscardedLabel={t('objectList.milestoneIntentProgressAllDiscarded')}
+              unavailableLabel={t('objectList.milestoneIntentProgressUnavailable')}
+              unknownStatusLabel={(count) => t('objectList.milestoneIntentProgressUnknown', { count: String(count) })}
               variant="inline"
               inlineLabels={{
-                empty: t('focusV2.subGoalProgressEmpty'),
-                allDiscarded: t('focusV2.subGoalProgressAllDiscarded'),
-                unavailable: t('focusV2.subGoalProgressUnavailable'),
-                emptyTitle: t('objectList.subGoalSparkProgressEmpty'),
-                allDiscardedTitle: t('objectList.subGoalSparkProgressAllDiscarded'),
-                unavailableTitle: t('objectList.subGoalSparkProgressUnavailable'),
+                empty: t('focusV2.milestoneProgressEmpty'),
+                allDiscarded: t('focusV2.milestoneProgressAllDiscarded'),
+                unavailable: t('focusV2.milestoneProgressUnavailable'),
+                emptyTitle: t('objectList.milestoneIntentProgressEmpty'),
+                allDiscardedTitle: t('objectList.milestoneIntentProgressAllDiscarded'),
+                unavailableTitle: t('objectList.milestoneIntentProgressUnavailable'),
               }}
             />
           </div>
@@ -107,8 +107,8 @@ function SubGoalRow({ subGoal }: { subGoal: SubGoalRowData }) {
         <button
           type="button"
           aria-expanded={expanded}
-          aria-label={t(expanded ? 'focusV2.subGoalCollapse' : 'focusV2.subGoalExpand')}
-          title={t(expanded ? 'focusV2.subGoalCollapse' : 'focusV2.subGoalExpand')}
+          aria-label={t(expanded ? 'focusV2.milestoneCollapse' : 'focusV2.milestoneExpand')}
+          title={t(expanded ? 'focusV2.milestoneCollapse' : 'focusV2.milestoneExpand')}
           onClick={toggleExpanded}
           className="flex h-6 min-w-0 shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 ldvh-meta text-ldvh-text-secondary/85 transition-colors hover:bg-ldvh-border/25 hover:text-ldvh-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ldvh-accent/50"
         >
@@ -121,13 +121,13 @@ function SubGoalRow({ subGoal }: { subGoal: SubGoalRowData }) {
       { }
       {expanded && (
         <div className="mt-2 flex min-w-0 flex-col gap-2 pl-0">
-          {subGoal.criterion && (
-            <SubGoalCriterionSurface criterion={subGoal.criterion} />
+          {milestone.criterion && (
+            <MilestoneCriterionSurface criterion={milestone.criterion} />
           )}
           {hasObject && (
-            <SubGoalServingWorkZone
-              rows={subGoal.serving_work ?? []}
-              unreadable={subGoal.serving_unreadable}
+            <MilestoneServingWorkZone
+              rows={milestone.serving_work ?? []}
+              unreadable={milestone.serving_unreadable}
               showProgress={false}
             />
           )}
@@ -144,7 +144,7 @@ export default function GoalSection() {
     title: string;
     status: string;
     statement: string;
-    sub_goals: {
+    milestones: {
       id: string;
       text: string;
       status?: string;
@@ -186,7 +186,7 @@ export default function GoalSection() {
     };
   }, []);
 
-  const visibleSubGoals = (goal?.sub_goals ?? []).filter((sg) => sg.status !== 'retired');
+  const visibleMilestones = (goal?.milestones ?? []).filter((sg) => sg.status !== 'retired');
 
   const statementTint = getTypeSurfaceTint('goal');
 
@@ -234,7 +234,7 @@ export default function GoalSection() {
           </span>
         </h3>
         {goal && (
-          <span className="ldvh-meta shrink-0 text-ldvh-text-secondary/70">{visibleSubGoals.length}</span>
+          <span className="ldvh-meta shrink-0 text-ldvh-text-secondary/70">{visibleMilestones.length}</span>
         )}
         <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1">
           <button
@@ -279,10 +279,10 @@ export default function GoalSection() {
             </div>
           )}
 
-          {goal && visibleSubGoals.length > 0 && (
+          {goal && visibleMilestones.length > 0 && (
             <ul className="mt-3 min-w-0 divide-y divide-ldvh-border/70">
-              {visibleSubGoals.map((sg) => (
-                <SubGoalRow key={sg.id} subGoal={sg} />
+              {visibleMilestones.map((sg) => (
+                <MilestoneRow key={sg.id} milestone={sg} />
               ))}
             </ul>
           )}

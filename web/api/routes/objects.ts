@@ -121,7 +121,7 @@ function getStatusOptions(items: ListedObject[]): StatusOption[] {
     })
 }
 
-const SPARK_PRIORITY_ORDER = ['P0', 'P1', 'P2', 'P3'] as const
+const INTENT_PRIORITY_ORDER = ['P0', 'P1', 'P2', 'P3'] as const
 
 const REPORT_FORMS = ['research', 'summary', 'audit', 'action', 'reference'] as const
 
@@ -137,24 +137,24 @@ function getFormOptions(items: ListedObject[]): StatusOption[] {
     .map((form) => ({ status: form, count: counts.get(form) ?? 0 }))
 }
 
-function getSparkPriorityOptions(items: ListedObject[]): StatusOption[] {
+function getIntentPriorityOptions(items: ListedObject[]): StatusOption[] {
   const counts = new Map<string, number>()
   for (const item of items) {
     if (typeof item.priority !== 'string') continue
     counts.set(item.priority, (counts.get(item.priority) ?? 0) + 1)
   }
-  return SPARK_PRIORITY_ORDER.map((status) => ({ status, count: counts.get(status) ?? 0 }))
+  return INTENT_PRIORITY_ORDER.map((status) => ({ status, count: counts.get(status) ?? 0 }))
 }
 
-function sparkServesUid(item: ListedObject): string | undefined {
+function intentServesUid(item: ListedObject): string | undefined {
   const serves = (item as Record<string, unknown>).serves
   return typeof serves === 'string' && serves.length > 0 ? serves : undefined
 }
 
-function getSparkServesOptions(items: ListedObject[]): StatusOption[] {
+function getIntentServesOptions(items: ListedObject[]): StatusOption[] {
   const counts = new Map<string, number>()
   for (const item of items) {
-    const uid = sparkServesUid(item)
+    const uid = intentServesUid(item)
     if (uid === undefined) continue
     counts.set(uid, (counts.get(uid) ?? 0) + 1)
   }
@@ -163,11 +163,11 @@ function getSparkServesOptions(items: ListedObject[]): StatusOption[] {
     .sort((a, b) => b.count - a.count || a.status.localeCompare(b.status))
 }
 
-async function readSubGoalOrderIndex(scope: LocalFactScope): Promise<Record<string, number>> {
+async function readMilestoneOrderIndex(scope: LocalFactScope): Promise<Record<string, number>> {
   const orders: Record<string, number> = {}
   let listed
   try {
-    listed = await listLocalFacts('subgoal', scope)
+    listed = await listLocalFacts('milestone', scope)
   } catch {
     return orders
   }
@@ -218,14 +218,14 @@ router.get('/:type', async (req: Request, res: Response): Promise<void> => {
     }
     throw scopeError
   }
-  const priority = type === 'spark' && typeof req.query.priority === 'string'
+  const priority = type === 'intent' && typeof req.query.priority === 'string'
     ? req.query.priority
     : undefined
-  if (priority && !SPARK_PRIORITY_ORDER.includes(priority as typeof SPARK_PRIORITY_ORDER[number])) {
-    res.status(400).json({ ok: false, error: `Invalid spark priority: ${priority} (20 §8: P0/P1/P2/P3)` })
+  if (priority && !INTENT_PRIORITY_ORDER.includes(priority as typeof INTENT_PRIORITY_ORDER[number])) {
+    res.status(400).json({ ok: false, error: `Invalid intent priority: ${priority} (20 §8: P0/P1/P2/P3)` })
     return
   }
-  const serves = type === 'spark' && typeof req.query.serves === 'string'
+  const serves = type === 'intent' && typeof req.query.serves === 'string'
     ? req.query.serves
     : undefined
   const form = type === 'report' && typeof req.query.form === 'string' ? req.query.form : undefined
@@ -242,8 +242,8 @@ router.get('/:type', async (req: Request, res: Response): Promise<void> => {
   }
 
   const allItems = getResultItems(result)
-  const items = type === 'spark'
-    ? allItems.filter((item) => (!priority || item.priority === priority) && (!serves || sparkServesUid(item) === serves))
+  const items = type === 'intent'
+    ? allItems.filter((item) => (!priority || item.priority === priority) && (!serves || intentServesUid(item) === serves))
     : type === 'report'
       ? allItems.filter((item) => !form || (item as Record<string, unknown>).report_form === form)
       : allItems
@@ -251,16 +251,16 @@ router.get('/:type', async (req: Request, res: Response): Promise<void> => {
     const statusItems = status ? await listObjectSummaries(type, factScope) : items
     result.data.statusOptions = getStatusOptions(statusItems)
     result.data.formOptions = type === 'report' ? getFormOptions(statusItems) : []
-    if (type === 'spark') {
+    if (type === 'intent') {
       const priorityPool = status
         ? allItems.filter((item) => item.status === status)
         : allItems
-      result.data.priorityOptions = getSparkPriorityOptions(priorityPool)
+      result.data.priorityOptions = getIntentPriorityOptions(priorityPool)
       const servesPool = status
         ? allItems.filter((item) => item.status === status)
         : allItems
-      result.data.servesOptions = getSparkServesOptions(servesPool)
-      result.data.servesOrders = await readSubGoalOrderIndex(factScope)
+      result.data.servesOptions = getIntentServesOptions(servesPool)
+      result.data.servesOrders = await readMilestoneOrderIndex(factScope)
     }
     result.data.statusTotal = statusItems.length
   }

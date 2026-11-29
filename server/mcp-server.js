@@ -40,7 +40,7 @@ const DASHBOARD_TOOL_DEFINITION = Object.freeze({
     properties: {
       page: {
         type: "string",
-        description: "可选子页面路由，例如 settings、diagnostics、help、objects/spark、objects/norm。",
+        description: "可选子页面路由，例如 settings、diagnostics、help、objects/intent、objects/norm。",
       },
       projectId: {
         type: "string",

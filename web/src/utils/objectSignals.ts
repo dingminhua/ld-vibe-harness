@@ -3,7 +3,7 @@ import { getFieldLabel, getFieldValueLabel } from '../i18n/locales.ts';
 type SignalField = 'priority';
 
 export type ObjectSignalSource = Partial<Record<SignalField, unknown>>;
-export type SignalObjectType = 'pitfall' | 'spark' | 'report' | 'change' | string;
+export type SignalObjectType = 'pitfall' | 'intent' | 'report' | 'change' | string;
 
 export const SIGNAL_FIELDS: SignalField[] = ['priority'];
 
@@ -42,7 +42,7 @@ export function getSignalText(field: string, value: unknown, locale: string): st
 }
 
 export function getObjectPriority(source: ObjectSignalSource, type?: SignalObjectType): string | null {
-  if (type !== 'spark') return null;
+  if (type !== 'intent') return null;
   return normalizeSignalValue(source.priority);
 }
 

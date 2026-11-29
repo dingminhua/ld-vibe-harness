@@ -14,7 +14,7 @@ interface StatusBadgeProps {
 export default function StatusBadge({ status, statusLabel, objectType = '', size = 'sm', variant = 'pill' }: StatusBadgeProps) {
   const { resolved } = useTheme();
   const { locale } = useI18n();
-  const color = (objectType === 'spark' && status === 'discarded')
+  const color = (objectType === 'intent' && status === 'discarded')
     || (objectType === 'pitfall' && status === 'discarded')
     || (objectType === 'friction' && status === 'voided')
     || (objectType === 'friction' && status === 'accepted')

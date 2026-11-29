@@ -1,6 +1,6 @@
 ---
 name: ldvh-onboarding
-description: 把一个 Git 仓库接入 LDVH 管辖：检查候选仓库、登记并安装 Git Gate、初始化 Goal 与首批 SubGoal。用户要“接入 LDVH”“让这个项目受 LDVH 管辖”“初始化项目目标”时使用。
+description: 把一个 Git 仓库接入 LDVH 管辖：检查候选仓库、登记并安装 Git Gate、初始化 Goal 与首批 Milestone。用户要“接入 LDVH”“让这个项目受 LDVH 管辖”“初始化项目目标”时使用。
 ---
 
 # LDVH 项目接入
@@ -20,11 +20,11 @@ description: 把一个 Git 仓库接入 LDVH 管辖：检查候选仓库、登�
 4. **建立项目目标**：调用 `ldvh_goal_read`。
    - 没有 Goal：与 Human 对话，把长期意图整理成一句话目标，再用 `ldvh_goal_write`（`action=create`）写入。目标的每次修订都需要 Human 确认。
    - 有 Goal：展示给 Human 核对，不擅自改动。
-5. **首批 SubGoal**：用 `ldvh_subgoal_precheck_create` 预检、`ldvh_subgoal_write` 创建 1–3 个可核对的子目标（达成条件要能被证据验证）。
+5. **首批 Milestone**：用 `ldvh_milestone_precheck_create` 预检、`ldvh_milestone_write` 创建 1–3 个可核对的里程碑（达成条件要能被证据验证）。
 6. **交付**：说明接入结果、Git Gate 状态与下一步，并提示可用 `ldvh_open_dashboard` 打开看板。
 
 ## 纪律
 
-- 登记、取消管辖、Spark/Norm 的创建与终态由 Human 决定，不得替 Human 点头。
+- 登记、取消管辖、Intent/Norm 的创建与终态由 Human 决定，不得替 Human 点头。
 - 不手改 `ldvh-base/` 下的文件，一律走 `ldvh_*` 工具。
 - 只陈述工具返回与实测验证过的结果。

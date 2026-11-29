@@ -299,7 +299,7 @@ test("事件账直读：Hook 与 MCP 事件进入 gate-events.jsonl 后，诊断
   await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", source: "mcp" });
   await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", source: "mcp" });
   await appendGateEvent(dataPath, {
-    tool: "ldvh_spark_write", status: "needs_human_gate", codes: ["force_ask"], detail: "需要 Human 确认", sessionId: "s2", source: "hook",
+    tool: "ldvh_intent_write", status: "needs_human_gate", codes: ["force_ask"], detail: "需要 Human 确认", sessionId: "s2", source: "hook",
   });
 
   const hookEngine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT });
@@ -325,7 +325,7 @@ test("事件账直读：Hook 与 MCP 事件进入 gate-events.jsonl 后，诊断
     assert.equal(goalRead.calls, 2);
     assert.ok(report.byStatus.some((item) => item.status === "needs_human_gate" && item.count === 1));
     assert.ok(report.byCode.some((item) => item.code === "force_ask"));
-    assert.equal(report.recentFailures[0].tool, "ldvh_spark_write");
+    assert.equal(report.recentFailures[0].tool, "ldvh_intent_write");
   } finally {
     await daemon.close();
     await rm(sandbox, { recursive: true, force: true });

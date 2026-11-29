@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { FactCoverageStatus, ObjectStatusOption } from '@/utils/api';
 import { useI18n } from '@/i18n/context';
-import SubGoalOrderBadge from '@/components/SubGoalOrderBadge';
+import MilestoneOrderBadge from '@/components/MilestoneOrderBadge';
 
 interface ObjectServesFilterProps {
   activeServes: string | null;
@@ -55,7 +55,7 @@ export default function ObjectServesFilter({
             className={getButtonClass(activeServes === option.status)}
             title={option.status}
           >
-            <SubGoalOrderBadge value={servesOrders[option.status]} />
+            <MilestoneOrderBadge value={servesOrders[option.status]} />
             <span className="ldvh-tab-count">
               {loading ? '·' : formatCoverageCount(option.count, coverageStatus)}
             </span>

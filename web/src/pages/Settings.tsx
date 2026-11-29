@@ -608,8 +608,8 @@ export default function Settings() {
         <h2 className="ldvh-section-title">{isEn ? 'Human Review Gates' : '把关请示与审查开关'}</h2>
         <p className="ldvh-caption mt-0.5">
           {isEn
-            ? 'Note: Critical writes (project registration, Spark/Norm creation or terminal transitions) are always guarded by PreToolUse force_ask.'
-            : '提示：管辖登记、Spark/Norm 创建与终态迁移等高风险写入始终受 PreToolUse force_ask 门禁保护。'}
+            ? 'Note: Critical writes (project registration, Intent/Norm creation or terminal transitions) are always guarded by PreToolUse force_ask.'
+            : '提示：管辖登记、Intent/Norm 创建与终态迁移等高风险写入始终受 PreToolUse force_ask 门禁保护。'}
         </p>
         <div className="mt-4 grid gap-2.5 md:grid-cols-2">
           {switchItems.filter((item) => item.group === 'review').map(renderToggleRow)}

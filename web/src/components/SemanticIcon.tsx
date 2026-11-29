@@ -79,12 +79,12 @@ function FileSearchCornerIcon({ size = 16, className, strokeWidth = 2, ...props 
 // eslint-disable-next-line react-refresh/only-export-components
 export const OBJECT_TYPE_ICONS: Record<string, SemanticIconComponent> = {
   pitfall: Lightbulb,
-  spark: Sparkles,
+  intent: Sparkles,
   report: FileSearchCornerIcon,
   friction: Snail,
   norm: Ruler,
   goal: Target,
-  subgoal: Milestone,
+  milestone: Milestone,
   change: GitCommit,
   commit: GitHubSilhouetteIcon,
   changelog: GitHubSilhouetteIcon,
@@ -113,7 +113,7 @@ export const NAV_ICONS: Record<string, SemanticIconComponent> = {
 // eslint-disable-next-line react-refresh/only-export-components
 export const SYSTEM_ICONS: Record<string, SemanticIconComponent> = {
   goalPlanning: Waypoints,
-  sparkRecord: Sprout,
+  intentRecord: Sprout,
   workOrder: Cog,
   researchAbsorb: Telescope,
   dualRecall: Combine,

@@ -19,30 +19,30 @@ const UID = "71930c4a-f43f-439e-88bd-3aff7d07d37c";
 async function withSeededFactRoot(fn) {
   const dir = await mkdtemp(join(tmpdir(), "ldvh-oid-"));
   const factRoot = join(dir, "ldvh-base");
-  await mkdir(join(factRoot, "sparks"), { recursive: true });
+  await mkdir(join(factRoot, "intents"), { recursive: true });
   const content = [
     "---",
-    "title: 测试短标识反查 Spark",
+    "title: 测试短标识反查 Intent",
     "status: observing",
     "question: 是否验证短标识解析与读取一致性？",
     "scope_boundary: 仅限测试夹具",
-    "intent: confirm",
+    "purpose: confirm",
     `object_uid: ${UID}`,
-    "fact_type_key: spark",
+    "fact_type_key: intent",
     "created_at: 2026-11-15T00:00:00.000Z",
     "change_log:",
     "  - at: 2026-11-15T00:00:00.000Z",
     "    summary: 测试夹具初始化",
     "---",
     "",
-    "# 测试短标识反查 Spark",
+    "# 测试短标识反查 Intent",
     "",
     "## 背景与动机",
     "",
     "测试夹具正文。",
     "",
   ].join("\n");
-  await writeFile(join(factRoot, "sparks", `spark-${UID}.md`), content, "utf8");
+  await writeFile(join(factRoot, "intents", `intent-${UID}.md`), content, "utf8");
   try {
     return await fn(factRoot);
   } finally {
@@ -60,31 +60,31 @@ test("形态一：裸 canonical UUIDv4", () => {
 });
 
 test("形态二：type-<完整uuid>", () => {
-  const r = parseObjectIdentifier(`spark-${UID}`);
+  const r = parseObjectIdentifier(`intent-${UID}`);
   assert.equal(r.ok, true);
   assert.equal(r.value.objectUid, UID);
-  assert.equal(r.value.declaredType, "spark");
+  assert.equal(r.value.declaredType, "intent");
 });
 
 test("形态三：type-<8hex>（02 §9.3 规范形态）", () => {
-  const r = parseObjectIdentifier("spark-71930c4a");
+  const r = parseObjectIdentifier("intent-71930c4a");
   assert.equal(r.ok, true);
   assert.equal(r.value.shortId, "71930c4a");
-  assert.equal(r.value.declaredType, "spark");
+  assert.equal(r.value.declaredType, "intent");
   assert.equal(r.value.objectUid, undefined);
 });
 
 test("形态四：{projectId}@type-<uuid>（Web 复制按钮的现产物）", () => {
-  const r = parseObjectIdentifier(`dsh-ldvh@spark-${UID}`);
+  const r = parseObjectIdentifier(`dsh-ldvh@intent-${UID}`);
   assert.equal(r.ok, true);
   assert.equal(r.value.objectUid, UID);
-  assert.equal(r.value.declaredType, "spark");
+  assert.equal(r.value.declaredType, "intent");
   assert.equal(r.value.projectId, "dsh-ldvh");
 });
 
 test("形态四的变体：projectId 直接接 uuid / 短标识", () => {
   assert.equal(parseObjectIdentifier(`p@${UID}`).value.objectUid, UID);
-  assert.equal(parseObjectIdentifier("p@spark-71930c4a").value.shortId, "71930c4a");
+  assert.equal(parseObjectIdentifier("p@intent-71930c4a").value.shortId, "71930c4a");
 });
 
 test("裸 8hex 也被接受（供反查，调用方再核类型）", () => {
@@ -95,7 +95,7 @@ test("裸 8hex 也被接受（供反查，调用方再核类型）", () => {
 });
 
 test("首尾空白被容忍（模型面常带空白）", () => {
-  assert.equal(parseObjectIdentifier("  spark-71930c4a  ").value.shortId, "71930c4a");
+  assert.equal(parseObjectIdentifier("  intent-71930c4a  ").value.shortId, "71930c4a");
 });
 
 
@@ -114,20 +114,20 @@ test("未登记的类型前缀 → unknown_type（绝不猜造类型短名）", 
 });
 
 test("短标识长度不足或超长 → malformed", () => {
-  assert.equal(parseObjectIdentifier("spark-71930c4").error.code, IDENTIFIER_ERRORS.MALFORMED);
-  assert.equal(parseObjectIdentifier("spark-71930c4ab").error.code, IDENTIFIER_ERRORS.MALFORMED);
+  assert.equal(parseObjectIdentifier("intent-71930c4").error.code, IDENTIFIER_ERRORS.MALFORMED);
+  assert.equal(parseObjectIdentifier("intent-71930c4ab").error.code, IDENTIFIER_ERRORS.MALFORMED);
 });
 
 test("多段 @ 不被逐层剥掉（只剥一层）", () => {
-  assert.equal(parseObjectIdentifier("a@b@spark-71930c4a").error.code, IDENTIFIER_ERRORS.MALFORMED);
+  assert.equal(parseObjectIdentifier("a@b@intent-71930c4a").error.code, IDENTIFIER_ERRORS.MALFORMED);
 });
 
 test("类型短名区分大小写（值域是小写闭集）", () => {
-  assert.equal(parseObjectIdentifier("SPARK-71930c4a").error.code, IDENTIFIER_ERRORS.MALFORMED);
+  assert.equal(parseObjectIdentifier("INTENT-71930c4a").error.code, IDENTIFIER_ERRORS.MALFORMED);
 });
 
 test("十六进制大写被归一为小写", () => {
-  assert.equal(parseObjectIdentifier("spark-71930C4A").value.shortId, "71930c4a");
+  assert.equal(parseObjectIdentifier("intent-71930C4A").value.shortId, "71930c4a");
   assert.equal(parseObjectIdentifier(UID.toUpperCase()).value.objectUid, UID);
 });
 
@@ -137,13 +137,13 @@ test("短标识反查到唯一 canonical uid", async () => {
     const r = await resolveShortId({ factSourceRoot: factRoot, shortId: "71930c4a" });
     assert.equal(r.ok, true);
     assert.equal(r.value.objectUid, UID);
-    assert.equal(r.value.factTypeKey, "spark");
+    assert.equal(r.value.factTypeKey, "intent");
   });
 });
 
 test("限定类型时只在那个类型目录内找", async () => {
   await withSeededFactRoot(async (factRoot) => {
-    const hit = await resolveShortId({ factSourceRoot: factRoot, shortId: "71930c4a", declaredType: "spark" });
+    const hit = await resolveShortId({ factSourceRoot: factRoot, shortId: "71930c4a", declaredType: "intent" });
     assert.equal(hit.ok, true);
     const miss = await resolveShortId({ factSourceRoot: factRoot, shortId: "71930c4a", declaredType: "friction" });
     assert.equal(miss.ok, false);
@@ -162,7 +162,7 @@ test("不存在的短标识 → not_found", async () => {
 test("碰撞时拒绝并列出全部候选，不自动裁决", async () => {
   const collide = "aaaaaaaa-1111-4222-8333-444444444444";
   const injected = async (dir) => {
-    if (dir.endsWith("/sparks")) return [`spark-${collide}.md`];
+    if (dir.endsWith("/intents")) return [`intent-${collide}.md`];
     if (dir.endsWith("/frictions")) return [`friction-${collide}.md`];
     return [];
   };
@@ -173,13 +173,13 @@ test("碰撞时拒绝并列出全部候选，不自动裁决", async () => {
 });
 
 test("目录缺失不算错误（该类型尚无对象）", async () => {
-  const onlySparks = async (dir) => {
-    if (dir.endsWith("/sparks")) return [`spark-${UID}.md`];
+  const onlyIntents = async (dir) => {
+    if (dir.endsWith("/intents")) return [`intent-${UID}.md`];
     const err = new Error("ENOENT"); err.code = "ENOENT"; throw err;
   };
-  const r = await resolveShortId({ factSourceRoot: "/nowhere", shortId: "71930c4a" }, { readdir: onlySparks });
+  const r = await resolveShortId({ factSourceRoot: "/nowhere", shortId: "71930c4a" }, { readdir: onlyIntents });
   assert.equal(r.ok, true);
-  assert.equal(r.value.factTypeKey, "spark");
+  assert.equal(r.value.factTypeKey, "intent");
 });
 
 
@@ -189,8 +189,8 @@ test("FACT_TYPE_DIRECTORIES 与七个 writer 的 *_DIRECTORY 常量一致", asyn
     norm: ["norm-writer.js", "NORM_DIRECTORY"],
     pitfall: ["pitfall-writer.js", "PITFALL_DIRECTORY"],
     report: ["report-writer.js", "REPORT_DIRECTORY"],
-    spark: ["spark-writer.js", "SPARK_DIRECTORY"],
-    subgoal: ["subgoal-writer.js", "SUBGOAL_DIRECTORY"],
+    intent: ["intent-writer.js", "INTENT_DIRECTORY"],
+    milestone: ["milestone-writer.js", "MILESTONE_DIRECTORY"],
   };
   for (const [type, [file, constant]] of Object.entries(writers)) {
     const mod = await import(new URL(`../lib/${file}`, import.meta.url).href);
@@ -212,38 +212,38 @@ test("类型闭集与 object-reference 一致（同一事实不得有第二个�
 
 
 test("项目前缀与当前项目不符时，解析器本身不判（它不知道当前项目）", () => {
-  const r = parseObjectIdentifier(`other-proj@spark-${UID}`);
+  const r = parseObjectIdentifier(`other-proj@intent-${UID}`);
   assert.equal(r.ok, true);
   assert.equal(r.value.projectId, "other-proj");
 });
 
 test("读取入口：本项目前缀放行、他项目前缀拒绝", async () => {
-  const { readSparkObject } = await import("../lib/spark-writer.js");
+  const { readIntentObject } = await import("../lib/intent-writer.js");
   await withSeededFactRoot(async (factRoot) => {
-    const own = await readSparkObject({ factSourceRoot: factRoot, objectUid: `dsh-ldvh@spark-${UID}`, currentProjectId: "dsh-ldvh" });
+    const own = await readIntentObject({ factSourceRoot: factRoot, objectUid: `dsh-ldvh@intent-${UID}`, currentProjectId: "dsh-ldvh" });
     assert.equal(own.ok, true, "本项目前缀应放行");
 
-    const foreign = await readSparkObject({ factSourceRoot: factRoot, objectUid: `other-proj@spark-${UID}`, currentProjectId: "dsh-ldvh" });
+    const foreign = await readIntentObject({ factSourceRoot: factRoot, objectUid: `other-proj@intent-${UID}`, currentProjectId: "dsh-ldvh" });
     assert.equal(foreign.ok, false, "他项目前缀必须拒绝，不得静默忽略前缀");
     assert.match(foreign.error.message, /foreign_project/);
   });
 });
 
 test("读取入口：调用方未提供当前项目时不因前缀拒绝（向后兼容）", async () => {
-  const { readSparkObject } = await import("../lib/spark-writer.js");
+  const { readIntentObject } = await import("../lib/intent-writer.js");
   await withSeededFactRoot(async (factRoot) => {
-    const r = await readSparkObject({ factSourceRoot: factRoot, objectUid: `any-proj@spark-${UID}` });
+    const r = await readIntentObject({ factSourceRoot: factRoot, objectUid: `any-proj@intent-${UID}` });
     assert.equal(r.ok, true);
   });
 });
 
 test("读取入口：四种形态读到的正文逐字节一致", async () => {
-  const { readSparkObject } = await import("../lib/spark-writer.js");
+  const { readIntentObject } = await import("../lib/intent-writer.js");
   await withSeededFactRoot(async (factRoot) => {
-    const forms = [UID, `spark-${UID}`, "spark-71930c4a", `dsh-ldvh@spark-${UID}`];
+    const forms = [UID, `intent-${UID}`, "intent-71930c4a", `dsh-ldvh@intent-${UID}`];
     const bodies = [];
     for (const form of forms) {
-      const r = await readSparkObject({ factSourceRoot: factRoot, objectUid: form, currentProjectId: "dsh-ldvh" });
+      const r = await readIntentObject({ factSourceRoot: factRoot, objectUid: form, currentProjectId: "dsh-ldvh" });
       assert.equal(r.ok, true, `${form} 应可读`);
       bodies.push(r.value.body);
     }
@@ -252,9 +252,9 @@ test("读取入口：四种形态读到的正文逐字节一致", async () => {
 });
 
 test("读取入口：类型前缀与实际类型不符时给出 type_prefix_mismatch", async () => {
-  const { readSparkObject } = await import("../lib/spark-writer.js");
+  const { readIntentObject } = await import("../lib/intent-writer.js");
   await withSeededFactRoot(async (factRoot) => {
-    const r = await readSparkObject({ factSourceRoot: factRoot, objectUid: `friction-${UID}`, currentProjectId: "dsh-ldvh" });
+    const r = await readIntentObject({ factSourceRoot: factRoot, objectUid: `friction-${UID}`, currentProjectId: "dsh-ldvh" });
     assert.equal(r.ok, false);
     assert.match(r.error.message, /type_prefix_mismatch/);
   });
@@ -262,14 +262,14 @@ test("读取入口：类型前缀与实际类型不符时给出 type_prefix_mism
 
 
 test("六个 writer 的 update 入口复用统一 uid 解析，不再各自持有 canonical-only 门", () => {
-  const writers = ["friction", "norm", "pitfall", "report", "spark", "subgoal"];
+  const writers = ["friction", "norm", "pitfall", "report", "intent", "milestone"];
   const exportedResolver = {
     friction: "resolveFrictionObjectUid",
     norm: "resolveNormObjectUid",
     pitfall: "resolvePitfallObjectUid",
     report: "resolveResearchObjectUid",
-    spark: "resolveSparkObjectUid",
-    subgoal: "resolveSubGoalObjectUid",
+    intent: "resolveIntentObjectUid",
+    milestone: "resolveMilestoneObjectUid",
   };
   for (const type of writers) {
     const source = readFileSync(new URL(`../lib/${type}-writer.js`, import.meta.url), "utf8");

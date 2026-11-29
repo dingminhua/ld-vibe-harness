@@ -8,20 +8,20 @@ import { canonicalUid } from '../../shared/factIdentity.js'
 
 export const FACT_TYPE_DIRS = {
   pitfall: 'pitfalls',
-  spark: 'sparks',
+  intent: 'intents',
   report: 'reports',
   friction: 'frictions',
   norm: 'norms',
-  subgoal: 'subgoals',
+  milestone: 'milestones',
 } as const
 
 export const FACT_TYPE_CARRIERS = {
   pitfall: '.md',
-  spark: '.md',
+  intent: '.md',
   report: '.md',
   friction: '.md',
   norm: '.md',
-  subgoal: '.md',
+  milestone: '.md',
 } as const
 
 export type LocalFactType = FactType
@@ -134,7 +134,7 @@ function expectedFileName(type: LocalFactType, objectId: string): string {
 }
 
 const MARKDOWN_CARRIER_TYPES: ReadonlySet<LocalFactType> = new Set<LocalFactType>([
-  'report', 'spark', 'pitfall', 'friction', 'norm', 'subgoal',
+  'report', 'intent', 'pitfall', 'friction', 'norm', 'milestone',
 ])
 
 function carrierFor(type: LocalFactType): LocalFactCarrier {
@@ -215,7 +215,7 @@ function matchesExpectation(value: unknown, expected: FieldExpectation, shape?: 
 }
 
 const RECORD_ARRAY_FIELDS: Partial<Record<LocalFactType, ReadonlySet<string>>> = {
-  spark: new Set(['evolution', 'relations', 'change_log']),
+  intent: new Set(['evolution', 'relations', 'change_log']),
   pitfall: new Set(['change_log']),
   report: new Set(['uncertain', 'gaps', 'implications', 'clarification_log', 'change_log']),
 }
@@ -227,7 +227,7 @@ function isConsumableRecordMember(type: LocalFactType, field: string, member: Re
       && typeof member.summary === 'string' && member.summary.trim().length > 0
       && (member.signature === undefined || isConsumableChangeLogSignature(member.signature))
   }
-  if (type !== 'spark' || field !== 'evolution') return true
+  if (type !== 'intent' || field !== 'evolution') return true
   const evolutionAt = member.at instanceof Date ? member.at.toISOString() : member.at
   return typeof evolutionAt === 'string' && evolutionAt.trim().length > 0
     && typeof member.summary === 'string' && member.summary.trim().length > 0
@@ -415,7 +415,7 @@ export async function listLocalFacts(type: LocalFactType, scope: LocalFactScope)
   return list
 }
 
-const FACT_OBJECT_ID_PATTERN = /^(pitfall|spark|report|friction|norm|subgoal)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
+const FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|report|friction|norm|milestone)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
 
 export async function readLocalFact(type: LocalFactType, objectId: string, scope: LocalFactScope): Promise<{ status: 'ok'; item: LocalFactItem } | { status: 'not_found'; metadata: LocalFactMetadata; issues: LocalFactIssue[] }> {
   const metadata = metadataFor(scope, type, objectId)

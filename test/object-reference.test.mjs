@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import * as sparkToolsModule from "../lib/spark-tools.js";
+import * as intentToolsModule from "../lib/intent-tools.js";
 import * as pitfallToolsModule from "../lib/pitfall-tools.js";
-import { listSparkObjects } from "../lib/spark-writer.js";
+import { listIntentObjects } from "../lib/intent-writer.js";
 import { objectRef, objectRefOf, promptObjectRef } from "../lib/object-reference.js";
 import { registerProject } from "../lib/governed-projects.js";
-import { initRepo, seedSubGoals, subGoalUid, sessionPersistenceWithRoutingLog, withTemp } from "./helpers.mjs";
+import { initRepo, seedMilestones, milestoneUid, sessionPersistenceWithRoutingLog, withTemp } from "./helpers.mjs";
 
 const dshHome = (home) => (...segments) => join(home, ...segments);
 const exec = (cwd) => ({ agent: { session: { header: { cwd } } } });
@@ -25,13 +25,13 @@ created_at: 2026-09-09T12:00:00+08:00
 
 测试。
 
-## 子目标
+## 里程碑
 
-SG-1 第一条子目标。
+SG-1 第一条里程碑。
 `;
 
 function consentingSeam() {
-  return { requestSparkConsent: async () => ({ granted: true, answer: "确认" }) };
+  return { requestIntentConsent: async () => ({ granted: true, answer: "确认" }) };
 }
 
 function makeDescriptors(register, deps) {
@@ -52,17 +52,17 @@ function renderText(descriptor, args, envelope) {
   return descriptor.output.render(args, { envelope }).map((block) => block.text).join("\n");
 }
 
-const SPARK_UID_RE = /spark-([0-9a-f]{8})/;
+const INTENT_UID_RE = /intent-([0-9a-f]{8})/;
 
 
 test("objectRef: minimum form is type + 8-hex short id", () => {
-  assert.equal(objectRef({ object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7", fact_type_key: "spark" }), "spark-996e207a");
+  assert.equal(objectRef({ object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7", fact_type_key: "intent" }), "intent-996e207a");
 });
 
 test("objectRef: title is appended only when asked (02 §9.3 第 2 条 is the writer's reader judgement)", () => {
-  const item = { object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7", fact_type_key: "spark", title: "事实对象指称须带类型与标题" };
-  assert.equal(objectRef(item), "spark-996e207a");
-  assert.equal(objectRef(item, { withTitle: true }), "spark-996e207a 事实对象指称须带类型与标题");
+  const item = { object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7", fact_type_key: "intent", title: "事实对象指称须带类型与标题" };
+  assert.equal(objectRef(item), "intent-996e207a");
+  assert.equal(objectRef(item, { withTitle: true }), "intent-996e207a 事实对象指称须带类型与标题");
 });
 
 test("objectRef: an unknown type degrades to the bare short id instead of fabricating a type", () => {
@@ -71,9 +71,9 @@ test("objectRef: an unknown type degrades to the bare short id instead of fabric
 });
 
 test("objectRef: a missing uid renders as empty, never as a partial reference", () => {
-  assert.equal(objectRef({ fact_type_key: "spark", title: "t" }), "");
+  assert.equal(objectRef({ fact_type_key: "intent", title: "t" }), "");
   assert.equal(objectRef(undefined), "");
-  assert.equal(objectRefOf("", "spark"), "");
+  assert.equal(objectRefOf("", "intent"), "");
 });
 
 test("promptObjectRef keeps the FULL uid for executors that must echo it back", () => {
@@ -85,14 +85,14 @@ test("promptObjectRef keeps the FULL uid for executors that must echo it back", 
 async function governedFixture(base) {
   const home = join(base, "home");
   const repo = await initRepo(base);
-  await mkdir(join(repo, "ldvh-base", "sparks"), { recursive: true });
+  await mkdir(join(repo, "ldvh-base", "intents"), { recursive: true });
   await writeFile(join(repo, "ldvh-base", "goal.md"), GOAL_MD_FIXTURE, "utf8");
-  await seedSubGoals(join(repo, "ldvh-base"), ["SG-1", "SG-2"]);
+  await seedMilestones(join(repo, "ldvh-base"), ["SG-1", "SG-2"]);
   await registerProject(dshHome(home), { id: "demo", path: repo });
   return { home, repo };
 }
 
-function sparkDeps(home, base) {
+function intentDeps(home, base) {
   return {
     dshHomePath: dshHome(home),
     workspaceRoot: base,
@@ -101,33 +101,33 @@ function sparkDeps(home, base) {
   };
 }
 
-async function createSpark(descriptors, args, cwd) {
-  const pre = await run(descriptors, "ldvh_spark_precheck_create", {
+async function createIntent(descriptors, args, cwd) {
+  const pre = await run(descriptors, "ldvh_intent_precheck_create", {
     frontmatter_draft: args.frontmatter_draft,
     body_markdown: args.body_markdown,
     dedup_result: args.dedup_result,
   }, cwd);
-  return run(descriptors, "ldvh_spark_write", {
+  return run(descriptors, "ldvh_intent_write", {
     ...args,
     expected_candidate_fingerprint: pre.result?.candidate_fingerprint,
   }, cwd);
 }
 
-test("spark list: every item line carries a type-prefixed reference, and the projection carries fact_type_key", async () => {
+test("intent list: every item line carries a type-prefixed reference, and the projection carries fact_type_key", async () => {
   await withTemp("object-reference.", async (base) => {
     const { home, repo } = await governedFixture(base);
-    const descriptors = makeDescriptors(sparkToolsModule.registerSparkTools, sparkDeps(home, base));
+    const descriptors = makeDescriptors(intentToolsModule.registerIntentTools, intentDeps(home, base));
 
-    const created = await createSpark(descriptors, {
+    const created = await createIntent(descriptors, {
       action: "create",
-      dedup_result: "查重结论（测试夹具）：与本仓库既有 Spark 无同题重叠。",
+      dedup_result: "查重结论（测试夹具）：与本仓库既有 Intent 无同题重叠。",
       frontmatter_draft: {
         title: "指称形态（测试夹具）",
         question: "工具响应中的对象指称应当长什么样？",
         scope_boundary: "仅以本仓库单元测试为证据。",
-        intent: "钉住 02 §9.3 的指称形态。",
+        purpose: "钉住 02 §9.3 的指称形态。",
         summary: "工具响应已按形态渲染。",
-        serves: subGoalUid(1),
+        serves: milestoneUid(1),
         priority: "P2",
         change_summary: "受控创建（测试夹具）",
       },
@@ -139,26 +139,26 @@ test("spark list: every item line carries a type-prefixed reference, and the pro
     }, repo);
     assert.equal(created.outcome, "completed", JSON.stringify(created));
 
-    const listed = await run(descriptors, "ldvh_spark_list", {}, repo);
+    const listed = await run(descriptors, "ldvh_intent_list", {}, repo);
     assert.equal(listed.outcome, "completed", JSON.stringify(listed));
-    assert.equal(listed.result.items[0].fact_type_key, "spark", "F1 projection must carry fact_type_key");
+    assert.equal(listed.result.items[0].fact_type_key, "intent", "F1 projection must carry fact_type_key");
 
-    const listText = renderText(descriptors["ldvh_spark_list"], {}, listed);
+    const listText = renderText(descriptors["ldvh_intent_list"], {}, listed);
     const itemLine = listText.split("\n").find((line) => line.startsWith("- ")) ?? "";
-    const match = SPARK_UID_RE.exec(itemLine);
+    const match = INTENT_UID_RE.exec(itemLine);
     assert.ok(match, `list line must carry a type-prefixed reference:\n${listText}`);
     assert.equal(match[1], created.result.object_uid.slice(0, 8), "the short id must be the uid prefix");
 
-    const read = await run(descriptors, "ldvh_spark_read", { object_uid: created.result.object_uid }, repo);
+    const read = await run(descriptors, "ldvh_intent_read", { object_uid: created.result.object_uid }, repo);
     assert.equal(read.outcome, "completed", JSON.stringify(read));
-    const readText = renderText(descriptors["ldvh_spark_read"], { object_uid: created.result.object_uid }, read);
+    const readText = renderText(descriptors["ldvh_intent_read"], { object_uid: created.result.object_uid }, read);
     assert.ok(
-      readText.split("\n").includes(`object: spark-${created.result.object_uid.slice(0, 8)}`),
+      readText.split("\n").includes(`object: intent-${created.result.object_uid.slice(0, 8)}`),
       `read envelope must carry the reference:\n${readText}`,
     );
-    const writeText = renderText(descriptors["ldvh_spark_write"], { action: "create" }, created);
+    const writeText = renderText(descriptors["ldvh_intent_write"], { action: "create" }, created);
     assert.ok(
-      writeText.split("\n").includes(`change: created spark-${created.result.object_uid.slice(0, 8)}`),
+      writeText.split("\n").includes(`change: created intent-${created.result.object_uid.slice(0, 8)}`),
       `change line must carry the reference:\n${writeText}`,
     );
   });
@@ -185,7 +185,7 @@ test("pitfall list: the projection carries fact_type_key and the rendered line i
 });
 
 
-test("spark read: refs targets carry type + title, unresolvable ones keep their bare id", async () => {
+test("intent read: refs targets carry type + title, unresolvable ones keep their bare id", async () => {
   await withTemp("object-reference.refs.", async (base) => {
     const { home, repo } = await governedFixture(base);
     await mkdir(join(repo, "ldvh-base", "pitfalls"), { recursive: true });
@@ -195,18 +195,18 @@ test("spark read: refs targets carry type + title, unresolvable ones keep their 
       `---\nfact_type_key: pitfall\nobject_uid: ${targetUid}\ntitle: 裸标识指称（测试夹具）\nstatus: active\n---\n\n# 裸标识指称（测试夹具）\n`,
       "utf8",
     );
-    const descriptors = makeDescriptors(sparkToolsModule.registerSparkTools, sparkDeps(home, base));
+    const descriptors = makeDescriptors(intentToolsModule.registerIntentTools, intentDeps(home, base));
 
-    const created = await createSpark(descriptors, {
+    const created = await createIntent(descriptors, {
       action: "create",
-      dedup_result: "查重结论（测试夹具）：与本仓库既有 Spark 无同题重叠。",
+      dedup_result: "查重结论（测试夹具）：与本仓库既有 Intent 无同题重叠。",
       frontmatter_draft: {
         title: "refs 指称（测试夹具）",
         question: "refs 目标在读取响应里是否带类型与标题？",
         scope_boundary: "仅以本仓库单元测试为证据。",
-        intent: "钉住 refs 目标的指称形态。",
+        purpose: "钉住 refs 目标的指称形态。",
         summary: "refs 目标已按形态渲染。",
-        serves: subGoalUid(1),
+        serves: milestoneUid(1),
         priority: "P2",
         change_summary: "受控创建（测试夹具）",
         refs: [{ object_uid: targetUid }],
@@ -219,27 +219,27 @@ test("spark read: refs targets carry type + title, unresolvable ones keep their 
     }, repo);
     assert.equal(created.outcome, "completed", JSON.stringify(created));
 
-    const read = await run(descriptors, "ldvh_spark_read", { object_uid: created.result.object_uid }, repo);
+    const read = await run(descriptors, "ldvh_intent_read", { object_uid: created.result.object_uid }, repo);
     assert.equal(read.outcome, "completed", JSON.stringify(read));
     assert.deepEqual(read.result.refs, [{ object_uid: targetUid, fact_type_key: "pitfall", title: "裸标识指称（测试夹具）" }]);
     assert.deepEqual(read.result.frontmatter.refs, [{ object_uid: targetUid }], "the carrier must keep the minimal refs shape");
 
-    const text = renderText(descriptors["ldvh_spark_read"], { object_uid: created.result.object_uid }, read);
+    const text = renderText(descriptors["ldvh_intent_read"], { object_uid: created.result.object_uid }, read);
     assert.ok(text.split("\n").includes("refs: pitfall-bb0fe837 裸标识指称（测试夹具）"), `refs line must be type-prefixed:\n${text}`);
   });
 });
 
-test("spark read: an unresolvable refs target renders as its bare short id, never dropped", () => {
-  const descriptor = makeDescriptors(sparkToolsModule.registerSparkTools, {
+test("intent read: an unresolvable refs target renders as its bare short id, never dropped", () => {
+  const descriptor = makeDescriptors(intentToolsModule.registerIntentTools, {
     dshHomePath: () => "/nope",
     workspaceRoot: "/nope",
-  })["ldvh_spark_read"];
+  })["ldvh_intent_read"];
   const envelope = {
-    operation_key: "spark-read-object",
+    operation_key: "intent-read-object",
     outcome: "completed",
     result: {
       object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7",
-      fact_type_key: "spark",
+      fact_type_key: "intent",
       refs: [{ object_uid: "deadbeef-0000-4000-8000-000000000000" }],
     },
     gaps: [],
@@ -249,7 +249,7 @@ test("spark read: an unresolvable refs target renders as its bare short id, neve
 });
 
 
-test("spark F1 list: refs targets carry a resolved type, so the line is type-prefixed", async () => {
+test("intent F1 list: refs targets carry a resolved type, so the line is type-prefixed", async () => {
   await withTemp("object-reference.f1refs.", async (base) => {
     const root = join(base, "ldvh-base");
     const targetUid = "bb0fe837-1111-4222-8333-444455556666";
@@ -269,18 +269,18 @@ test("spark F1 list: refs targets carry a resolved type, so the line is type-pre
       "utf8",
     );
     const hostUid = "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7";
-    await mkdir(join(root, "sparks"), { recursive: true });
+    await mkdir(join(root, "intents"), { recursive: true });
     await writeFile(
-      join(root, "sparks", `spark-${hostUid}.md`),
+      join(root, "intents", `intent-${hostUid}.md`),
       [
         "---",
         "object_uid: " + hostUid,
-        "fact_type_key: spark",
+        "fact_type_key: intent",
         "title: 宿主对象",
         "status: open",
         "question: 测试",
         "scope_boundary: 测试",
-        "intent: 测试",
+        "purpose: 测试",
         "summary: 测试",
         "created_at: 2026-10-18T00:00:00.000Z",
         "refs:",
@@ -297,18 +297,18 @@ test("spark F1 list: refs targets carry a resolved type, so the line is type-pre
       "utf8",
     );
 
-    const listed = await listSparkObjects({ factSourceRoot: root, includeTerminal: true, limit: 10 });
+    const listed = await listIntentObjects({ factSourceRoot: root, includeTerminal: true, limit: 10 });
     assert.ok(listed.ok, JSON.stringify(listed.error));
     const item = listed.value.items.find((i) => i.object_uid === hostUid);
-    assert.ok(item, "the host spark must be listed");
+    assert.ok(item, "the host intent must be listed");
     assert.deepEqual(item.refs, [{ object_uid: targetUid, fact_type_key: "pitfall" }]);
 
-    const descriptor = makeDescriptors(sparkToolsModule.registerSparkTools, {
+    const descriptor = makeDescriptors(intentToolsModule.registerIntentTools, {
       dshHomePath: () => "/nope",
       workspaceRoot: "/nope",
-    })["ldvh_spark_list"];
+    })["ldvh_intent_list"];
     const text = renderText(descriptor, {}, {
-      operation_key: "spark-list-objects",
+      operation_key: "intent-list-objects",
       outcome: "completed",
       result: listed.value,
       gaps: [],
@@ -321,23 +321,23 @@ test("spark F1 list: refs targets carry a resolved type, so the line is type-pre
   });
 });
 
-test("spark terminal report: relation targets render with the type prefix, never the full uid", async () => {
+test("intent terminal report: relation targets render with the type prefix, never the full uid", async () => {
   await withTemp("object-reference.relation.", async (base) => {
     const { home, repo } = await governedFixture(base);
-    const sparks = join(repo, "ldvh-base", "sparks");
+    const intents = join(repo, "ldvh-base", "intents");
     const seed = (uid, title) => writeFile(
-      join(sparks, `spark-${uid}.md`),
+      join(intents, `intent-${uid}.md`),
       [
         "---",
         `object_uid: ${uid}`,
-        "fact_type_key: spark",
+        "fact_type_key: intent",
         `title: ${title}`,
         "status: open",
         "question: 关系目标该怎样被指称？",
         "scope_boundary: 仅以本仓库单元测试为证据。",
-        "intent: 钉住关系行的指称形态。",
+        "purpose: 钉住关系行的指称形态。",
         "summary: 关系目标按 02 §9.3 渲染。",
-        `serves: ${subGoalUid(1)}`,
+        `serves: ${milestoneUid(1)}`,
         "created_at: 2026-10-18T00:00:00.000Z",
         "---",
         "",
@@ -364,21 +364,21 @@ test("spark terminal report: relation targets render with the type prefix, never
     await seed(hostUid, "被合并议题（测试夹具）");
 
     const captured = [];
-    const descriptors = makeDescriptors(sparkToolsModule.registerSparkTools, {
+    const descriptors = makeDescriptors(intentToolsModule.registerIntentTools, {
       dshHomePath: dshHome(home),
       workspaceRoot: base,
       sessionPersistence: sessionPersistenceWithRoutingLog(base),
       hostSeams: {
-        requestSparkConsent: async (request) => {
+        requestIntentConsent: async (request) => {
           captured.push(String(request.summary ?? ""));
           return { granted: true, answer: "确认" };
         },
       },
     });
 
-    const read = await run(descriptors, "ldvh_spark_read", { object_uid: hostUid }, repo);
+    const read = await run(descriptors, "ldvh_intent_read", { object_uid: hostUid }, repo);
     assert.equal(read.outcome, "completed", JSON.stringify(read));
-    const merged = await run(descriptors, "ldvh_spark_write", {
+    const merged = await run(descriptors, "ldvh_intent_write", {
       action: "update",
       object_uid: hostUid,
       expected_fingerprint: read.result.fingerprint,
@@ -406,7 +406,7 @@ test("spark terminal report: relation targets render with the type prefix, never
     assert.equal(captured.length, 1, "exactly one 20 §16 Gate must be asked on a terminal transition");
     const report = captured[0];
     assert.ok(
-      report.includes(`merged-into → spark-${targetUid.slice(0, 8)}`),
+      report.includes(`merged-into → intent-${targetUid.slice(0, 8)}`),
       `relation line must carry the type prefix:\n${report}`,
     );
     assert.ok(!report.includes(targetUid), `relation line must not print the full 36-char uid:\n${report}`);

@@ -97,7 +97,7 @@ const FACT_ASSOCIATION_STATE_RANK: Record<FactAssociationState, number> = {
 export function getFactAssociationState(association: FactCardAssociation): FactAssociationState | null {
   if (!association.available || !association.status) return null;
   const targetType = associationLocator(association)?.factTypeKey;
-  if (targetType === 'spark') {
+  if (targetType === 'intent') {
     if (association.status === 'open') return 'pending';
     if (association.status === 'discarded') return 'discarded';
     if (association.status === 'implemented') return 'closed';
@@ -143,9 +143,9 @@ export const FACT_ASSOCIATION_ROWS_LIST_CLASS = 'divide-y divide-ldvh-border/45'
 
 export { factCardAssociationKey };
 
-export const SUB_GOAL_ASSOCIATION_PREVIEW_LIMIT = 3;
+export const MILESTONE_ASSOCIATION_PREVIEW_LIMIT = 3;
 
-const SUB_GOAL_SERVING_TYPE_ORDER: readonly string[] = ['spark'];
+const MILESTONE_SERVING_TYPE_ORDER: readonly string[] = ['intent'];
 
 type ServingWorkGroup = { type: string; rows: FactCardAssociation[] };
 
@@ -169,10 +169,10 @@ export function groupServingWorkByType(rows: readonly ServingWorkItem[]): Servin
         .map(({ association }) => association),
     }))
     .sort((left, right) => {
-      const leftRank = SUB_GOAL_SERVING_TYPE_ORDER.indexOf(left.type);
-      const rightRank = SUB_GOAL_SERVING_TYPE_ORDER.indexOf(right.type);
-      const leftKey = leftRank === -1 ? SUB_GOAL_SERVING_TYPE_ORDER.length : leftRank;
-      const rightKey = rightRank === -1 ? SUB_GOAL_SERVING_TYPE_ORDER.length : rightRank;
+      const leftRank = MILESTONE_SERVING_TYPE_ORDER.indexOf(left.type);
+      const rightRank = MILESTONE_SERVING_TYPE_ORDER.indexOf(right.type);
+      const leftKey = leftRank === -1 ? MILESTONE_SERVING_TYPE_ORDER.length : leftRank;
+      const rightKey = rightRank === -1 ? MILESTONE_SERVING_TYPE_ORDER.length : rightRank;
       return leftKey !== rightKey ? leftKey - rightKey : left.type.localeCompare(right.type);
     });
 }

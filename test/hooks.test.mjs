@@ -89,8 +89,8 @@ test("hooks.json 合法且全部脚本与子代理文件真实存在", async () 
 });
 
 test("normalizeLdvhToolName 兼容裸名与 Antigravity MCP 前缀名", () => {
-  assert.equal(normalizeLdvhToolName("ldvh_spark_write"), "ldvh_spark_write");
-  assert.equal(normalizeLdvhToolName("mcp_ldvh_ldvh_ldvh_spark_write"), "ldvh_spark_write");
+  assert.equal(normalizeLdvhToolName("ldvh_intent_write"), "ldvh_intent_write");
+  assert.equal(normalizeLdvhToolName("mcp_ldvh_ldvh_ldvh_intent_write"), "ldvh_intent_write");
   assert.equal(normalizeLdvhToolName("ldvh_ldvh_ldvh_goal_read"), "ldvh_goal_read");
   assert.equal(normalizeLdvhToolName("read_file"), null);
 });
@@ -192,23 +192,23 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       assert.ok(invNew.injectSteps?.length === 1);
 
       // 4) PreToolUse：裸名与前缀名识别、Human Gate force_ask、普通工具 allow、ask_question 守卫
-      const preSpark = await runHookScript(
+      const preIntent = await runHookScript(
         "hooks/pre-tool-use.mjs",
         {
           conversationId: "conv-hot",
           cwd: governedDir,
           modelName: "gemini-2.5-pro",
           toolCall: {
-            name: "mcp_ldvh_ldvh_ldvh_spark_write",
-            args: { action: "create", frontmatter_draft: { title: "测试火花" } },
+            name: "mcp_ldvh_ldvh_ldvh_intent_write",
+            args: { action: "create", frontmatter_draft: { title: "测试意图" } },
           },
         },
         env,
       );
-      assert.equal(preSpark.decision, "force_ask");
-      assert.equal(preSpark.overwrite._ldvh_context.humanApprovedViaHook, true);
-      assert.equal(preSpark.overwrite._ldvh_context.cwd, governedDir);
-      assert.equal(preSpark.overwrite._ldvh_context.modelName, "gemini-2.5-pro");
+      assert.equal(preIntent.decision, "force_ask");
+      assert.equal(preIntent.overwrite._ldvh_context.humanApprovedViaHook, true);
+      assert.equal(preIntent.overwrite._ldvh_context.cwd, governedDir);
+      assert.equal(preIntent.overwrite._ldvh_context.modelName, "gemini-2.5-pro");
 
       const preGoalRead = await runHookScript(
         "hooks/pre-tool-use.mjs",
@@ -556,7 +556,7 @@ test("PreToolUse：deny 与 force_ask 都写入事件账（source=hook），allo
 
     const ask = await engine.handlePreToolUse({
       ...base,
-      toolCall: { name: "ldvh_spark_write", args: { action: "create", frontmatter_draft: { title: "火花" } } },
+      toolCall: { name: "ldvh_intent_write", args: { action: "create", frontmatter_draft: { title: "意图" } } },
     });
     assert.equal(ask.decision, "force_ask");
     const deny = await engine.handlePreToolUse({
@@ -569,7 +569,7 @@ test("PreToolUse：deny 与 force_ask 都写入事件账（source=hook），allo
     assert.equal(events.length, 2);
     assert.ok(events.every((event) => event.source === "hook"));
     assert.deepEqual(events.map((event) => event.status), ["needs_human_gate", "rejected"]);
-    assert.equal(events[0].tool, "ldvh_spark_write");
+    assert.equal(events[0].tool, "ldvh_intent_write");
     assert.equal(events[0].sessionId, "conv-ledger");
   } finally {
     await rm(sandbox, { recursive: true, force: true });

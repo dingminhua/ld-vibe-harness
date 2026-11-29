@@ -1,5 +1,16 @@
 # 变更日志
 
+## 未发布（术语统一）
+
+核心术语彻底统一，不保留旧名别名：
+
+- `Spark（火花）` → `Intent（意图）`：类型键 `intent`，载体 `ldvh-base/intents/intent-<uid>.md`，工具 `ldvh_intent_{read,list,precheck_create,write}`，规范 `specs/22-Intent-意图.md`；原 Spark 对象里的 `intent` 字段改名为 `purpose`（推进目的）。
+- `SubGoal（子目标）` → `Milestone（里程碑）`：类型键 `milestone`，载体 `ldvh-base/milestones/milestone-<uid>.md`，工具 `ldvh_milestone_{read,list,precheck_create,write}`，规范 `specs/21-Milestone-里程碑.md`。
+- 业务系统「火花记录」→「意图记录」（`specs/31-意图记录系统规范.md`）。
+- 工具总数不变（35）。`goal.md` 里的历史 `## 子目标` 段仍按旧规则只读识别。
+- 升级影响：旧版 `ldvh-base/sparks/`、`ldvh-base/subgoals/` 下的存量对象不会被识别，需手工迁移目录与 `fact_type_key`、`intent` 字段。
+
+
 ## 2.0.0
 
 单核多壳重构：一个宿主无关的核心 + 三层很薄的宿主适配壳。旧版代码保留在分支 `backup/main-legacy`。

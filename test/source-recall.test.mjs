@@ -143,7 +143,7 @@ test("loadFacts：载入事实源，类型名取 fact_type_key（不从目录猜
 	);
 	assert.ok(facts.length > 0, "事实源不得为空（否则后续断言全部失去前提）");
 	const types = new Set(facts.map((f) => f.type));
-	for (const expected of ["friction", "norm", "pitfall", "report", "spark"]) {
+	for (const expected of ["friction", "norm", "pitfall", "report", "intent"]) {
 		assert.ok(types.has(expected), `应含类型 ${expected}，实际 ${[...types].join(",")}`);
 	}
 	for (const t of types) {
@@ -154,7 +154,7 @@ test("loadFacts：载入事实源，类型名取 fact_type_key（不从目录猜
 		);
 	}
 	assert.ok(!types.has("researche"), "不得把 researches 猜成 researche");
-	assert.ok(!types.has("spar"), "不得把 sparks 猜成 spar");
+	assert.ok(!types.has("spar"), "不得把 intents 猜成 spar");
 });
 
 test("loadFacts：每条都有 status 与 title", async () => {
@@ -867,10 +867,10 @@ test("排序比较器：每层键都须真的被样本覆盖（无并列组 = �
 		"已准入须先于未准入，即使草稿更新（新 ≠ 更权威）",
 	);
 
-	const sparkNewer = mk({ ...base, type: "spark", updatedAt: "2026-10-27T00:00:00.000Z" });
+	const intentNewer = mk({ ...base, type: "intent", updatedAt: "2026-10-27T00:00:00.000Z" });
 	assert.equal(
-		compareFactHits(mk(base), sparkNewer) > 0, true,
-		"类型不再是排序键：同证据、更新者（spark）须在前（时间键生效）",
+		compareFactHits(mk(base), intentNewer) > 0, true,
+		"类型不再是排序键：同证据、更新者（intent）须在前（时间键生效）",
 	);
 	const sameEvidenceNorm = mk({ ...base, type: "norm" });
 	assert.equal(
@@ -878,10 +878,10 @@ test("排序比较器：每层键都须真的被样本覆盖（无并列组 = �
 		"同证据、同时间、同路径的 pitfall 与 norm 必须并列（无类型轴）",
 	);
 
-	const sameEvidenceSpark = mk({ weakHit: false, tier: 1, hits: 1, status: "active", type: "spark", path: "a.md" });
+	const sameEvidenceIntent = mk({ weakHit: false, tier: 1, hits: 1, status: "active", type: "intent", path: "a.md" });
 	assert.equal(
-		compareFactHits(mk(base), sameEvidenceSpark), 0,
-		"同等证据下 pitfall 与 spark 必须并列（类型轴已删除，不得复活）",
+		compareFactHits(mk(base), sameEvidenceIntent), 0,
+		"同等证据下 pitfall 与 intent 必须并列（类型轴已删除，不得复活）",
 	);
 
 	const openHit = mk({ weakHit: false, tier: 1, hits: 1, status: "open", type: "friction", path: "a.md", updatedAt: "2026-01-01T00:00:00.000Z" });
@@ -900,10 +900,10 @@ test("排序比较器：每层键都须真的被样本覆盖（无并列组 = �
 		compareFactHits(strongPitfall, weakNorm) < 0, true,
 		"弱命中的 norm 不得压过强命中的 pitfall（证据先于身份）",
 	);
-	const strongSpark = mk({ weakHit: false, tier: 4, hits: 1, status: "active", type: "spark", path: "e.md" });
+	const strongIntent = mk({ weakHit: false, tier: 4, hits: 1, status: "active", type: "intent", path: "e.md" });
 	assert.equal(
-		compareFactHits(strongSpark, weakNorm) < 0, true,
-		"证据相同时不再有类型轴：强命中的 spark 同样压过弱命中的 norm",
+		compareFactHits(strongIntent, weakNorm) < 0, true,
+		"证据相同时不再有类型轴：强命中的 intent 同样压过弱命中的 norm",
 	);
 
 	for (const [x, y] of [
@@ -944,7 +944,7 @@ test("排序须含「最后更新时间」作次级键，且只用存储时间�
 test("类型点名层：点名某事实类型时，该类型自己的规范须居首", async () => {
 	const cases = [
 
-		{ q: "记一条 Spark", want: "Spark" },
+		{ q: "记一条 Intent", want: "Intent" },
 		{ q: "新增一条 Pitfall", want: "Pitfall" },
 		{ q: "处理一个 Friction", want: "Friction" },
 		{ q: "写一份报告", want: "报告", reason: /适用范围命中|类型点名命中/ },
@@ -1425,7 +1425,7 @@ test("trigger_signal 须参与匹配（不得读进变量却不用）", async (t
 
 test("默认候选状态须按类型取，不得统一写死 active（20–26 各自规定）", async (t) => {
 	if (await skipWithoutCorpus(t)) return;
-	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.spark], ["open"], "22：默认候选只含 open");
+	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.intent], ["open"], "22：默认候选只含 open");
 	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.friction], ["open", "accepted"], "26：默认候选含 open 与 accepted");
 	assert.equal(Object.hasOwn(DEFAULT_STATUSES_BY_TYPE, "adr"), false, "adr 已撤除（无现行编号）：默认状态表不得再含 adr");
 	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.norm], ["active"], "23：默认含 active");
@@ -1443,15 +1443,15 @@ test("默认候选状态须按类型取，不得统一写死 active（20–26 �
 		assert.ok(["open", "accepted"].includes(f.status), `friction 默认只应含 open/accepted，实际含 ${f.status}`);
 	}
 
-	const spark = await recallForAction({
-		action: "记一条 Spark",
+	const intent = await recallForAction({
+		action: "记一条 Intent",
 		root: ROOT,
 		limit: 20,
 		budgetBytes: 400000,
-		types: ["spark"],
+		types: ["intent"],
 	});
-	for (const f of spark.facts) {
-		assert.equal(f.status, "open", `spark 默认不应含 ${f.status}`);
+	for (const f of intent.facts) {
+		assert.equal(f.status, "open", `intent 默认不应含 ${f.status}`);
 	}
 });
 
@@ -1785,7 +1785,7 @@ test("渲染字符上限须由字节预算导出，不得固定成 1600（档位
 
 
 
-async function withSparkFixture(fn) {
+async function withIntentFixture(fn) {
 	const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
 	const { tmpdir } = await import("node:os");
 	const { join: joinPath } = await import("node:path");
@@ -1799,7 +1799,7 @@ async function withSparkFixture(fn) {
 		);
 	};
 	try {
-		await write("sparks", "spark", "11111111-1111-4111-8111-111111111111", "召回范围测试 火花条目", "open");
+		await write("intents", "intent", "11111111-1111-4111-8111-111111111111", "召回范围测试 意图条目", "open");
 		await write("norms", "norm", "22222222-2222-4222-8222-222222222222", "召回范围测试 规范条目", "active");
 		await write("pitfalls", "pitfall", "33333333-3333-4333-8333-333333333333", "召回范围测试 经验条目", "active");
 		return await fn(project);
@@ -1808,26 +1808,26 @@ async function withSparkFixture(fn) {
 	}
 }
 
-test("31 §10：excludeTypes 的类型不形成候选（Spark 不进自动注入）", async () => {
-	await withSparkFixture(async (project) => {
+test("31 §10：excludeTypes 的类型不形成候选（Intent 不进自动注入）", async () => {
+	await withIntentFixture(async (project) => {
 		const q = { action: "召回范围测试", root: project, limit: 10, budgetBytes: 40000, includeSpecs: false };
 		const before = await recallForAction(q);
-		assert.ok(before.facts.some((f) => f.type === "spark"), "前提：不排除时 spark 是候选");
+		assert.ok(before.facts.some((f) => f.type === "intent"), "前提：不排除时 intent 是候选");
 
 		const after = await recallForAction({ ...q, excludeTypes: INJECTION_EXCLUDED_TYPES });
-		assert.ok(!after.facts.some((f) => f.type === "spark"), "排除后不得出现 spark 候选");
+		assert.ok(!after.facts.some((f) => f.type === "intent"), "排除后不得出现 intent 候选");
 		assert.ok(after.facts.some((f) => f.type === "norm"), "norm 仍须是候选");
 		assert.ok(after.facts.some((f) => f.type === "pitfall"), "pitfall 仍须是候选");
 	});
 });
 
 test("31 §10：excludeTypes 不使完整度降级、不冒充「被类型过滤」", async () => {
-	await withSparkFixture(async (project) => {
+	await withIntentFixture(async (project) => {
 		const q = { action: "召回范围测试", root: project, limit: 10, budgetBytes: 40000, includeSpecs: false };
 
 		const narrowed = await recallForAction({ ...q, types: ["norm", "pitfall"] });
 		assert.ok(
-			narrowed.uncheckedRange.excludedByTypeFilter.some((f) => f.type === "spark"),
+			narrowed.uncheckedRange.excludedByTypeFilter.some((f) => f.type === "intent"),
 			"types 白名单：被排除者须进 excludedByTypeFilter（本次漏查）",
 		);
 
@@ -1838,7 +1838,7 @@ test("31 §10：excludeTypes 不使完整度降级、不冒充「被类型过滤
 			"excludeTypes：不得冒充「被类型过滤」",
 		);
 		assert.ok(
-			scoped.uncheckedRange.excludedByScope.some((f) => f.type === "spark"),
+			scoped.uncheckedRange.excludedByScope.some((f) => f.type === "intent"),
 			"excludeTypes：须在独立的 excludedByScope 里如实列出（不隐藏边界）",
 		);
 		assert.equal(
@@ -1850,14 +1850,14 @@ test("31 §10：excludeTypes 不使完整度降级、不冒充「被类型过滤
 });
 
 test("31 §10：excludedByScope 与 notInScope 计数自洽", async () => {
-	await withSparkFixture(async (project) => {
+	await withIntentFixture(async (project) => {
 		const q = { action: "召回范围测试", root: project, limit: 10, budgetBytes: 40000, includeSpecs: false };
 		const all = await recallForAction(q);
 		const scoped = await recallForAction({ ...q, excludeTypes: INJECTION_EXCLUDED_TYPES });
 		assert.equal(
 			scoped.uncheckedRange.excludedByScope.length,
 			1,
-			"夹具里恰有 1 条 spark 在声明范围之外",
+			"夹具里恰有 1 条 intent 在声明范围之外",
 		);
 		assert.equal(
 			scoped.f0.coverage.totalLoaded - scoped.f0.coverage.scanned - scoped.f0.coverage.notScanned,
@@ -1870,7 +1870,7 @@ test("31 §10：excludedByScope 与 notInScope 计数自洽", async () => {
 });
 
 test("31 §10：excludeTypes 为 null 时行为与不传完全一致（不改变既有调用方）", async () => {
-	await withSparkFixture(async (project) => {
+	await withIntentFixture(async (project) => {
 		const q = { action: "召回范围测试", root: project, limit: 10, budgetBytes: 40000, includeSpecs: false };
 		const a = await recallForAction(q);
 		const b = await recallForAction({ ...q, excludeTypes: null });
@@ -1885,7 +1885,7 @@ test("31 §10：excludeTypes 为 null 时行为与不传完全一致（不改变
 
 test("31 §10：声明范围常量的成员须各有规范依据，且只会变窄", async () => {
 	const BASIS = {
-		spark: "22 §12／31 §10",
+		intent: "22 §12／31 §10",
 	};
 	assert.deepEqual(
 		[...INJECTION_EXCLUDED_TYPES].sort(),
@@ -1896,7 +1896,7 @@ test("31 §10：声明范围常量的成员须各有规范依据，且只会变�
 
 test("召回路径的用例须与它们所测的路径同参（`excludeTypes` 不得漏传）", async () => {
 	const { buildRecallInjection } = await import("../lib/recall-injection.js");
-	await withSparkFixture(async (project) => {
+	await withIntentFixture(async (project) => {
 		const r = await buildRecallInjection({
 			userText: "召回范围测试 测试范围 范围测试",
 			projectRoot: project,
@@ -1904,8 +1904,8 @@ test("召回路径的用例须与它们所测的路径同参（`excludeTypes` �
 		assert.equal(r.inject, true, "前提：夹具须能产出注入行");
 		const injectedFacts = r.result?.facts ?? [];
 		assert.ok(
-			!injectedFacts.some((f) => f.type === "spark"),
-			`注入路径不得让 spark 占掉候选名额（31 §10）——实际：${injectedFacts.map((f) => f.type).join(",")}`,
+			!injectedFacts.some((f) => f.type === "intent"),
+			`注入路径不得让 intent 占掉候选名额（31 §10）——实际：${injectedFacts.map((f) => f.type).join(",")}`,
 		);
 	});
 });
@@ -2014,26 +2014,26 @@ async function withStructuralFixture(fn) {
 		);
 	};
 	try {
-		await write("sparks", "11111111-1111-4111-8111-111111111111", `title: 结构测试 火花甲
+		await write("intents", "11111111-1111-4111-8111-111111111111", `title: 结构测试 意图甲
 status: open
 object_uid: 11111111-1111-4111-8111-111111111111
-fact_type_key: spark
+fact_type_key: intent
 serves: SG-1
 priority: P0
-question: 火花甲的问题是什么？
+question: 意图甲的问题是什么？
 scope_boundary: 何时停止
-intent: 为何保留
-summary: 火花甲的当前理解`, "# 结构测试 火花甲\n\n## 当前理解\n\n火花甲的当前理解");
-		await write("sparks", "22222222-2222-4222-8222-222222222222", `title: 结构测试 火花乙
+purpose: 为何保留
+summary: 意图甲的当前理解`, "# 结构测试 意图甲\n\n## 当前理解\n\n意图甲的当前理解");
+		await write("intents", "22222222-2222-4222-8222-222222222222", `title: 结构测试 意图乙
 status: open
 object_uid: 22222222-2222-4222-8222-222222222222
-fact_type_key: spark
+fact_type_key: intent
 serves: SG-2
 priority: P1
-question: 火花乙的问题是什么？
+question: 意图乙的问题是什么？
 scope_boundary: 何时停止
-intent: 为何保留
-summary: 火花乙的当前理解`, "# 结构测试 火花乙\n\n## 当前理解\n\n火花乙的当前理解");
+purpose: 为何保留
+summary: 意图乙的当前理解`, "# 结构测试 意图乙\n\n## 当前理解\n\n意图乙的当前理解");
 		await write("frictions", "33333333-3333-4333-8333-333333333333", `title: 结构测试 摩擦甲
 status: open
 object_uid: 33333333-3333-4333-8333-333333333333
@@ -2068,15 +2068,15 @@ test("结构化解析：块标量不得被读成字面量 `|`（旧行式解析�
 	const { tmpdir } = await import("node:os");
 	const project = await mkdtemp(joinPath(tmpdir(), "ldvh-blockscalar-"));
 	try {
-		await mkdir(joinPath(project, "ldvh-base", "sparks"), { recursive: true });
+		await mkdir(joinPath(project, "ldvh-base", "intents"), { recursive: true });
 		await writeFile(
-			joinPath(project, "ldvh-base", "sparks", "55555555-5555-4555-8555-555555555555.md"),
+			joinPath(project, "ldvh-base", "intents", "55555555-5555-4555-8555-555555555555.md"),
 			[
 				"---",
 				"title: 块标量测试",
 				"status: open",
 				"object_uid: 55555555-5555-4555-8555-555555555555",
-				"fact_type_key: spark",
+				"fact_type_key: intent",
 				"summary: |-",
 				"  第一行真实内容",
 				"  第二行真实内容",
@@ -2156,7 +2156,7 @@ test("结构命中：短指称不认前缀之外的形态（7 位、9 位、错�
 			positive.facts.some((f) => f.ref === FRICTION),
 			"对照：正确的短指称须命中。此项失败说明结构层整体失效，下面的否定断言无意义",
 		);
-		for (const bad of ["3333333", "333333333", "spark-33333333"]) {
+		for (const bad of ["3333333", "333333333", "intent-33333333"]) {
 			const r = await q(bad);
 			assert.ok(
 				!r.facts.some((f) => f.ref === FRICTION),
@@ -2180,7 +2180,7 @@ test("结构命中：serves / priority / direction_key / relation_key 均须可�
 		);
 		const p0 = await q("P0");
 		assert.deepEqual(
-			p0.facts.filter((f) => f.type === "spark").map((f) => f.ref),
+			p0.facts.filter((f) => f.type === "intent").map((f) => f.ref),
 			["11111111-1111-4111-8111-111111111111"],
 			"P0 只应命中 priority=P0 的那条",
 		);
@@ -2213,7 +2213,7 @@ test("结构命中：命中理由须写明命中的是哪一种书写形态（34
 		const cases = [
 			[UID, "完整标识"],
 			["11111111", "短标识"],
-			["spark-11111111", "类型短名+短标识"],
+			["intent-11111111", "类型短名+短标识"],
 		];
 		for (const [query, form] of cases) {
 			const r = await q(query);
@@ -2257,13 +2257,13 @@ test("结构命中：不认子串（SG-1 不得命中 SG-10，P1 不得命中 P1
 test("facet：priority 收窄须改变候选池，且被筛掉者进未检查范围（34 §12 逐类披露）", async () => {
 	await withStructuralFixture(async (project) => {
 		const all = await recallForAction({
-			action: "火花 问题", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
-			types: ["spark"],
+			action: "意图 问题", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
+			types: ["intent"],
 		});
-		assert.equal(all.facts.length, 2, "不设 facet 时两条火花都应在池内");
+		assert.equal(all.facts.length, 2, "不设 facet 时两条意图都应在池内");
 		const onlyP0 = await recallForAction({
-			action: "火花 问题", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
-			types: ["spark"], priority: "P0",
+			action: "意图 问题", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
+			types: ["intent"], priority: "P0",
 		});
 		assert.deepEqual(
 			onlyP0.facts.map((f) => f.ref),
@@ -2272,7 +2272,7 @@ test("facet：priority 收窄须改变候选池，且被筛掉者进未检查范
 		);
 		const excluded = onlyP0.uncheckedRange.excludedByFacet;
 		assert.equal(excluded.length, 1, "另一条须进未检查范围");
-		assert.equal(excluded[0].ref ?? excluded[0].title, "结构测试 火花乙");
+		assert.equal(excluded[0].ref ?? excluded[0].title, "结构测试 意图乙");
 		assert.deepEqual(excluded[0].values, { priority: "P1" }, "须给出该对象在 facet 上的实际取值");
 		assert.deepEqual(onlyP0.uncheckedRange.appliedFacets, { priority: "P0" });
 	});
@@ -2301,14 +2301,14 @@ test("候选卡：须带类型专属结构字段（F2 投影，02 §9.1）", asy
 		const heavy = r.facts.find((f) => f.ref === "33333333-3333-4333-8333-333333333333");
 		assert.equal(heavy.structural.occurrenceCount, 5, "卡上须带 occurrence.count");
 		assert.deepEqual(heavy.structural.relationKeys, ["informs"], "卡上须带声明的边");
-		const spark = await recallForAction({
-			action: "火花乙", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
-			types: ["spark"],
+		const intent = await recallForAction({
+			action: "意图乙", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
+			types: ["intent"],
 		});
 		assert.equal(
-			spark.facts[0]?.structural?.serves,
+			intent.facts[0]?.structural?.serves,
 			"SG-2",
-			"Spark 卡须带 serves/priority（22 §12 的 F1 投影）",
+			"Intent 卡须带 serves/priority（22 §12 的 F1 投影）",
 		);
 	});
 });
@@ -2584,7 +2584,7 @@ test("结构命中：接受短形态时须同时声明前缀碰撞边界（34 §
 		assert.match(shortHit.hitReason, /不得据此断言该指称无歧义/, "声明须给出读者义务");
 		assert.equal(shortHit.shortForm, true, "候选卡须能机械判定「走了短形态」");
 
-		const typed = await q("spark-22222222");
+		const typed = await q("intent-22222222");
 		const typedHit = typed.facts.find((f) => f.ref === UID);
 		assert.ok(typedHit !== undefined, "类型短名+短标识须命中");
 		assert.match(typedHit.hitReason, /短形态边界/, "类型短名+短标识也须带声明");
@@ -2606,7 +2606,7 @@ test("结构命中：声明与「命中理由被截断」解耦（展示位不�
 	const UID = "11111111-1111-4111-8111-111111111111";
 	await withStructuralFixture(async (project) => {
 		const r = await recallForAction({
-			action: "11111111 spark-11111111 SG-1 P0",
+			action: "11111111 intent-11111111 SG-1 P0",
 			root: project, limit: 5, budgetBytes: 400000, includeSpecs: false,
 		});
 		const hit = r.facts.find((f) => f.ref === UID);

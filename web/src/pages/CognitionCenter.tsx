@@ -21,7 +21,7 @@ import {
   type CognitionRecentActivityItem,
   type CognitionRecentActivityAttributionUsage,
   type CognitionRecentActivityWindow,
-  type CognitionSparkHealthItem,
+  type CognitionIntentHealthItem,
   type ObjectItem,
 } from '@/utils/api';
 import { usePanel } from '@/utils/panelContext';
@@ -29,18 +29,18 @@ import { useProjectScope } from '@/utils/projectContext';
 import { useI18n } from '@/i18n/context';
 import { getLocalizedObjectTitle, getObjectStatusDisplayLabel, getObjectStatusLocale, getTypeLabel, type LocaleKey } from '@/i18n/locales';
 import { CATEGORY_COLORS } from '@/utils/categoryColors';
-import { getDefaultSparkHealthAgeFilter, type SparkHealthAgeFilter } from '@/utils/cognitionSparkHealth';
+import { getDefaultIntentHealthAgeFilter, type IntentHealthAgeFilter } from '@/utils/cognitionIntentHealth';
 import { LDVH_ERROR_TEXT_CLASS } from '@/utils/semanticColors';
 import FieldReadNotes from '@/components/FieldReadNotes';
 
 const INBOX_FIRST_SCREEN_LIMIT = 8;
 const RECENT_ACTIVITY_FIRST_SCREEN_LIMIT = 6;
 const RECENT_ACTIVITY_MAX_VISIBLE = Number.MAX_SAFE_INTEGER;
-const SPARK_HEALTH_FIRST_SCREEN_LIMIT = 6;
-const SPARK_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
+const INTENT_HEALTH_FIRST_SCREEN_LIMIT = 6;
+const INTENT_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 
 const RECENT_ACTIVITY_WINDOWS: CognitionRecentActivityWindow[] = ['1d', '3d', '7d'];
-const SPARK_HEALTH_AGE_FILTERS: SparkHealthAgeFilter[] = ['all', '3d', '7d'];
+const INTENT_HEALTH_AGE_FILTERS: IntentHealthAgeFilter[] = ['all', '3d', '7d'];
 
 
 const INBOX_KIND_LABEL_KEYS: Record<CognitionInboxKind, LocaleKey> = {
@@ -89,20 +89,20 @@ function buildRecentActivitySummary(data: CognitionData, locale: string, t: Tran
 }
 
 
-function buildSparkHealthSummary(data: CognitionData, locale: string, t: Translate): string {
-  const health = data.sparkHealth;
-  if (!health) return t('cognition.sparkHealth.title');
+function buildIntentHealthSummary(data: CognitionData, locale: string, t: Translate): string {
+  const health = data.intentHealth;
+  if (!health) return t('cognition.intentHealth.title');
   const terminal = (['implemented', 'discarded'] as const)
     .filter((status) => health.terminalByStatus[status] > 0)
-    .map((status) => `${getObjectStatusLocale('spark', status, locale)} ${health.terminalByStatus[status]}`)
+    .map((status) => `${getObjectStatusLocale('intent', status, locale)} ${health.terminalByStatus[status]}`)
     .join(', ');
   const lines = [
-    t('cognition.sparkHealth.title'),
-    `${t('cognition.sparkHealth.settled', { count: String(health.terminalTotal) })}${terminal ? ` (${terminal})` : ''}`,
-    t('cognition.sparkHealth.pending', { count: String(health.openTotal) }),
+    t('cognition.intentHealth.title'),
+    `${t('cognition.intentHealth.settled', { count: String(health.terminalTotal) })}${terminal ? ` (${terminal})` : ''}`,
+    t('cognition.intentHealth.pending', { count: String(health.openTotal) }),
   ];
   for (const item of health.openItems) {
-    lines.push(`- ${formatHumanObjectReference('spark', getLocalizedObjectTitle(item, locale, item.id), locale)} · ${t('cognition.sparkHealth.silentDays', { days: String(item.silentDays) })}`);
+    lines.push(`- ${formatHumanObjectReference('intent', getLocalizedObjectTitle(item, locale, item.id), locale)} · ${t('cognition.intentHealth.silentDays', { days: String(item.silentDays) })}`);
   }
   return lines.join('\n');
 }
@@ -275,12 +275,12 @@ function RecentActivityUsageBars({
   );
 }
 
-function SparkHealthRow({ item }: { item: CognitionSparkHealthItem }) {
+function IntentHealthRow({ item }: { item: CognitionIntentHealthItem }) {
   const { t, locale } = useI18n();
   const { selectedProjectId } = useProjectScope();
   const { openPanel } = usePanel();
   const title = getLocalizedObjectTitle(item, locale, item.id);
-  const open = () => openPanel({ type: 'object', title, objectType: 'spark', objectId: item.id });
+  const open = () => openPanel({ type: 'object', title, objectType: 'intent', objectId: item.id });
   const fieldIssues = item.field_issues ?? [];
   const unparsed = item.unparsed_structures ?? [];
   const showReadNotes = item.read_status !== 'readable' || fieldIssues.length > 0 || unparsed.length > 0;
@@ -288,7 +288,7 @@ function SparkHealthRow({ item }: { item: CognitionSparkHealthItem }) {
     <li className="ldvh-object-card-frame">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="ldvh-caption shrink-0 text-amber-700/85 dark:text-amber-300/85">
-          {t('cognition.sparkHealth.silentDays', { days: String(item.silentDays) })}
+          {t('cognition.intentHealth.silentDays', { days: String(item.silentDays) })}
         </span>
         <span
           className="ldvh-chip-sm shrink-0"
@@ -296,10 +296,10 @@ function SparkHealthRow({ item }: { item: CognitionSparkHealthItem }) {
         >
           {getTypeLabel(item.type, locale)}
         </span>
-        <PriorityIcon source={item} type="spark" locale={locale} size="xs" />
+        <PriorityIcon source={item} type="intent" locale={locale} size="xs" />
         <ActivityCountBadge count={item.activityCount} label={t('cognition.recent.activityCount', { count: String(item.activityCount) })} />
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          <StatusBadge status="open" statusLabel={getObjectStatusLocale('spark', 'open', locale)} objectType="spark" size="xs" variant="compact" />
+          <StatusBadge status="open" statusLabel={getObjectStatusLocale('intent', 'open', locale)} objectType="intent" size="xs" variant="compact" />
           <ObjectReferenceCopyButton projectId={selectedProjectId} objectId={item.id} />
         </span>
       </div>
@@ -310,7 +310,7 @@ function SparkHealthRow({ item }: { item: CognitionSparkHealthItem }) {
         onKeyDown={(event) => openOnKeyboard(event, open)}
         className="group ldvh-object-title-tray ldvh-object-title-tray-compact -mx-1 flex min-w-0 cursor-pointer items-center gap-1.5 px-2.5 text-left transition-colors hover:bg-ldvh-border/25 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ldvh-accent/50"
       >
-        <ObjectTypeIcon type="spark" size={15} className="shrink-0" style={{ color: item.typeColor }} />
+        <ObjectTypeIcon type="intent" size={15} className="shrink-0" style={{ color: item.typeColor }} />
         <h4 className="ldvh-card-title min-w-0 flex-1 whitespace-normal break-words group-hover:text-ldvh-accent">{title}</h4>
       </div>
       {showReadNotes && <FieldReadNotes source={item} locale={locale} />}
@@ -345,9 +345,9 @@ export default function CognitionCenter({ embedded = false }: { embedded?: boole
   const [showAllRecentUsage, setShowAllRecentUsage] = useState(false);
   const [recentLoading, setRecentLoading] = useState(false);
   const [recentError, setRecentError] = useState<string | null>(null);
-  const [sparkHealthExpanded, setSparkHealthExpanded] = useState(true);
-  const [sparkHealthAgeFilter, setSparkHealthAgeFilter] = useState<SparkHealthAgeFilter>('7d');
-  const [showAllSpark, setShowAllSpark] = useState(false);
+  const [intentHealthExpanded, setIntentHealthExpanded] = useState(true);
+  const [intentHealthAgeFilter, setIntentHealthAgeFilter] = useState<IntentHealthAgeFilter>('7d');
+  const [showAllIntent, setShowAllIntent] = useState(false);
   const { t, locale } = useI18n();
 
   useEffect(() => {
@@ -361,7 +361,7 @@ export default function CognitionCenter({ embedded = false }: { embedded?: boole
         if (!cancelled) {
           hasSnapshotRef.current = true;
           setData(next);
-          setSparkHealthAgeFilter(getDefaultSparkHealthAgeFilter(next.sparkHealth?.openItems ?? []));
+          setIntentHealthAgeFilter(getDefaultIntentHealthAgeFilter(next.intentHealth?.openItems ?? []));
           setRecentLoading(false);
         }
       })
@@ -409,26 +409,26 @@ export default function CognitionCenter({ embedded = false }: { embedded?: boole
   const recentTruncated = visibleRecentItems.length < recentItems.length;
   const recentUsageTotal = Math.max(data.recentActivity.modelUsage.length, data.recentActivity.environmentUsage.length);
   const recentUsageTruncated = recentUsageTotal > RECENT_ACTIVITY_FIRST_SCREEN_LIMIT;
-  const sparkHealth = data.sparkHealth;
-  const sparkHealthIssues = (data.issues ?? []).filter((issue) => issue.section === 'sparkHealth');
-  const openSparkItems = sparkHealth?.openItems ?? [];
-  const filteredSparkItems = openSparkItems.filter((item) => (
-    sparkHealthAgeFilter === 'all'
-      || item.silentDays >= (sparkHealthAgeFilter === '3d' ? 3 : 7)
+  const intentHealth = data.intentHealth;
+  const intentHealthIssues = (data.issues ?? []).filter((issue) => issue.section === 'intentHealth');
+  const openIntentItems = intentHealth?.openItems ?? [];
+  const filteredIntentItems = openIntentItems.filter((item) => (
+    intentHealthAgeFilter === 'all'
+      || item.silentDays >= (intentHealthAgeFilter === '3d' ? 3 : 7)
   ));
-  const sparkItemsTruncated = !showAllSpark && filteredSparkItems.length > SPARK_HEALTH_FIRST_SCREEN_LIMIT;
-  const visibleSparkItems = sparkItemsTruncated ? filteredSparkItems.slice(0, SPARK_HEALTH_FIRST_SCREEN_LIMIT) : filteredSparkItems;
-  const settledRatio = sparkHealth && sparkHealth.total > 0 ? (sparkHealth.terminalTotal / sparkHealth.total) * 100 : 0;
-  const terminalDetail = sparkHealth
+  const intentItemsTruncated = !showAllIntent && filteredIntentItems.length > INTENT_HEALTH_FIRST_SCREEN_LIMIT;
+  const visibleIntentItems = intentItemsTruncated ? filteredIntentItems.slice(0, INTENT_HEALTH_FIRST_SCREEN_LIMIT) : filteredIntentItems;
+  const settledRatio = intentHealth && intentHealth.total > 0 ? (intentHealth.terminalTotal / intentHealth.total) * 100 : 0;
+  const terminalDetail = intentHealth
     ? (['implemented', 'discarded'] as const)
-      .filter((status) => sparkHealth.terminalByStatus[status] > 0)
-      .map((status) => `${getObjectStatusLocale('spark', status, locale)} ${sparkHealth.terminalByStatus[status]}`)
+      .filter((status) => intentHealth.terminalByStatus[status] > 0)
+      .map((status) => `${getObjectStatusLocale('intent', status, locale)} ${intentHealth.terminalByStatus[status]}`)
       .join(' · ')
     : '';
-  const openPriorityDetail = sparkHealth
-    ? SPARK_PRIORITIES
-      .filter((priority) => (sparkHealth.openByPriority[priority] ?? 0) > 0)
-      .map((priority) => `${priority} × ${sparkHealth.openByPriority[priority]}`)
+  const openPriorityDetail = intentHealth
+    ? INTENT_PRIORITIES
+      .filter((priority) => (intentHealth.openByPriority[priority] ?? 0) > 0)
+      .map((priority) => `${priority} × ${intentHealth.openByPriority[priority]}`)
       .join(' / ')
     : '';
   return (
@@ -626,81 +626,81 @@ export default function CognitionCenter({ embedded = false }: { embedded?: boole
         <div
           role="button"
           tabIndex={0}
-          aria-expanded={sparkHealthExpanded}
-          aria-controls="cognition-spark-health-content"
-          onClick={() => setSparkHealthExpanded((expanded) => !expanded)}
-          onKeyDown={(event) => toggleOnKeyboard(event, () => setSparkHealthExpanded((expanded) => !expanded))}
-          className={`-mx-1 flex min-w-0 cursor-pointer flex-wrap items-center gap-2 rounded-md px-1 transition-colors hover:bg-ldvh-bg/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ldvh-accent/50 ${sparkHealthExpanded ? 'mb-4' : ''}`}
+          aria-expanded={intentHealthExpanded}
+          aria-controls="cognition-intent-health-content"
+          onClick={() => setIntentHealthExpanded((expanded) => !expanded)}
+          onKeyDown={(event) => toggleOnKeyboard(event, () => setIntentHealthExpanded((expanded) => !expanded))}
+          className={`-mx-1 flex min-w-0 cursor-pointer flex-wrap items-center gap-2 rounded-md px-1 transition-colors hover:bg-ldvh-bg/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ldvh-accent/50 ${intentHealthExpanded ? 'mb-4' : ''}`}
         >
           <HeartPulse size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-          <h3 className="ldvh-section-title min-w-0">{t('cognition.sparkHealth.title')}</h3>
-          {sparkHealth && (
-            <span className="ldvh-meta shrink-0 text-ldvh-text-secondary/70">{filteredSparkItems.length}</span>
+          <h3 className="ldvh-section-title min-w-0">{t('cognition.intentHealth.title')}</h3>
+          {intentHealth && (
+            <span className="ldvh-meta shrink-0 text-ldvh-text-secondary/70">{filteredIntentItems.length}</span>
           )}
           <div
             className="ldvh-tab-list ml-1 flex min-w-0 flex-wrap"
             role="group"
-            aria-label={t('cognition.sparkHealth.ageFilter')}
+            aria-label={t('cognition.intentHealth.ageFilter')}
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
           >
-            {SPARK_HEALTH_AGE_FILTERS.map((filter) => (
+            {INTENT_HEALTH_AGE_FILTERS.map((filter) => (
               <button
                 key={filter}
                 type="button"
                 onClick={() => {
-                  setSparkHealthAgeFilter(filter);
-                  setShowAllSpark(false);
+                  setIntentHealthAgeFilter(filter);
+                  setShowAllIntent(false);
                 }}
-                className={`ldvh-tab-button ${sparkHealthAgeFilter === filter ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
+                className={`ldvh-tab-button ${intentHealthAgeFilter === filter ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
               >
-                {t(`cognition.sparkHealth.ageFilter.${filter}` as LocaleKey)}
+                {t(`cognition.intentHealth.ageFilter.${filter}` as LocaleKey)}
               </button>
             ))}
           </div>
           <span className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
             <button
               type="button"
-              aria-expanded={sparkHealthExpanded}
-              aria-controls="cognition-spark-health-content"
+              aria-expanded={intentHealthExpanded}
+              aria-controls="cognition-intent-health-content"
               onClick={(event) => {
                 event.stopPropagation();
-                setSparkHealthExpanded((expanded) => !expanded);
+                setIntentHealthExpanded((expanded) => !expanded);
               }}
               className="ldvh-icon-button"
-              title={t(sparkHealthExpanded ? 'cognition.sparkHealth.collapseSection' : 'cognition.sparkHealth.expandSection')}
+              title={t(intentHealthExpanded ? 'cognition.intentHealth.collapseSection' : 'cognition.intentHealth.expandSection')}
             >
-              {sparkHealthExpanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
-              <span className="sr-only">{t(sparkHealthExpanded ? 'cognition.sparkHealth.collapseSection' : 'cognition.sparkHealth.expandSection')}</span>
+              {intentHealthExpanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+              <span className="sr-only">{t(intentHealthExpanded ? 'cognition.intentHealth.collapseSection' : 'cognition.intentHealth.expandSection')}</span>
             </button>
           </span>
         </div>
 
-        {sparkHealthExpanded && (
-          <div id="cognition-spark-health-content">
-            <ModuleIssuesNotice issues={sparkHealthIssues} t={t} unavailableKey="cognition.sparkHealth.unavailable" />
-            {sparkHealth && sparkHealth.total > 0 && (
+        {intentHealthExpanded && (
+          <div id="cognition-intent-health-content">
+            <ModuleIssuesNotice issues={intentHealthIssues} t={t} unavailableKey="cognition.intentHealth.unavailable" />
+            {intentHealth && intentHealth.total > 0 && (
               <div className="border-t border-ldvh-border/70 py-4">
                 <div className="flex h-7 w-full overflow-hidden rounded-md bg-rose-500/80">
-                  {sparkHealth.terminalTotal > 0 && (
+                  {intentHealth.terminalTotal > 0 && (
                     <div
                       className="flex shrink-0 items-center justify-center bg-emerald-500/85 text-sm font-semibold text-white"
                       style={{ width: `${settledRatio}%` }}
                     >
-                      {sparkHealth.terminalTotal}
+                      {intentHealth.terminalTotal}
                     </div>
                   )}
                   <div className="flex min-w-0 flex-1 items-center justify-center text-sm font-semibold text-white">
-                    {sparkHealth.openTotal}
+                    {intentHealth.openTotal}
                   </div>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-center">
                   <p className="ldvh-caption min-w-0 break-words text-ldvh-text-secondary">
-                    {t('cognition.sparkHealth.settled', { count: String(sparkHealth.terminalTotal) })}
+                    {t('cognition.intentHealth.settled', { count: String(intentHealth.terminalTotal) })}
                     {terminalDetail ? `（${terminalDetail}）` : ''}
                   </p>
                   <p className="ldvh-caption min-w-0 break-words text-ldvh-text-secondary">
-                    {t('cognition.sparkHealth.pending', { count: String(sparkHealth.openTotal) })}
+                    {t('cognition.intentHealth.pending', { count: String(intentHealth.openTotal) })}
                     {openPriorityDetail ? `（${openPriorityDetail}）` : ''}
                   </p>
                 </div>
@@ -708,25 +708,25 @@ export default function CognitionCenter({ embedded = false }: { embedded?: boole
             )}
 
             { }
-            {sparkHealth && filteredSparkItems.length === 0 ? (
-              sparkHealthIssues.length === 0 && <p className="ldvh-body-muted">{t('cognition.sparkHealth.empty')}</p>
+            {intentHealth && filteredIntentItems.length === 0 ? (
+              intentHealthIssues.length === 0 && <p className="ldvh-body-muted">{t('cognition.intentHealth.empty')}</p>
             ) : (
               <ul className="flex min-w-0 flex-col gap-3">
-                {visibleSparkItems.map((item) => <SparkHealthRow key={item.id} item={item} />)}
+                {visibleIntentItems.map((item) => <IntentHealthRow key={item.id} item={item} />)}
               </ul>
             )}
 
-            {sparkHealth && filteredSparkItems.length > 0 && (
+            {intentHealth && filteredIntentItems.length > 0 && (
               <>
-                {filteredSparkItems.length > SPARK_HEALTH_FIRST_SCREEN_LIMIT && (
+                {filteredIntentItems.length > INTENT_HEALTH_FIRST_SCREEN_LIMIT && (
                   <button
                     type="button"
-                    onClick={() => setShowAllSpark((previous) => !previous)}
+                    onClick={() => setShowAllIntent((previous) => !previous)}
                     className="mt-3 ldvh-caption inline-flex h-8 items-center rounded-md text-ldvh-text-secondary transition-colors hover:text-ldvh-accent focus-visible:outline-none focus-visible:underline"
                   >
-                    {sparkItemsTruncated
-                      ? t('cognition.sparkHealth.showRemaining', { count: String(filteredSparkItems.length - visibleSparkItems.length) })
-                      : t('cognition.sparkHealth.collapseList')}
+                    {intentItemsTruncated
+                      ? t('cognition.intentHealth.showRemaining', { count: String(filteredIntentItems.length - visibleIntentItems.length) })
+                      : t('cognition.intentHealth.collapseList')}
                   </button>
                 )}
               </>

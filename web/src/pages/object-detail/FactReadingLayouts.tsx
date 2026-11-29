@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm';
 import { formatDateTime } from '@/utils/dateFormat';
 import { useI18n } from '@/i18n/context';
 import { getFieldLabel, getFieldValueLabel, getObjectStatusLocale } from '@/i18n/locales';
-import ServingSparkProgressBar from '@/components/ServingSparkProgressBar';
+import ServingIntentProgressBar from '@/components/ServingIntentProgressBar';
 import { normalizeSignature } from '../../../shared/signature';
 import { FactAssociationsSection } from '@/pages/object-detail/FactAssociationsSection';
 import { ObjectTypeIcon } from '@/components/SemanticIcon';
@@ -296,11 +296,11 @@ export function PitfallTextNodeContent({ value }: { value: unknown }) {
   );
 }
 
-const SPARK_BODY_SECTION_ORDER = ['当前理解', '调查问题', '调查边界', '演变'] as const;
+const INTENT_BODY_SECTION_ORDER = ['当前理解', '调查问题', '调查边界', '演变'] as const;
 
-type SparkBodySection = { title: string; body: string };
+type IntentBodySection = { title: string; body: string };
 
-function parseSparkBodySections(body: string): SparkBodySection[] {
+function parseIntentBodySections(body: string): IntentBodySection[] {
   const lines = body.split('\n');
   const sections: Array<{ title: string; body: string[] }> = [];
   let current: { title: string; body: string[] } | null = null;
@@ -317,8 +317,8 @@ function parseSparkBodySections(body: string): SparkBodySection[] {
     .map((section) => ({ title: section.title, body: section.body.join('\n').trim() }))
     .filter((section) => section.body.length > 0 && section.title.length > 0)
     .sort((a, b) => {
-      const aIndex = SPARK_BODY_SECTION_ORDER.indexOf(a.title as (typeof SPARK_BODY_SECTION_ORDER)[number]);
-      const bIndex = SPARK_BODY_SECTION_ORDER.indexOf(b.title as (typeof SPARK_BODY_SECTION_ORDER)[number]);
+      const aIndex = INTENT_BODY_SECTION_ORDER.indexOf(a.title as (typeof INTENT_BODY_SECTION_ORDER)[number]);
+      const bIndex = INTENT_BODY_SECTION_ORDER.indexOf(b.title as (typeof INTENT_BODY_SECTION_ORDER)[number]);
       if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
       if (aIndex !== -1) return -1;
       if (bIndex !== -1) return 1;
@@ -326,16 +326,16 @@ function parseSparkBodySections(body: string): SparkBodySection[] {
     });
 }
 
-type SparkEvolutionEntry = { key: string; at: string; summary: string };
+type IntentEvolutionEntry = { key: string; at: string; summary: string };
 
-export function SparkReadingLayout({
+export function IntentReadingLayout({
   obj,
   locale,
 }: {
   obj: Record<string, unknown>;
   locale: string;
 }) {
-  const bodySections = parseSparkBodySections(typeof obj.report_body === 'string' ? obj.report_body : '');
+  const bodySections = parseIntentBodySections(typeof obj.report_body === 'string' ? obj.report_body : '');
   const sectionOf = (title: string) => bodySections.find((section) => section.title === title);
   const proseFrom = (sectionTitle: string, fieldValue: unknown): string => {
     const body = sectionOf(sectionTitle)?.body;
@@ -345,19 +345,19 @@ export function SparkReadingLayout({
 
   const question = proseFrom('调查问题', obj.question);
   const boundary = proseFrom('调查边界', obj.scope_boundary);
-  const intent = typeof obj.intent === 'string' && obj.intent.trim() ? obj.intent.trim() : '';
+  const purpose = typeof obj.purpose === 'string' && obj.purpose.trim() ? obj.purpose.trim() : '';
   const understanding = proseFrom('当前理解', obj.summary);
   const evolutionEntries = Array.isArray(obj.evolution) && obj.evolution.length > 0 ? obj.evolution : null;
   const evolutionProse = evolutionEntries === null ? sectionOf('演变')?.body ?? '' : '';
 
   return (
     <div className="mb-6 flex flex-col gap-5">
-      <SparkProseNode title={getFieldLabel('question', locale)} value={question} locale={locale} issue={fieldIssue(obj, 'question')} />
-      <SparkProseNode title={getFieldLabel('scope_boundary', locale)} value={boundary} locale={locale} issue={fieldIssue(obj, 'scope_boundary')} />
-      <SparkProseNode title={getFieldLabel('intent', locale)} value={intent} locale={locale} issue={fieldIssue(obj, 'intent')} />
-      <SparkProseNode title={getFieldLabel('current_understanding', locale)} value={understanding} locale={locale} issue={fieldIssue(obj, 'summary')} />
-      <SparkEvolutionReadingNode entries={evolutionEntries} prose={evolutionProse} locale={locale} issue={fieldIssue(obj, 'evolution')} />
-      <SparkTerminalReadingNode obj={obj} locale={locale} />
+      <IntentProseNode title={getFieldLabel('question', locale)} value={question} locale={locale} issue={fieldIssue(obj, 'question')} />
+      <IntentProseNode title={getFieldLabel('scope_boundary', locale)} value={boundary} locale={locale} issue={fieldIssue(obj, 'scope_boundary')} />
+      <IntentProseNode title={getFieldLabel('purpose', locale)} value={purpose} locale={locale} issue={fieldIssue(obj, 'purpose')} />
+      <IntentProseNode title={getFieldLabel('current_understanding', locale)} value={understanding} locale={locale} issue={fieldIssue(obj, 'summary')} />
+      <IntentEvolutionReadingNode entries={evolutionEntries} prose={evolutionProse} locale={locale} issue={fieldIssue(obj, 'evolution')} />
+      <IntentTerminalReadingNode obj={obj} locale={locale} />
       <FactAssociationsSection
         obj={obj}
         locale={locale}
@@ -372,7 +372,7 @@ export function SparkReadingLayout({
   );
 }
 
-function SparkProseNode({
+function IntentProseNode({
   title,
   value,
   locale,
@@ -394,13 +394,13 @@ function SparkProseNode({
       onToggle={() => setState((current) => getReadingNodeNextState(current))}
     >
       {issue ? <FieldProblem issue={issue} /> : (
-        <ResearchTextNodeContent value={value} className="ldvh-spark-reading-prose" />
+        <ResearchTextNodeContent value={value} className="ldvh-intent-reading-prose" />
       )}
     </ReadingNodeSection>
   );
 }
 
-function SparkEvolutionReadingNode({
+function IntentEvolutionReadingNode({
   entries,
   prose,
   locale,
@@ -423,17 +423,17 @@ function SparkEvolutionReadingNode({
       onToggle={() => setState((current) => getReadingNodeNextState(current))}
     >
       {issue ? <FieldProblem issue={issue} /> : entries !== null
-        ? <SparkEvolutionNode value={entries} />
-        : <ResearchTextNodeContent value={prose} className="ldvh-spark-reading-prose" />}
+        ? <IntentEvolutionNode value={entries} />
+        : <ResearchTextNodeContent value={prose} className="ldvh-intent-reading-prose" />}
     </ReadingNodeSection>
   );
 }
 
-function SparkEvolutionNode({ value }: { value: unknown }) {
+function IntentEvolutionNode({ value }: { value: unknown }) {
   if (!Array.isArray(value)) return <ResearchTextNodeContent value={value} />;
   const entries = value
-    .map((item, index) => parseSparkEvolutionEntry(item, index))
-    .filter((entry): entry is SparkEvolutionEntry => Boolean(entry))
+    .map((item, index) => parseIntentEvolutionEntry(item, index))
+    .filter((entry): entry is IntentEvolutionEntry => Boolean(entry))
     .reverse();
 
   if (entries.length === 0) return null;
@@ -444,7 +444,7 @@ function SparkEvolutionNode({ value }: { value: unknown }) {
         <div key={entry.key} className="min-w-0 rounded-md border border-ldvh-border/45 bg-ldvh-bg/45 px-3 py-2">
           <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ldvh-accent" aria-hidden="true" />
-            <SparkEvolutionTime value={entry.at} />
+            <IntentEvolutionTime value={entry.at} />
           </div>
           <ResearchTextNodeContent value={entry.summary} compact />
         </div>
@@ -453,7 +453,7 @@ function SparkEvolutionNode({ value }: { value: unknown }) {
   );
 }
 
-function parseSparkEvolutionEntry(item: unknown, index: number): SparkEvolutionEntry | null {
+function parseIntentEvolutionEntry(item: unknown, index: number): IntentEvolutionEntry | null {
   if (!item || typeof item !== 'object') return null;
   const record = item as Record<string, unknown>;
   const at = typeof record.at === 'string' ? record.at.trim() : '';
@@ -466,7 +466,7 @@ function parseSparkEvolutionEntry(item: unknown, index: number): SparkEvolutionE
   };
 }
 
-function SparkEvolutionTime({ value }: { value: string }) {
+function IntentEvolutionTime({ value }: { value: string }) {
   const [date, time] = formatDateTime(value).split(' ');
   return (
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono tabular-nums">
@@ -476,7 +476,7 @@ function SparkEvolutionTime({ value }: { value: string }) {
   );
 }
 
-function SparkTerminalReadingNode({ obj, locale }: { obj: Record<string, unknown>; locale: string }) {
+function IntentTerminalReadingNode({ obj, locale }: { obj: Record<string, unknown>; locale: string }) {
   const { t } = useI18n();
   const [state, setState] = useState<ReadingNodeState>('expanded');
   const disposition = typeof obj.disposition === 'string' && obj.disposition.trim().length > 0
@@ -486,7 +486,7 @@ function SparkTerminalReadingNode({ obj, locale }: { obj: Record<string, unknown
   if (!isTerminal && !disposition) return null;
 
   const title = isTerminal
-    ? getObjectStatusLocale('spark', String(obj.status), locale)
+    ? getObjectStatusLocale('intent', String(obj.status), locale)
     : getFieldLabel('disposition', locale);
   const content = disposition ?? t('objectList.dispositionMissing');
 
@@ -678,7 +678,7 @@ type ServingWorkRow = {
   status: string;
 };
 
-function parseSubGoalBodySections(body: string): Array<{ title: string; body: string }> {
+function parseMilestoneBodySections(body: string): Array<{ title: string; body: string }> {
   const sections: Array<{ title: string; body: string[] }> = [];
   let current: { title: string; body: string[] } | null = null;
   for (const line of body.split('\n')) {
@@ -695,7 +695,7 @@ function parseSubGoalBodySections(body: string): Array<{ title: string; body: st
     .filter((section) => section.title.length > 0 && section.body.length > 0);
 }
 
-export function SubGoalReadingLayout({
+export function MilestoneReadingLayout({
   obj,
   locale,
 }: {
@@ -709,7 +709,7 @@ export function SubGoalReadingLayout({
   const criterion = typeof obj.criterion === 'string' ? obj.criterion.trim() : '';
   const alignment = typeof obj.alignment === 'string' ? obj.alignment.trim() : '';
 
-  const bodySections = parseSubGoalBodySections(typeof obj.report_body === 'string' ? obj.report_body : '');
+  const bodySections = parseMilestoneBodySections(typeof obj.report_body === 'string' ? obj.report_body : '');
   const sectionOf = (title: string) => bodySections.find((section) => section.title === title)?.body ?? '';
 
   const servingWork = Array.isArray(obj.serving_work)
@@ -731,11 +731,11 @@ export function SubGoalReadingLayout({
     : [];
 
   const kindHint = criterionKind === 'metric'
-    ? t('objectDetail.subGoalKindHint.metric')
+    ? t('objectDetail.milestoneKindHint.metric')
     : criterionKind === 'closure-records'
-      ? t('objectDetail.subGoalKindHint.closure-records')
+      ? t('objectDetail.milestoneKindHint.closure-records')
       : criterionKind === 'executable-check'
-        ? t('objectDetail.subGoalKindHint.executable-check')
+        ? t('objectDetail.milestoneKindHint.executable-check')
         : '';
 
   return (
@@ -745,26 +745,26 @@ export function SubGoalReadingLayout({
       { }
       {sectionOf('达成条件') ? (
         <ProseNode
-          title={getFieldLabel('subgoal_criterion', locale)}
+          title={getFieldLabel('milestone_criterion', locale)}
           value={sectionOf('达成条件')}
           locale={locale}
         />
       ) : criterion ? (
         <ProseNode
-          title={getFieldLabel('subgoal_criterion', locale)}
+          title={getFieldLabel('milestone_criterion', locale)}
           value={criterion}
           locale={locale}
         />
       ) : null}
       {sectionOf('对齐说明') ? (
         <ProseNode
-          title={getFieldLabel('subgoal_alignment', locale)}
+          title={getFieldLabel('milestone_alignment', locale)}
           value={sectionOf('对齐说明')}
           locale={locale}
         />
       ) : alignment ? (
         <ProseNode
-          title={getFieldLabel('subgoal_alignment', locale)}
+          title={getFieldLabel('milestone_alignment', locale)}
           value={alignment}
           locale={locale}
         />
@@ -773,14 +773,14 @@ export function SubGoalReadingLayout({
       { }
       {kindHint && (
         <ProseNode
-          title={getFieldLabel('subgoal_kind_hint', locale)}
+          title={getFieldLabel('milestone_kind_hint', locale)}
           value={kindHint}
           locale={locale}
         />
       )}
 
       <ReadingNodeSection
-        title={t('objectDetail.subGoalServingWork')}
+        title={t('objectDetail.milestoneServingWork')}
         state={servingState}
         locale={locale}
         headerMeta={<span className="ldvh-meta-muted">{servingWork.length}</span>}
@@ -789,20 +789,20 @@ export function SubGoalReadingLayout({
         { }
         {servingWork.length > 0 && (
           <div className="mb-2">
-            <ServingSparkProgressBar
+            <ServingIntentProgressBar
               rows={Array.isArray(obj.serving_work) ? obj.serving_work : []}
               unreadable={servingUnreadable}
-              progressLabel={t('objectList.subGoalSparkProgress')}
-              emptyLabel={t('objectList.subGoalSparkProgressEmpty')}
-              allDiscardedLabel={t('objectList.subGoalSparkProgressAllDiscarded')}
-              unavailableLabel={t('objectList.subGoalSparkProgressUnavailable')}
-              unknownStatusLabel={(count) => t('objectList.subGoalSparkProgressUnknown', { count: String(count) })}
+              progressLabel={t('objectList.milestoneIntentProgress')}
+              emptyLabel={t('objectList.milestoneIntentProgressEmpty')}
+              allDiscardedLabel={t('objectList.milestoneIntentProgressAllDiscarded')}
+              unavailableLabel={t('objectList.milestoneIntentProgressUnavailable')}
+              unknownStatusLabel={(count) => t('objectList.milestoneIntentProgressUnknown', { count: String(count) })}
             />
           </div>
         )}
         {servingWork.length === 0 ? (
           <p className={`ldvh-meta rounded-md border ${LDVH_WARN_SURFACE_CLASS} px-3 py-2 ${LDVH_WARN_TITLE_CLASS}`}>
-            {t('objectDetail.subGoalServingEmpty')}
+            {t('objectDetail.milestoneServingEmpty')}
           </p>
         ) : (
           <ul className="divide-y divide-ldvh-border/70">
@@ -826,12 +826,12 @@ export function SubGoalReadingLayout({
         )}
         {servingUnreadable.length > 0 && (
           <p className={`ldvh-meta mt-2 rounded-md border ${LDVH_WARN_SURFACE_CLASS} px-3 py-2 ${LDVH_WARN_TITLE_CLASS}`}>
-            {t('objectDetail.subGoalServingUnreadable')}：{servingUnreadable.join('；')}
+            {t('objectDetail.milestoneServingUnreadable')}：{servingUnreadable.join('；')}
           </p>
         )}
       </ReadingNodeSection>
 
-      <SubGoalTerminalReadingNode obj={obj} locale={locale} />
+      <MilestoneTerminalReadingNode obj={obj} locale={locale} />
       <ChangeLogReadingNode
         value={obj.change_log}
         issue={fieldIssue(obj, 'change_log')}
@@ -841,7 +841,7 @@ export function SubGoalReadingLayout({
   );
 }
 
-function SubGoalTerminalReadingNode({ obj, locale }: { obj: Record<string, unknown>; locale: string }) {
+function MilestoneTerminalReadingNode({ obj, locale }: { obj: Record<string, unknown>; locale: string }) {
   const { t } = useI18n();
   const isRetired = obj.status === 'retired';
   if (!isRetired) return null;
@@ -850,7 +850,7 @@ function SubGoalTerminalReadingNode({ obj, locale }: { obj: Record<string, unkno
     : '';
   return (
     <ProseNode
-      title={getFieldLabel('subgoal_disposition', locale) || t('objectList.dispositionMissing')}
+      title={getFieldLabel('milestone_disposition', locale) || t('objectList.dispositionMissing')}
       value={disposition || t('objectList.dispositionMissing')}
       locale={locale}
     />
@@ -865,12 +865,12 @@ export function GoalReadingLayout({
   locale: string;
 }) {
   const { t } = useI18n();
-  const [subGoalsState, setSubGoalsState] = useState<ReadingNodeState>('expanded');
+  const [milestonesState, setMilestonesState] = useState<ReadingNodeState>('expanded');
   const statement = typeof obj.statement === 'string' && obj.statement.trim()
     ? obj.statement.trim()
     : '';
-  const subGoals = Array.isArray(obj.sub_goals)
-    ? obj.sub_goals.flatMap((entry) => {
+  const milestones = Array.isArray(obj.milestones)
+    ? obj.milestones.flatMap((entry) => {
         if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
         const record = entry as Record<string, unknown>;
         if (typeof record.id !== 'string' || !record.id.trim()) return [];
@@ -890,26 +890,26 @@ export function GoalReadingLayout({
       { }
       <ProseNode title={getFieldLabel('goal_statement', locale)} value={statement} locale={locale} />
       { }
-      {subGoals.length > 0 && (
+      {milestones.length > 0 && (
         <ReadingNodeSection
-          title={getFieldLabel('goal_sub_goals', locale)}
-          state={subGoalsState}
+          title={getFieldLabel('goal_milestones', locale)}
+          state={milestonesState}
           locale={locale}
-          headerMeta={<span className="ldvh-meta-muted">{subGoals.length}</span>}
-          onToggle={() => setSubGoalsState((current) => getReadingNodeNextState(current))}
+          headerMeta={<span className="ldvh-meta-muted">{milestones.length}</span>}
+          onToggle={() => setMilestonesState((current) => getReadingNodeNextState(current))}
         >
           <ul className="divide-y divide-ldvh-border/70">
-            {subGoals.map((subGoal) => (
-              <li key={subGoal.id} className="flex min-w-0 items-start gap-2 py-2 first:pt-0 last:pb-0">
+            {milestones.map((milestone) => (
+              <li key={milestone.id} className="flex min-w-0 items-start gap-2 py-2 first:pt-0 last:pb-0">
                 <span className={`ldvh-chip ldvh-chip-sm shrink-0 ${LDVH_SUCCESS_CHIP_HUE_CLASS}`}>
-                  {typeof subGoal.order === 'number' ? subGoal.order : '·'}
+                  {typeof milestone.order === 'number' ? milestone.order : '·'}
                 </span>
-                <span className="ldvh-caption min-w-0 flex-1">{subGoal.text}</span>
+                <span className="ldvh-caption min-w-0 flex-1">{milestone.text}</span>
                 { }
-                {subGoal.legacy && (
+                {milestone.legacy && (
                   <span
                     className="ldvh-chip ldvh-chip-sm shrink-0 border-ldvh-border bg-transparent text-ldvh-text-secondary"
-                    title={t('goalDetail.subGoalLegacy')}
+                    title={t('goalDetail.milestoneLegacy')}
                   >
                     legacy
                   </span>

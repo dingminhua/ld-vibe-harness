@@ -362,7 +362,7 @@ test("norm uniqueness: an empty carrier set is trivially clean", () => {
 test("isNormCarrierPath recognises only norms/ carriers", () => {
 	assert.equal(isNormCarrierPath(NORM_A), true);
 	assert.equal(isNormCarrierPath("ldvh-base/norms/readme.md"), false);
-	assert.equal(isNormCarrierPath("ldvh-base/sparks/spark-x.md"), false);
+	assert.equal(isNormCarrierPath("ldvh-base/intents/intent-x.md"), false);
 });
 
 
@@ -462,22 +462,22 @@ test("checkKeyChangesAgainstDiff rejects a staged path covered by no item (bidir
 
 test("checkKeyChangesAgainstDiff passes when items cover every staged path (grouping via directory word)", () => {
 	const diff = [
-		"diff --git a/plugin/lib/spark-tools.js b/plugin/lib/spark-tools.js",
-		"diff --git a/plugin/lib/spark-writer.js b/plugin/lib/spark-writer.js",
+		"diff --git a/plugin/lib/intent-tools.js b/plugin/lib/intent-tools.js",
+		"diff --git a/plugin/lib/intent-writer.js b/plugin/lib/intent-writer.js",
 		"",
 	].join("\n");
 	const msg = [
-		"feat(spark): 机械层",
+		"feat(intent): 机械层",
 		"",
 		"关键变更:",
-		"- plugin/lib Spark 机械层（spark-tools 接线与 spark-writer 写入）",
+		"- plugin/lib Intent 机械层（intent-tools 接线与 intent-writer 写入）",
 		"",
 		"LDVH-Provider: a",
 		"LDVH-Model: m",
 	].join("\n");
 	const result = checkKeyChangesAgainstDiff(msg, diff);
 	assert.equal(result.ok, true);
-	assert.deepEqual(result.changedPaths.sort(), ["plugin/lib/spark-tools.js", "plugin/lib/spark-writer.js"].sort());
+	assert.deepEqual(result.changedPaths.sort(), ["plugin/lib/intent-tools.js", "plugin/lib/intent-writer.js"].sort());
 });
 
 test("checkKeyChangesAgainstDiff exempts registered mechanical artifacts from the reverse half", () => {
@@ -519,7 +519,7 @@ test("checkKeyChangesAgainstDiff reverse half distinguishes precise-path coverag
 	assert.ok(result.issues.some((i) => i.rule === "validation/staged_path_uncovered" && i.message.includes("research-session.js")));
 });
 
-test("checkKeyChangesAgainstDiff rejects a bare directory word in the reverse half (spark-c48af9e6)", () => {
+test("checkKeyChangesAgainstDiff rejects a bare directory word in the reverse half (intent-c48af9e6)", () => {
 	const diff = ["diff --git a/plugin/web/src/App.tsx b/plugin/web/src/App.tsx", ""].join("\n");
 	const msgFor = (item) =>
 		["chore: x", "", "关键变更:", `- ${item}`, "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
@@ -1038,7 +1038,7 @@ const carrierText = (uid) => `---\nobject_uid: ${uid}\ntitle: t\nstatus: open\n-
 
 test("carrier identity: a clean staged carrier produces no finding", () => {
 	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/sparks/spark-${UID_A}.md`, content: carrierText(UID_A) },
+		{ path: `ldvh-base/intents/intent-${UID_A}.md`, content: carrierText(UID_A) },
 	]);
 	assert.equal(result.ok, true, JSON.stringify(result.issues));
 	assert.deepEqual(result.issues, []);
@@ -1076,7 +1076,7 @@ test("carrier identity: an unreadable carrier fails closed rather than passing u
 
 test("carrier identity: a frontmatter without the declaration fails closed", () => {
 	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/sparks/spark-${UID_A}.md`, content: "---\ntitle: t\n---\n\nbody\n" },
+		{ path: `ldvh-base/intents/intent-${UID_A}.md`, content: "---\ntitle: t\n---\n\nbody\n" },
 	]);
 	assert.equal(result.ok, false);
 	assert.deepEqual(result.issues.map((i) => i.rule), ["facts/carrier_uid_unverifiable"]);
@@ -1092,22 +1092,22 @@ test("carrier identity: a carrier whose filename encodes no identity is NOT refu
 test("carrier identity: non-carrier paths under ldvh-base are out of scope", () => {
 	for (const path of [
 		"ldvh-base/README.md",
-		"ldvh-base/sparks/notes.txt",
-		"specs/20-Spark-火花.md",
-		"plugin/lib/spark-writer.js",
+		"ldvh-base/intents/notes.txt",
+		"specs/20-Intent-意图.md",
+		"plugin/lib/intent-writer.js",
 	]) {
 		assert.equal(factCarrierType(path), null, path);
 	}
-	assert.deepEqual(factCarrierType(`ldvh-base/sparks/spark-${UID_A}.md`), {
-		directory: "ldvh-base/sparks",
-		prefix: "spark",
-		base: `spark-${UID_A}.md`,
+	assert.deepEqual(factCarrierType(`ldvh-base/intents/intent-${UID_A}.md`), {
+		directory: "ldvh-base/intents",
+		prefix: "intent",
+		base: `intent-${UID_A}.md`,
 	});
 });
 
 test("carrier identity: identity comparison is case-insensitive (uppercase declaration)", () => {
 	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/sparks/spark-${UID_A}.md`, content: carrierText(UID_A.toUpperCase()) },
+		{ path: `ldvh-base/intents/intent-${UID_A}.md`, content: carrierText(UID_A.toUpperCase()) },
 	]);
 	assert.equal(result.ok, true, JSON.stringify(result.issues));
 });

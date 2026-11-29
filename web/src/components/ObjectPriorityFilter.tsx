@@ -41,7 +41,7 @@ export default function ObjectPriorityFilter({
             onClick={() => onChange(priority)}
             className={getButtonClass(activePriority === priority)}
           >
-            <PriorityIcon source={{ priority }} type="spark" locale={locale} size="xs" />
+            <PriorityIcon source={{ priority }} type="intent" locale={locale} size="xs" />
             <span className="ldvh-tab-count">
               {loading ? '·' : formatCoverageCount(counts.get(priority) ?? 0, coverageStatus)}
             </span>

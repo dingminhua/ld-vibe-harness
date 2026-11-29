@@ -7,9 +7,9 @@ import {
 	GOAL_RELATIVE_PATH,
 	createGoalObject,
 	goalFilePath,
-	parseSubGoals,
-	hasLegacySubGoalSection,
-	readServableSubGoals,
+	parseMilestones,
+	hasLegacyMilestoneSection,
+	readServableMilestones,
 	readGoalObject,
 	splitBodySections,
 	updateGoalObject,
@@ -18,7 +18,7 @@ import {
 	validateGoalFrontmatter,
 } from "../lib/goal-writer.js";
 import { authoritativeSignature } from "../lib/signature-channel.js";
-import { seedSubGoals, subGoalUid, withTemp } from "./helpers.mjs";
+import { seedMilestones, milestoneUid, withTemp } from "./helpers.mjs";
 import { skipWithoutCorpus } from "./helpers.mjs";
 
 const SIG = authoritativeSignature({ provider: "test-provider", model: "test-model" });
@@ -26,8 +26,8 @@ const SIG = authoritativeSignature({ provider: "test-provider", model: "test-mod
 const validBody = () =>
 	`## 目标陈述\n\n这是一个项目目标陈述，说明为什么与要实现什么。\n`;
 
-const legacyBody = (subGoals = "SG-1 第一条判据\nSG-2 第二条判据") =>
-	`## 目标陈述\n\n这是一个项目目标陈述，说明为什么与要实现什么。\n\n## 子目标\n\n${subGoals}\n`;
+const legacyBody = (milestones = "SG-1 第一条判据\nSG-2 第二条判据") =>
+	`## 目标陈述\n\n这是一个项目目标陈述，说明为什么与要实现什么。\n\n## 子目标\n\n${milestones}\n`;
 
 async function freshRoot(base) {
 	const root = join(base, "ldvh-base");
@@ -150,7 +150,7 @@ test("a statement-only goal is a legal intermediate state (25 §7)", async () =>
 		});
 		assert.equal(r.ok, true, JSON.stringify(r.error));
 		const read = await readGoalObject({ factSourceRoot: root });
-		assert.deepEqual(read.value.sub_goals, []);
+		assert.deepEqual(read.value.milestones, []);
 	});
 });
 
@@ -207,8 +207,8 @@ test("存量 87 字陈述仍合规（上限不追溯改写既有内容）", () =
 });
 
 
-test("parseSubGoals reads SG-n entries and flags malformed lines", () => {
-	const parsed = parseSubGoals("SG-1 第一条\nSG-2 第二条\n没有锚点的一行\n");
+test("parseMilestones reads SG-n entries and flags malformed lines", () => {
+	const parsed = parseMilestones("SG-1 第一条\nSG-2 第二条\n没有锚点的一行\n");
 	assert.equal(parsed.length, 3);
 	assert.deepEqual(parsed.map((p) => p.anchor), ["SG-1", "SG-2", null]);
 	assert.equal(parsed[2].malformed, true);
@@ -220,7 +220,7 @@ test("legacy 子目标 section: dropping it now SUCCEEDS and reports what it dro
 		await writeLegacyGoal(root);
 		const cur = await readGoalObject({ factSourceRoot: root });
 		assert.equal(cur.value.body_valid, true, JSON.stringify(cur.value.body_issues));
-		assert.equal(hasLegacySubGoalSection(cur.value.body), true);
+		assert.equal(hasLegacyMilestoneSection(cur.value.body), true);
 
 		const r = await updateGoalObject({
 			factSourceRoot: root,
@@ -231,9 +231,9 @@ test("legacy 子目标 section: dropping it now SUCCEEDS and reports what it dro
 			sessionSignature: SIG,
 		});
 		assert.equal(r.ok, true, JSON.stringify(r.error));
-		assert.deepEqual(r.value.legacy_sub_goals_dropped, ["SG-1 第一条判据", "SG-2 第二条判据"]);
+		assert.deepEqual(r.value.legacy_milestones_dropped, ["SG-1 第一条判据", "SG-2 第二条判据"]);
 		const after = await readGoalObject({ factSourceRoot: root });
-		assert.equal(hasLegacySubGoalSection(after.value.body), false);
+		assert.equal(hasLegacyMilestoneSection(after.value.body), false);
 	});
 });
 
@@ -251,7 +251,7 @@ test("legacy 子目标 section: editable content is refused — no drift through
 			sessionSignature: SIG,
 		});
 		assert.equal(r.ok, false);
-		assert.equal(r.error.code, "goal/legacy_subgoal_immutable");
+		assert.equal(r.error.code, "goal/legacy_milestone_immutable");
 		assert.deepEqual(r.error.details.existing_anchors, ["SG-1", "SG-2"]);
 		assert.deepEqual(r.error.details.attempted_anchors, ["SG-1", "SG-2", "SG-3"]);
 	});
@@ -261,20 +261,20 @@ test("legacy 子目标 section: dropping it succeeds once every anchor migrated 
 	await withTemp("goal.", async (base) => {
 		const root = await freshRoot(base);
 		await writeLegacyGoal(root);
-		await seedSubGoals(root, ["SG-1", "SG-2"]);
+		await seedMilestones(root, ["SG-1", "SG-2"]);
 		const cur = await readGoalObject({ factSourceRoot: root });
 		const r = await updateGoalObject({
 			factSourceRoot: root,
 			expectedFingerprint: cur.value.fingerprint,
 			frontmatterAfter: { ...cur.value.frontmatter },
 			bodyMarkdownAfter: "## 目标陈述\n\n这是一个项目目标陈述，说明为什么与要实现什么。\n",
-			changeSummary: "子目标已迁入 SubGoal 载体，删除旧段",
+			changeSummary: "子目标已迁入 Milestone 载体，删除旧段",
 			sessionSignature: SIG,
 		});
 		assert.equal(r.ok, true, JSON.stringify(r.error));
-		assert.equal(r.value.legacy_subgoal_section, false);
+		assert.equal(r.value.legacy_milestone_section, false);
 		const after = await readGoalObject({ factSourceRoot: root });
-		assert.equal(hasLegacySubGoalSection(after.value.body), false);
+		assert.equal(hasLegacyMilestoneSection(after.value.body), false);
 		assert.equal(after.value.body_valid, true);
 	});
 });
@@ -289,7 +289,7 @@ test("create refuses a NEW carrier carrying the legacy 子目标 section (25 §7
 			sessionSignature: SIG,
 		});
 		assert.equal(r.ok, false);
-		assert.equal(r.error.code, "goal/legacy_subgoal_reintroduced");
+		assert.equal(r.error.code, "goal/legacy_milestone_reintroduced");
 	});
 });
 
@@ -303,7 +303,7 @@ test("anchor stability: rewriting or reordering SG-n is refused; adding is allow
 	assert.equal(added.ok, true, JSON.stringify(added.issues));
 });
 
-test("readServableSubGoals resolves sub-goals from SubGoal carriers, not from goal.md (28 §12.3)", async () => {
+test("readServableMilestones resolves milestones from Milestone carriers, not from goal.md (28 §12.3)", async () => {
 	await withTemp("goal.", async (base) => {
 		const root = await freshRoot(base);
 		await createGoalObject({
@@ -312,17 +312,17 @@ test("readServableSubGoals resolves sub-goals from SubGoal carriers, not from go
 			bodyMarkdown: validBody(),
 			sessionSignature: SIG,
 		});
-		const empty = await readServableSubGoals({ factSourceRoot: root });
+		const empty = await readServableMilestones({ factSourceRoot: root });
 		assert.equal(empty.ok, true, JSON.stringify(empty.error));
-		assert.deepEqual(empty.value.sub_goals, []);
+		assert.deepEqual(empty.value.milestones, []);
 
-		await seedSubGoals(root, ["SG-1", "SG-2"]);
-		const listed = await readServableSubGoals({ factSourceRoot: root });
-		assert.deepEqual(listed.value.sub_goals.map((g) => g.object_uid), [subGoalUid(1), subGoalUid(2)]);
+		await seedMilestones(root, ["SG-1", "SG-2"]);
+		const listed = await readServableMilestones({ factSourceRoot: root });
+		assert.deepEqual(listed.value.milestones.map((g) => g.object_uid), [milestoneUid(1), milestoneUid(2)]);
 
-		await seedSubGoals(root, ["SG-3"], { status: "retired", indexOffset: 10 });
-		const retiredOnly = await readServableSubGoals({ factSourceRoot: root });
-		assert.deepEqual(retiredOnly.value.sub_goals.map((g) => g.object_uid), [subGoalUid(1), subGoalUid(2)]);
+		await seedMilestones(root, ["SG-3"], { status: "retired", indexOffset: 10 });
+		const retiredOnly = await readServableMilestones({ factSourceRoot: root });
+		assert.deepEqual(retiredOnly.value.milestones.map((g) => g.object_uid), [milestoneUid(1), milestoneUid(2)]);
 	});
 });
 
@@ -342,7 +342,7 @@ test("achieved is terminal — a later update is refused (25 §7 冻结)", async
 			expectedFingerprint: cur.value.fingerprint,
 			frontmatterAfter: { ...cur.value.frontmatter, status: "achieved" },
 			bodyMarkdownAfter: validBody(),
-			changeSummary: "全部 sub-goal 达成，Human 判定收官",
+			changeSummary: "全部 milestone 达成，Human 判定收官",
 			sessionSignature: SIG,
 		});
 		assert.equal(achieved.ok, true, JSON.stringify(achieved.error));
@@ -466,14 +466,14 @@ test("splitBodySections returns the H2 sections in order", () => {
 	assert.equal(s[0].text, "aaa");
 });
 
-test("readServableSubGoals reports the real repo sub-goals (integration)", async (t) => {
+test("readServableMilestones reports the real repo milestones (integration)", async (t) => {
 	if (await skipWithoutCorpus(t)) return;
 	const root = fileURLToPath(new URL("../../ldvh-base", import.meta.url));
-	const r = await readServableSubGoals({ factSourceRoot: root });
+	const r = await readServableMilestones({ factSourceRoot: root });
 	assert.equal(r.ok, true, JSON.stringify(r.error));
 	assert.equal(r.value.status, "active");
-	assert.equal(r.value.sub_goals.length, 4);
-	assert.deepEqual(r.value.sub_goals.map((g) => g.order), [1, 2, 3, 4]);
+	assert.equal(r.value.milestones.length, 4);
+	assert.deepEqual(r.value.milestones.map((g) => g.order), [1, 2, 3, 4]);
 });
 
 
@@ -512,10 +512,10 @@ test("goal tools: read/write lifecycle through the real tool handlers", async ()
 	});
 });
 
-test("goal tools: goal-read-object derives sub-goals from SubGoal carriers, never crashing on them", async () => {
+test("goal tools: goal-read-object derives milestones from Milestone carriers, never crashing on them", async () => {
 	const { makeExecute } = await import("../lib/goal-tools.js");
 	const { initRepo, git } = await import("./helpers.mjs");
-	await withTemp("goal-tools-subgoals.", async (base) => {
+	await withTemp("goal-tools-milestones.", async (base) => {
 		const repo = await initRepo(base, { name: "repo" });
 		await git(repo, ["commit", "-qm", "init"]);
 		const factRoot = join(repo, "ldvh-base");
@@ -538,7 +538,7 @@ test("goal tools: goal-read-object derives sub-goals from SubGoal carriers, neve
 			"夹具目标陈述。",
 			"",
 		].join("\n"), "utf8");
-		await seedSubGoals(factRoot, ["SG-1", "SG-2"]);
+		await seedMilestones(factRoot, ["SG-1", "SG-2"]);
 
 		const home = join(base, "home");
 		await mkdir(join(home, "ldvh"), { recursive: true });
@@ -551,9 +551,9 @@ test("goal tools: goal-read-object derives sub-goals from SubGoal carriers, neve
 
 		const read = await handlers["goal-read-object"]({}, ctx);
 		assert.equal(read.outcome, "completed", JSON.stringify(read.gaps));
-		assert.equal(read.result.sub_goals.length, 2, JSON.stringify(read.result.sub_goals));
-		assert.equal(read.result.sub_goals_unresolved, false);
-		for (const sg of read.result.sub_goals) {
+		assert.equal(read.result.milestones.length, 2, JSON.stringify(read.result.milestones));
+		assert.equal(read.result.milestones_unresolved, false);
+		for (const sg of read.result.milestones) {
 			assert.equal(typeof sg.object_uid, "string");
 			assert.equal(typeof sg.title, "string");
 			assert.equal(typeof sg.order, "number");
@@ -624,22 +624,22 @@ test("REGRESSION: a malformed anchor cannot escape the legacy-section guard (25 
 			});
 			assert.equal(r.ok, false, `${label} must be refused`);
 			assert.ok(
-				["goal/legacy_subgoal_unparsable", "goal/legacy_subgoal_immutable"].includes(r.error.code),
+				["goal/legacy_milestone_unparsable", "goal/legacy_milestone_immutable"].includes(r.error.code),
 				`${label}: unexpected code ${r.error.code}`
 			);
 		}
 	});
 });
 
-test("parseSubGoals tolerates a list marker and reports anchor-shaped failures", () => {
-	assert.equal(parseSubGoals("- SG-1 判据")[0].anchor, "SG-1");
-	assert.equal(parseSubGoals("* SG-2 判据")[0].anchor, "SG-2");
-	const zero = parseSubGoals("SG-0 判据")[0];
+test("parseMilestones tolerates a list marker and reports anchor-shaped failures", () => {
+	assert.equal(parseMilestones("- SG-1 判据")[0].anchor, "SG-1");
+	assert.equal(parseMilestones("* SG-2 判据")[0].anchor, "SG-2");
+	const zero = parseMilestones("SG-0 判据")[0];
 	assert.equal(zero.anchor, "SG-0");
 	assert.equal(zero.malformed, true);
-	const broken = parseSubGoals("SG-3: 判据")[0];
+	const broken = parseMilestones("SG-3: 判据")[0];
 	assert.equal(broken.anchor, null);
-	assert.match(String(broken.reason), /looks like a sub-goal anchor/);
+	assert.match(String(broken.reason), /looks like a milestone anchor/);
 });
 
 test("REGRESSION: the carrier FILE mode is checked, not just the directory (07 §5.6)", async () => {

@@ -55,7 +55,7 @@ export interface ObjectItem {
   evolution?: Array<Record<string, unknown>>;
   question?: string;
   scope_boundary?: string;
-  intent?: string;
+  purpose?: string;
   serves?: string;
   disposition?: string;
   factAssociations?: FactCardAssociation[];
@@ -312,8 +312,8 @@ export interface CognitionRecentActivityAttributionUsage {
   count: number;
 }
 
-export interface CognitionSparkHealthItem {
-  type: 'spark';
+export interface CognitionIntentHealthItem {
+  type: 'intent';
   id: string;
   object_uid?: string;
   title: string;
@@ -331,13 +331,13 @@ export interface CognitionSparkHealthItem {
   unparsed_structures?: UnparsedStructure[];
 }
 
-export interface CognitionSparkHealth {
+export interface CognitionIntentHealth {
   total: number;
   openTotal: number;
   terminalTotal: number;
   terminalByStatus: { implemented: number; discarded: number };
   openByPriority: Record<string, number>;
-  openItems: CognitionSparkHealthItem[];
+  openItems: CognitionIntentHealthItem[];
 }
 
 export interface CognitionIssue {
@@ -360,7 +360,7 @@ export interface CognitionData {
     modelUsage: CognitionRecentActivityAttributionUsage[];
     environmentUsage: CognitionRecentActivityAttributionUsage[];
   };
-  sparkHealth?: CognitionSparkHealth;
+  intentHealth?: CognitionIntentHealth;
   frictionLedger?: { acceptedCount: number };
   issues?: CognitionIssue[];
 }
@@ -379,7 +379,7 @@ export interface CognitionGoalData {
     title: string;
     status: string;
     statement: string;
-    sub_goals: {
+    milestones: {
       id: string;
       text: string;
       status?: string;
@@ -740,13 +740,13 @@ export interface FederationProjectCard {
   path: string;
   color?: string;
   isDefault: boolean;
-  sparkOpen?: number;
+  intentOpen?: number;
   pendingDecisions?: number;
   lastActivityAt?: string;
   issues: string[];
 }
 
-export interface FederationCrossSpark {
+export interface FederationCrossIntent {
   projectId: string;
   projectName: string;
   color?: string;
@@ -760,7 +760,7 @@ export interface FederationOverviewData {
   generatedAt: string;
   defaultProjectId: string;
   projects: FederationProjectCard[];
-  crossProjectSparks: FederationCrossSpark[];
+  crossProjectIntents: FederationCrossIntent[];
 }
 
 export async function fetchFederationOverview(): Promise<FederationOverviewData> {

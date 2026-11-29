@@ -11,8 +11,8 @@ import ObjectServesFilter from '@/components/ObjectServesFilter';
 import ObjectUpdatedMeta from '@/components/ObjectUpdatedMeta';
 import PriorityIcon from '@/components/PriorityIcon';
 import FrictionOccurrenceBadge from '@/components/FrictionOccurrenceBadge';
-import SubGoalOrderBadge from '@/components/SubGoalOrderBadge';
-import { SubGoalCriterionSurface, SubGoalServingWorkZone } from '@/components/SubGoalCardParts';
+import MilestoneOrderBadge from '@/components/MilestoneOrderBadge';
+import { MilestoneCriterionSurface, MilestoneServingWorkZone } from '@/components/MilestoneCardParts';
 import SummaryText from '@/components/SummaryText';
 import { ObjectTypeIcon } from '@/components/SemanticIcon';
 import {
@@ -43,11 +43,11 @@ type Translate = ReturnType<typeof useI18n>['t'];
 type StatusReason = { label: string; text: string; missing?: boolean };
 type ObjectListSort = 'updated_desc' | 'created_desc' | 'priority_asc';
 
-const SPARK_PRIORITY_SORT_ORDER: readonly string[] = ['P0', 'P1', 'P2', 'P3'];
+const INTENT_PRIORITY_SORT_ORDER: readonly string[] = ['P0', 'P1', 'P2', 'P3'];
 
-function sparkPrioritySortRank(priority: unknown): number {
-  const index = typeof priority === 'string' ? SPARK_PRIORITY_SORT_ORDER.indexOf(priority) : -1;
-  return index === -1 ? SPARK_PRIORITY_SORT_ORDER.length : index;
+function intentPrioritySortRank(priority: unknown): number {
+  const index = typeof priority === 'string' ? INTENT_PRIORITY_SORT_ORDER.indexOf(priority) : -1;
+  return index === -1 ? INTENT_PRIORITY_SORT_ORDER.length : index;
 }
 
 const CARD_TITLE_BODY_GAP_CLASS = 'mt-1.5';
@@ -55,7 +55,7 @@ const CARD_TITLE_BODY_GAP_CLASS = 'mt-1.5';
 function statusRequiresDisposition(obj: ObjectItem): boolean {
   return obj.status === 'retired'
     || obj.status === 'discarded'
-    || (obj.fact_type_key === 'spark' && obj.status === 'implemented');
+    || (obj.fact_type_key === 'intent' && obj.status === 'implemented');
 }
 
 function isDeprecatedListCard(obj: ObjectItem): boolean {
@@ -108,7 +108,7 @@ function StatusReasonNote({ reason }: { reason: StatusReason }) {
 function sortObjectsForList(items: ObjectItem[], sort: ObjectListSort): ObjectItem[] {
   return [...items].sort((a, b) => {
     if (sort === 'priority_asc') {
-      const priorityDelta = sparkPrioritySortRank(a.priority) - sparkPrioritySortRank(b.priority);
+      const priorityDelta = intentPrioritySortRank(a.priority) - intentPrioritySortRank(b.priority);
       if (priorityDelta !== 0) return priorityDelta;
       const sameTierTimeDelta = compareRfc3339Timestamps(b.updated, a.updated);
       if (sameTierTimeDelta !== 0) return sameTierTimeDelta;
@@ -179,11 +179,11 @@ export function ObjectCardFrame({
           { }
           <PriorityIcon source={obj} type={obj.type} locale={locale} size="xs" />
           { }
-          {obj.type === 'spark' && servesOrder !== undefined && <SubGoalOrderBadge value={servesOrder} />}
+          {obj.type === 'intent' && servesOrder !== undefined && <MilestoneOrderBadge value={servesOrder} />}
           { }
           {obj.type === 'friction' && <FrictionOccurrenceBadge value={obj.occurrence} />}
           { }
-          {obj.type === 'subgoal' && <SubGoalOrderBadge value={obj.order} />}
+          {obj.type === 'milestone' && <MilestoneOrderBadge value={obj.order} />}
           <span
             className="ldvh-chip-sm gap-1 border-ldvh-accent/25 bg-ldvh-accent/5 text-ldvh-accent"
             title={t('cognition.recent.activityCount', { count: String(activityCount) })}
@@ -243,11 +243,11 @@ export function ObjectCardFrame({
   );
 }
 
-function hasSparkDiscardFact(obj: ObjectItem) {
+function hasIntentDiscardFact(obj: ObjectItem) {
   return obj.status === 'discarded';
 }
 
-function hasSparkImplementedFact(obj: ObjectItem) {
+function hasIntentImplementedFact(obj: ObjectItem) {
   return obj.status === 'implemented';
 }
 
@@ -281,7 +281,7 @@ function TerminalFactPanel({
   );
 }
 
-function SparkTerminalCardContent({ obj }: { obj: ObjectItem }) {
+function IntentTerminalCardContent({ obj }: { obj: ObjectItem }) {
   const { t } = useI18n();
   const reason = obj.disposition?.trim() || t('objectList.dispositionMissing');
 
@@ -318,9 +318,9 @@ function FactAssociationsCardContent({ associations, refs }: { associations?: Fa
 }
 
 
-export function SparkCardContent({ obj }: { obj: ObjectItem }) {
-  const terminal = hasSparkDiscardFact(obj) || hasSparkImplementedFact(obj);
-  return terminal ? <SparkTerminalCardContent obj={obj} /> : null;
+export function IntentCardContent({ obj }: { obj: ObjectItem }) {
+  const terminal = hasIntentDiscardFact(obj) || hasIntentImplementedFact(obj);
+  return terminal ? <IntentTerminalCardContent obj={obj} /> : null;
 }
 
 function PitfallTerminalCardContent({ obj }: { obj: ObjectItem }) {
@@ -425,13 +425,13 @@ export function NormCardContent({ obj }: { obj: ObjectItem }) {
   return null;
 }
 
-function SubGoalTerminalCardContent({ obj }: { obj: ObjectItem }) {
+function MilestoneTerminalCardContent({ obj }: { obj: ObjectItem }) {
   const { t } = useI18n();
   const disposition = typeof obj.disposition === 'string' && obj.disposition.trim()
     ? obj.disposition.trim()
     : '';
   if (obj.status === 'achieved') {
-    return <TerminalFactPanel tone="implemented" content={t('objectList.subGoalAchievedNote')} />;
+    return <TerminalFactPanel tone="implemented" content={t('objectList.milestoneAchievedNote')} />;
   }
   return (
     <TerminalFactPanel
@@ -442,29 +442,29 @@ function SubGoalTerminalCardContent({ obj }: { obj: ObjectItem }) {
 }
 
 
-function SubGoalServingWorkCardZone({ obj }: { obj: ObjectItem }) {
+function MilestoneServingWorkCardZone({ obj }: { obj: ObjectItem }) {
   const rows: ServingWorkItem[] = Array.isArray(obj.serving_work) ? obj.serving_work : [];
   const unreadable = Array.isArray(obj.serving_unreadable) ? obj.serving_unreadable : [];
-  return <SubGoalServingWorkZone rows={rows} unreadable={unreadable} />;
+  return <MilestoneServingWorkZone rows={rows} unreadable={unreadable} />;
 }
 
-export function SubGoalCardContent({ obj }: { obj: ObjectItem }) {
+export function MilestoneCardContent({ obj }: { obj: ObjectItem }) {
   const body = obj.status === 'achieved' || obj.status === 'retired'
-    ? <SubGoalTerminalCardContent obj={obj} />
-    : <SubGoalActiveCardBody obj={obj} />;
+    ? <MilestoneTerminalCardContent obj={obj} />
+    : <MilestoneActiveCardBody obj={obj} />;
   return (
     <>
       {body}
-      <SubGoalServingWorkCardZone obj={obj} />
+      <MilestoneServingWorkCardZone obj={obj} />
     </>
   );
 }
 
-function SubGoalActiveCardBody({ obj }: { obj: ObjectItem }) {
+function MilestoneActiveCardBody({ obj }: { obj: ObjectItem }) {
   const criterion = typeof obj.criterion === 'string' ? obj.criterion.trim() : '';
   if (!criterion) return null;
 
-  return <SubGoalCriterionSurface criterion={criterion} type={obj.type} />;
+  return <MilestoneCriterionSurface criterion={criterion} type={obj.type} />;
 }
 
 export default function ObjectList() {
@@ -488,7 +488,7 @@ export default function ObjectList() {
   const [error, setError] = useState<string | null>(null);
   const { t, locale } = useI18n();
 
-  const currentType = type ?? 'spark';
+  const currentType = type ?? 'intent';
   const statusParam = searchParams.get('status');
   const activeStatus = getEffectiveListStatus(currentType, statusParam);
   const formParam = searchParams.get('form');
@@ -498,22 +498,22 @@ export default function ObjectList() {
     ? (formParam as ReportForm)
     : null;
   const priorityParam = searchParams.get('priority');
-  const supportsPriorityNavigation = currentType === 'spark';
+  const supportsPriorityNavigation = currentType === 'intent';
   const activePriority = supportsPriorityNavigation
     && (priorityParam === 'P0' || priorityParam === 'P1' || priorityParam === 'P2' || priorityParam === 'P3')
     ? priorityParam
     : null;
   const servesParam = searchParams.get('serves');
-  const supportsServesNavigation = currentType === 'spark';
+  const supportsServesNavigation = currentType === 'intent';
   const activeServes = supportsServesNavigation && servesParam ? servesParam : null;
   const sortParam = searchParams.get('sort');
-  const supportsPrioritySort = currentType === 'spark';
+  const supportsPrioritySort = currentType === 'intent';
   const activeSort: ObjectListSort = supportsPrioritySort && sortParam === 'priority_asc'
     ? 'priority_asc'
     : sortParam === 'created_desc' ? 'created_desc' : 'updated_desc';
 
   useEffect(() => {
-    const removesLegacyCategory = currentType === 'spark' && searchParams.has('category');
+    const removesLegacyCategory = currentType === 'intent' && searchParams.has('category');
     const removesForeignProgress = searchParams.has('progress');
     if (!removesLegacyCategory && !removesForeignProgress) return;
     const nextParams = new URLSearchParams(searchParams);
@@ -654,7 +654,7 @@ export default function ObjectList() {
       );
     }
 
-    if (currentType === 'spark') {
+    if (currentType === 'intent') {
       return (
         <ObjectCardFrame
           key={obj.id}
@@ -664,7 +664,7 @@ export default function ObjectList() {
           showNonActiveReason={false}
           servesOrder={typeof obj.serves === 'string' ? servesOrders[obj.serves] : undefined}
         >
-          <SparkCardContent obj={obj} />
+          <IntentCardContent obj={obj} />
         </ObjectCardFrame>
       );
     }
@@ -693,10 +693,10 @@ export default function ObjectList() {
       );
     }
 
-    if (currentType === 'subgoal') {
+    if (currentType === 'milestone') {
       return (
         <ObjectCardFrame key={obj.id} obj={obj} locale={locale} onOpen={openObject} showNonActiveReason={false}>
-          <SubGoalCardContent obj={obj} />
+          <MilestoneCardContent obj={obj} />
         </ObjectCardFrame>
       );
     }

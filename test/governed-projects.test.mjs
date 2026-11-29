@@ -18,7 +18,7 @@ import {
 import { realpath } from "node:fs/promises";
 import { git, initRepo, runnerPath, withTemp } from "./helpers.mjs";
 
-const FACT_DIRECTORIES = ["sparks", "pitfalls", "reports", "frictions", "norms"];
+const FACT_DIRECTORIES = ["intents", "pitfalls", "reports", "frictions", "norms"];
 
 const dshHome = (home) => (...segments) => join(home, ...segments);
 
@@ -66,7 +66,7 @@ test("initializeFactSource creates the five fact directories and reports ready",
 		const root = await initRepo(base);
 		const status = await initializeFactSource(root);
 		assert.equal(status.state, "ready");
-		assert.deepEqual(FACT_DIRECTORIES, ["sparks", "pitfalls", "reports", "frictions", "norms"]);
+		assert.deepEqual(FACT_DIRECTORIES, ["intents", "pitfalls", "reports", "frictions", "norms"]);
 		for (const name of FACT_DIRECTORIES) {
 			const stat = await lstat(join(root, "ldvh-base", name));
 			assert.ok(stat.isDirectory(), `${name} must be a directory inside ldvh-base`);

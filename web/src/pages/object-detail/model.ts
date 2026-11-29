@@ -32,10 +32,10 @@ export const META_KEYS = [
 
 export const COMMON_AUXILIARY_META_KEYS = ['priority'];
 export const AUXILIARY_META_KEYS_BY_TYPE: Record<string, string[]> = {
-  spark: [],
+  intent: [],
   pitfall: [],
   friction: [],
-  subgoal: [],
+  milestone: [],
 };
 
 const FIELD_ORDER_BY_TYPE: Record<string, string[]> = {
@@ -52,12 +52,12 @@ const FIELD_ORDER_BY_TYPE: Record<string, string[]> = {
     'direction_key', 'report_body',
     'retirement_reason', 'retired_at', 'change_log',
   ],
-  subgoal: [
+  milestone: [
     'order', 'parent_goal', 'criterion', 'criterion_kind', 'alignment',
     'report_body', 'disposition', 'change_log',
   ],
-  spark: [
-    'question', 'scope_boundary', 'intent', 'summary', 'evolution', 'report_body',
+  intent: [
+    'question', 'scope_boundary', 'purpose', 'summary', 'evolution', 'report_body',
     'change_log', 'relations', 'disposition',
   ],
   research: [

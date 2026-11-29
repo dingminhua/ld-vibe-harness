@@ -56,13 +56,13 @@ const SPINE_STAGES: StageShape[] = [
     body: 'help.spine.goal.body',
     links: [
       { to: '/goal', type: 'goal' },
-      { to: '/objects/subgoal', type: 'subgoal' },
+      { to: '/objects/milestone', type: 'milestone' },
     ],
   },
   {
     title: 'help.spine.idea.title',
     body: 'help.spine.idea.body',
-    links: [{ to: '/objects/spark', type: 'spark' }],
+    links: [{ to: '/objects/intent', type: 'intent' }],
   },
   {
     title: 'help.spine.research.title',
@@ -91,7 +91,7 @@ const START_BRANCHES: StageShape[] = [
     body: 'help.start.new.body',
     links: [
       { to: '/goal', type: 'goal' },
-      { to: '/objects/subgoal', type: 'subgoal' },
+      { to: '/objects/milestone', type: 'milestone' },
     ],
   },
   {
@@ -100,7 +100,7 @@ const START_BRANCHES: StageShape[] = [
     links: [
       { to: '/objects/report', type: 'report' },
       { to: '/goal', type: 'goal' },
-      { to: '/objects/subgoal', type: 'subgoal' },
+      { to: '/objects/milestone', type: 'milestone' },
     ],
   },
 ];
@@ -114,8 +114,8 @@ const SINGLETON_MAP = {
 } as const;
 
 const OBJECT_MAP: { type: string; to: string; what: LocaleKey; when: LocaleKey; look: LocaleKey }[] = [
-  { type: 'subgoal', to: '/objects/subgoal', what: 'help.objects.subgoal.what', when: 'help.objects.subgoal.when', look: 'help.objects.subgoal.look' },
-  { type: 'spark', to: '/objects/spark', what: 'help.objects.spark.what', when: 'help.objects.spark.when', look: 'help.objects.spark.look' },
+  { type: 'milestone', to: '/objects/milestone', what: 'help.objects.milestone.what', when: 'help.objects.milestone.when', look: 'help.objects.milestone.look' },
+  { type: 'intent', to: '/objects/intent', what: 'help.objects.intent.what', when: 'help.objects.intent.when', look: 'help.objects.intent.look' },
   { type: 'report', to: '/objects/report', what: 'help.objects.research.what', when: 'help.objects.research.when', look: 'help.objects.research.look' },
   { type: 'pitfall', to: '/objects/pitfall', what: 'help.objects.pitfall.what', when: 'help.objects.pitfall.when', look: 'help.objects.pitfall.look' },
   { type: 'friction', to: '/objects/friction', what: 'help.objects.friction.what', when: 'help.objects.friction.when', look: 'help.objects.friction.look' },
@@ -149,8 +149,8 @@ const ENTRY_MAP: { icon: string; to: string; title: LocaleKey; body: LocaleKey }
 
 const OBJECT_ENTRIES: { type: string; to: string }[] = [
   { type: 'goal', to: '/goal' },
-  { type: 'subgoal', to: '/objects/subgoal' },
-  { type: 'spark', to: '/objects/spark' },
+  { type: 'milestone', to: '/objects/milestone' },
+  { type: 'intent', to: '/objects/intent' },
   { type: 'norm', to: '/objects/norm' },
   { type: 'report', to: '/objects/report' },
   { type: 'pitfall', to: '/objects/pitfall' },
@@ -176,17 +176,17 @@ const SYSTEM_MAP: {
     limit: 'help.systems.goalPlanning.limit',
     objects: [
       { to: '/goal', type: 'goal' },
-      { to: '/objects/subgoal', type: 'subgoal' },
+      { to: '/objects/milestone', type: 'milestone' },
     ],
   },
   {
-    key: 'sparkRecord',
-    icon: 'sparkRecord',
-    title: 'help.systems.sparkRecord.title',
-    duty: 'help.systems.sparkRecord.duty',
-    usage: 'help.systems.sparkRecord.usage',
-    limit: 'help.systems.sparkRecord.limit',
-    objects: [{ to: '/objects/spark', type: 'spark' }],
+    key: 'intentRecord',
+    icon: 'intentRecord',
+    title: 'help.systems.intentRecord.title',
+    duty: 'help.systems.intentRecord.duty',
+    usage: 'help.systems.intentRecord.usage',
+    limit: 'help.systems.intentRecord.limit',
+    objects: [{ to: '/objects/intent', type: 'intent' }],
   },
   {
     key: 'workOrder',
@@ -225,7 +225,7 @@ const SYSTEM_MAP: {
     limit: 'help.systems.experience.limit',
     objects: [
       { to: '/objects/pitfall', type: 'pitfall' },
-      { to: '/objects/spark', type: 'spark' },
+      { to: '/objects/intent', type: 'intent' },
     ],
   },
   {

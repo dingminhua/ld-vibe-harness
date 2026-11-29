@@ -88,9 +88,9 @@ export default function Federation() {
                     <div className="grid flex-1 gap-2 px-3.5 py-3">
                       <div className="grid grid-cols-3 gap-2">
                         <div className="rounded-md border border-ldvh-border/60 bg-ldvh-bg/40 px-2.5 py-2">
-                          <p className="ldvh-caption-strong flex items-center gap-1.5"><Sparkles size={12} />{t('federation.sparkOpen')}</p>
+                          <p className="ldvh-caption-strong flex items-center gap-1.5"><Sparkles size={12} />{t('federation.intentOpen')}</p>
                           <p className="mt-0.5 ldvh-stat-value">
-                            {countText(project.sparkOpen)}
+                            {countText(project.intentOpen)}
                           </p>
                         </div>
                         <div className="rounded-md border border-ldvh-border/60 bg-ldvh-bg/40 px-2.5 py-2">
@@ -116,21 +116,21 @@ export default function Federation() {
             </div>
           )}
 
-          {data.crossProjectSparks.length > 0 && (
+          {data.crossProjectIntents.length > 0 && (
             <section className="mt-6 rounded-xl border border-ldvh-border bg-ldvh-panel p-4">
-              <p className="ldvh-section-title">{t('federation.crossSparks')}</p>
+              <p className="ldvh-section-title">{t('federation.crossIntents')}</p>
               <div className="mt-3 grid gap-2">
-                {data.crossProjectSparks.map((spark) => {
-                  const colorKey = resolvedProjectColorKey(spark.color, spark.projectId);
+                {data.crossProjectIntents.map((intent) => {
+                  const colorKey = resolvedProjectColorKey(intent.color, intent.projectId);
                   const color = projectColorVar(colorKey);
                   return (
-                    <div key={`${spark.projectId}/${spark.objectId}`} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-ldvh-border/60 bg-ldvh-bg/40 px-3 py-2">
-                      <span className="ldvh-body min-w-0 flex-1 truncate">{spark.title}</span>
-                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-ldvh-border px-1.5 py-0.5" title={spark.projectId}>
+                    <div key={`${intent.projectId}/${intent.objectId}`} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-ldvh-border/60 bg-ldvh-bg/40 px-3 py-2">
+                      <span className="ldvh-body min-w-0 flex-1 truncate">{intent.title}</span>
+                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-ldvh-border px-1.5 py-0.5" title={intent.projectId}>
                         <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
-                        <span className="ldvh-meta">{spark.projectId}</span>
+                        <span className="ldvh-meta">{intent.projectId}</span>
                       </span>
-                      <span className="ldvh-meta shrink-0">{spark.updatedAt ? formatDateTime(spark.updatedAt) : '—'}</span>
+                      <span className="ldvh-meta shrink-0">{intent.updatedAt ? formatDateTime(intent.updatedAt) : '—'}</span>
                     </div>
                   );
                 })}

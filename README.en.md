@@ -24,7 +24,7 @@ All hosts share one data directory, **`~/.ldvh`** by default, so a goal recorded
 
 ## Seven business systems
 
-Goal planning · Spark capture · Dual-source recall · Gate consultation (pre-action review, post-work review, internal lookup before asking to search the web) · Research absorption · Experience accumulation · Friction write-off.
+Goal planning · Intent capture · Dual-source recall · Gate consultation (pre-action review, post-work review, internal lookup before asking to search the web) · Research absorption · Experience accumulation · Friction write-off.
 
 Four lines of defence: self-check → mechanical verification (controlled writes, read-back, Git Gate) → optional agent review → optional agent re-check.
 

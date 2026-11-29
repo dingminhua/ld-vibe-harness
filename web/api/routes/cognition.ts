@@ -30,7 +30,7 @@ const RECENT_ACTIVITY_WINDOWS: Record<RecentActivityWindow, number> = {
   '3d': 3,
   '7d': 7,
 }
-const SPARK_TERMINAL_STATUSES = new Set(['implemented', 'discarded'])
+const INTENT_TERMINAL_STATUSES = new Set(['implemented', 'discarded'])
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 
 type CognitionIssue = { section: string; code: string; message: string; object_ref?: string }
@@ -103,7 +103,7 @@ interface RecentActivityAttributionUsage {
   count: number
 }
 
-interface SparkHealthBuildItem {
+interface IntentHealthBuildItem {
   object_id: string
   object_uid?: string
   title: string
@@ -259,7 +259,7 @@ function buildRecentActivityItem(
     ...(signature ? { signature } : {}),
     status,
     ...(priorityRank(raw.priority) < 4 && typeof raw.priority === 'string' ? { priority: raw.priority } : {}),
-    ...(type === 'spark' && typeof raw.serves === 'string' && raw.serves.trim() ? { serves: raw.serves } : {}),
+    ...(type === 'intent' && typeof raw.serves === 'string' && raw.serves.trim() ? { serves: raw.serves } : {}),
     ...(type === 'friction' && typeof raw.occurrence === 'object' && raw.occurrence !== null
       ? { occurrence: raw.occurrence as { count?: number; first_at?: string; last_at?: string } }
       : {}),
@@ -325,7 +325,7 @@ function silentDays(updatedAt: unknown, observedAt: number): number | null {
   return Math.floor((observedAt - updatedAtMs) / MILLISECONDS_PER_DAY)
 }
 
-function compareSilentSpark(a: SparkHealthBuildItem, b: SparkHealthBuildItem): number {
+function compareSilentIntent(a: IntentHealthBuildItem, b: IntentHealthBuildItem): number {
   if (a.silent_days !== b.silent_days) return b.silent_days - a.silent_days
   const priorityDifference = priorityRank(a.priority) - priorityRank(b.priority)
   if (priorityDifference !== 0) return priorityDifference
@@ -334,19 +334,19 @@ function compareSilentSpark(a: SparkHealthBuildItem, b: SparkHealthBuildItem): n
   return a.object_id.localeCompare(b.object_id)
 }
 
-export function buildSparkHealth(
+export function buildIntentHealth(
   rawItems: Array<Record<string, unknown>>,
   observedAt: number,
 ) {
   const terminalByStatus = { implemented: 0, discarded: 0 }
   const openByPriority: Record<string, number> = {}
-  const openItems: SparkHealthBuildItem[] = []
+  const openItems: IntentHealthBuildItem[] = []
   let total = 0
   let openTotal = 0
 
   for (const raw of rawItems) {
     const status = typeof raw.status === 'string' ? raw.status : ''
-    if (status !== 'open' && !SPARK_TERMINAL_STATUSES.has(status)) continue
+    if (status !== 'open' && !INTENT_TERMINAL_STATUSES.has(status)) continue
     total += 1
     if (status !== 'open') {
       terminalByStatus[status as keyof typeof terminalByStatus] += 1
@@ -360,7 +360,7 @@ export function buildSparkHealth(
     const days = silentDays(updatedAt, observedAt)
     if (days === null) continue
     const signature = getLatestChangeLogSignature(raw.change_log)
-    const item: SparkHealthBuildItem = {
+    const item: IntentHealthBuildItem = {
       object_id: String(raw.object_id ?? ''),
       ...(typeof raw.object_uid === 'string' ? { object_uid: raw.object_uid } : {}),
       title: String(raw.title ?? raw.object_id ?? ''),
@@ -379,7 +379,7 @@ export function buildSparkHealth(
     openItems.push(item)
   }
 
-  openItems.sort(compareSilentSpark)
+  openItems.sort(compareSilentIntent)
   const terminalTotal = terminalByStatus.implemented + terminalByStatus.discarded
   return {
     total,
@@ -403,25 +403,25 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const project = await requestProject(req)
     const factScope = { worktreeLocator: project.path, governedProjectId: project.id }
 
-    const [pitfallResult, sparkResult, studyResult, frictionResult, normResult, subGoalResult] = await Promise.all([
+    const [pitfallResult, intentResult, studyResult, frictionResult, normResult, milestoneResult] = await Promise.all([
       listObjects('pitfall', undefined, undefined, factScope),
-      listObjects('spark', undefined, undefined, factScope),
+      listObjects('intent', undefined, undefined, factScope),
       listObjects('report', undefined, undefined, factScope),
       listObjects('friction', undefined, undefined, factScope),
       listObjects('norm', undefined, undefined, factScope),
-      listObjects('subgoal', undefined, undefined, factScope),
+      listObjects('milestone', undefined, undefined, factScope),
     ])
     const issues: CognitionIssue[] = []
-    let sparkHealth: ReturnType<typeof buildSparkHealth> | undefined
-    if (!sparkResult.ok || !('data' in sparkResult)) {
-      const message = sparkResult.ok ? 'Spark 列表读取失败' : (sparkResult as { error: string }).error
-      issues.push({ section: 'sparkHealth', code: 'spark_list_unavailable', message })
+    let intentHealth: ReturnType<typeof buildIntentHealth> | undefined
+    if (!intentResult.ok || !('data' in intentResult)) {
+      const message = intentResult.ok ? 'Intent 列表读取失败' : (intentResult as { error: string }).error
+      issues.push({ section: 'intentHealth', code: 'intent_list_unavailable', message })
     } else {
-      const data = sparkResult.data as { items: Array<Record<string, unknown>>; collection_issues?: Array<Record<string, unknown>> }
+      const data = intentResult.data as { items: Array<Record<string, unknown>>; collection_issues?: Array<Record<string, unknown>> }
       for (const issue of Array.isArray(data.collection_issues) ? data.collection_issues : []) {
-        issues.push({ ...toIssue(issue), section: 'sparkHealth' })
+        issues.push({ ...toIssue(issue), section: 'intentHealth' })
       }
-      sparkHealth = buildSparkHealth(data.items, parseTimestamp(generatedAt))
+      intentHealth = buildIntentHealth(data.items, parseTimestamp(generatedAt))
     }
     const builds: InboxBuildItem[] = []
     let acceptedFrictionCount = 0
@@ -456,11 +456,11 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const recentBuilds: RecentActivityBuildItem[] = []
     const recentSources: Array<[ObjectType, typeof pitfallResult]> = [
       ['pitfall', pitfallResult],
-      ['spark', sparkResult],
+      ['intent', intentResult],
       ['report', studyResult],
       ['friction', frictionResult],
       ['norm', normResult],
-      ['subgoal', subGoalResult],
+      ['milestone', milestoneResult],
     ]
     for (const [type, source] of recentSources) {
       if (!source.ok || !('data' in source)) {
@@ -564,15 +564,15 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         modelUsage: recentActivityView.modelUsage,
         environmentUsage: recentActivityView.environmentUsage,
       },
-      ...(sparkHealth ? {
-        sparkHealth: {
-          total: sparkHealth.total,
-          openTotal: sparkHealth.openTotal,
-          terminalTotal: sparkHealth.terminalTotal,
-          terminalByStatus: sparkHealth.terminalByStatus,
-          openByPriority: sparkHealth.openByPriority,
-          openItems: sparkHealth.openItems.map((item) => ({
-            type: 'spark',
+      ...(intentHealth ? {
+        intentHealth: {
+          total: intentHealth.total,
+          openTotal: intentHealth.openTotal,
+          terminalTotal: intentHealth.terminalTotal,
+          terminalByStatus: intentHealth.terminalByStatus,
+          openByPriority: intentHealth.openByPriority,
+          openItems: intentHealth.openItems.map((item) => ({
+            type: 'intent',
             id: item.object_id,
             ...(item.object_uid ? { object_uid: item.object_uid } : {}),
             title: item.title,
@@ -585,7 +585,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
             ...(item.signature !== undefined ? { signature: item.signature } : {}),
             activityCount: item.activity_count,
             silentDays: item.silent_days,
-            typeColor: getTypeColor('spark'),
+            typeColor: getTypeColor('intent'),
             read_status: item.read_status,
             ...(item.field_issues.length > 0 ? { field_issues: item.field_issues } : {}),
             ...(item.unparsed_structures.length > 0 ? { unparsed_structures: item.unparsed_structures } : {}),
@@ -604,7 +604,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
   }
 })
 
-type GoalSubGoal = {
+type GoalMilestone = {
   id: string
   text: string
   status?: string
@@ -627,8 +627,8 @@ type GoalSubGoal = {
   legacy?: boolean
 }
 
-function legacySubGoalAnchors(body: string): Array<{ anchor: string; text: string }> {
-  const sectionMatch = /^##\s*子目标\s*$/m.exec(body)
+function legacyMilestoneAnchors(body: string): Array<{ anchor: string; text: string }> {
+  const sectionMatch = /^##\s*(?:子目标|里程碑)\s*$/m.exec(body)
   if (!sectionMatch) return []
   const rest = body.slice(sectionMatch.index + sectionMatch[0].length)
   const nextH2 = /^##\s/m.exec(rest)
@@ -642,12 +642,12 @@ function legacySubGoalAnchors(body: string): Array<{ anchor: string; text: strin
   return out
 }
 
-async function readSubGoalProjection(
+async function readMilestoneProjection(
   project: { path: string },
   legacy: Array<{ anchor: string; text: string }>,
-): Promise<GoalSubGoal[]> {
-  const dir = path.join(project.path, 'ldvh-base', 'subgoals')
-  const rows: GoalSubGoal[] = []
+): Promise<GoalMilestone[]> {
+  const dir = path.join(project.path, 'ldvh-base', 'milestones')
+  const rows: GoalMilestone[] = []
   let entries: string[] = []
   try {
     entries = await readdir(dir)
@@ -680,14 +680,14 @@ async function readSubGoalProjection(
       continue
     }
   }
-  rows.sort(compareSubGoalDisplayOrder)
+  rows.sort(compareMilestoneDisplayOrder)
   for (const entry of legacy) {
     rows.push({ id: entry.anchor, text: entry.text, legacy: true })
   }
   return rows
 }
 
-function compareSubGoalDisplayOrder(a: GoalSubGoal, b: GoalSubGoal): number {
+function compareMilestoneDisplayOrder(a: GoalMilestone, b: GoalMilestone): number {
   const ao = typeof a.order === 'number' ? a.order : Number.POSITIVE_INFINITY
   const bo = typeof b.order === 'number' ? b.order : Number.POSITIVE_INFINITY
   if (ao !== bo) return ao - bo
@@ -707,7 +707,7 @@ type GoalRecord =
       raw: Record<string, unknown>
       frontmatterSource: string
       statement: string
-      subGoals: GoalSubGoal[]
+      milestones: GoalMilestone[]
       fieldIssues: Array<{ path: string; reason: 'missing' | 'identity_mismatch'; expected: string; raw_value?: unknown }>
       issues: Array<{ code: string; message: string; path?: string }>
     }
@@ -748,7 +748,7 @@ async function readGoalRecord(project: { path: string }): Promise<GoalRecord> {
     statement = (nextH2 ? stmtSection.slice(0, nextH2.index) : stmtSection).trim()
   }
 
-  const subGoals: GoalSubGoal[] = await readSubGoalProjection(project, legacySubGoalAnchors(body))
+  const milestones: GoalMilestone[] = await readMilestoneProjection(project, legacyMilestoneAnchors(body))
 
   const fieldIssues: Array<{ path: string; reason: 'missing' | 'identity_mismatch'; expected: string; raw_value?: unknown }> = []
   for (const fieldKey of GOAL_REQUIRED_FIELDS) {
@@ -766,7 +766,7 @@ async function readGoalRecord(project: { path: string }): Promise<GoalRecord> {
     raw: { ...meta },
     frontmatterSource,
     statement,
-    subGoals,
+    milestones,
     fieldIssues,
     issues: [],
   }
@@ -801,9 +801,9 @@ router.get('/goal', async (req: Request, res: Response): Promise<void> => {
     const meta = record.raw
     const factScope = { worktreeLocator: project.path, governedProjectId: project.id }
     const servingIndex = await deriveServingWorkIndexForScope(factScope)
-    const subGoalsWithServing = record.subGoals.map((sg) => {
+    const milestonesWithServing = record.milestones.map((sg) => {
       if (typeof sg.object_uid !== 'string' || sg.object_uid === '') return sg
-      const derived = servingIndex.bySubGoal.get(sg.object_uid) ?? []
+      const derived = servingIndex.byMilestone.get(sg.object_uid) ?? []
       return {
         ...sg,
         serving_work: derived,
@@ -817,7 +817,7 @@ router.get('/goal', async (req: Request, res: Response): Promise<void> => {
         title: typeof meta.title === 'string' ? meta.title : '',
         status: typeof meta.status === 'string' ? meta.status : 'active',
         statement: record.statement,
-        sub_goals: subGoalsWithServing,
+        milestones: milestonesWithServing,
         created_at: typeof meta.created_at === 'string' ? meta.created_at : undefined,
         change_log: Array.isArray(meta.change_log) ? meta.change_log : [],
         canonical_path: 'ldvh-base/goal.md',

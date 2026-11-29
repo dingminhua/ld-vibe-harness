@@ -981,16 +981,16 @@ input::-moz-focus-inner {
     line-height: 24px;
 }
 
-.ldvh-research-node-content.ldvh-spark-reading-prose .ldvh-inline-markdown,
-.ldvh-research-node-content.ldvh-spark-reading-prose .ldvh-inline-markdown :where(p, li) {
+.ldvh-research-node-content.ldvh-intent-reading-prose .ldvh-inline-markdown,
+.ldvh-research-node-content.ldvh-intent-reading-prose .ldvh-inline-markdown :where(p, li) {
   line-height: 26px;
 }
 
-.ldvh-research-node-content.ldvh-spark-reading-prose .ldvh-inline-markdown :where(ul, ol) + p {
+.ldvh-research-node-content.ldvh-intent-reading-prose .ldvh-inline-markdown :where(ul, ol) + p {
   margin-top: 12px;
 }
 
-.ldvh-research-node-content.ldvh-spark-reading-prose .ldvh-inline-markdown :where(ul > li)::before {
+.ldvh-research-node-content.ldvh-intent-reading-prose .ldvh-inline-markdown :where(ul > li)::before {
   top: 12px;
 }
 

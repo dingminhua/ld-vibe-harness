@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { ServingWorkItem } from '@/utils/api';
-import { summarizeServingSparkProgress, type ServingSparkProgress } from '@/utils/servingSparkProgress';
+import { summarizeServingIntentProgress, type ServingIntentProgress } from '@/utils/servingIntentProgress';
 
-export default function ServingSparkProgressBar({
+export default function ServingIntentProgressBar({
   rows,
   unreadable,
   progressLabel,
@@ -30,7 +30,7 @@ export default function ServingSparkProgressBar({
     unavailableTitle: string;
   };
 }) {
-  const progress: ServingSparkProgress = summarizeServingSparkProgress(rows, unreadable);
+  const progress: ServingIntentProgress = summarizeServingIntentProgress(rows, unreadable);
 
   if (variant === 'inline' && inlineLabels !== undefined) {
     return (
@@ -109,7 +109,7 @@ function InlineBar({
   unknownStatusLabel,
   labels,
 }: {
-  progress: ServingSparkProgress;
+  progress: ServingIntentProgress;
   progressLabel: string;
   unknownStatusLabel: (count: number) => string;
   labels: {

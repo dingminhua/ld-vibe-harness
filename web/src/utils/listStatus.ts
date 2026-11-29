@@ -1,10 +1,10 @@
 
-const DEFAULT_ACTIVE_TYPES = new Set(['pitfall', 'report', 'norm', 'subgoal']);
+const DEFAULT_ACTIVE_TYPES = new Set(['pitfall', 'report', 'norm', 'milestone']);
 
 export const ALL_STATUS_PARAM = 'all';
 
 export function getDefaultListStatus(type: string): string | null {
-  if (type === 'spark') return 'open';
+  if (type === 'intent') return 'open';
   if (type === 'friction') return 'open';
   return DEFAULT_ACTIVE_TYPES.has(type) ? 'active' : null;
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { subGoalUid, testSignature, withTemp } from "./helpers.mjs";
+import { milestoneUid, testSignature, withTemp } from "./helpers.mjs";
 
 const TEST_SIGNATURE = testSignature();
 import {
@@ -39,12 +39,12 @@ created_at: 2026-09-10T12:00:00+08:00
 
 LDVH 框架的总体目标。
 
-## 子目标
+## 里程碑
 
-SG-1 第一条子目标。
-SG-2 第二条子目标。
+SG-1 第一条里程碑。
+SG-2 第二条里程碑。
 SG-3 框架效能目标。
-SG-4 第四条子目标。
+SG-4 第四条里程碑。
 `;
 
 async function createInformsTargetFixture(factSourceRoot, uid) {
@@ -171,7 +171,7 @@ test("create: serves 已退出闭集，带该字段一律被机械拒绝（26 §
     await writeFile(join(root, "goal.md"), GOAL_MD_FIXTURE, "utf8");
     const result = await createFrictionObject({
       factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), serves: subGoalUid(3) },
+      frontmatterDraft: { ...validFrontmatterDraft(), serves: milestoneUid(3) },
       bodyMarkdown: validBodyMarkdown(validFrontmatterDraft()),
       sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
     });
@@ -338,10 +338,10 @@ async function seedInformsTarget(root, uid) {
 }
 
 async function seedAnchorTarget(root, uid) {
-  await mkdir(join(root, "sparks"), { recursive: true });
+  await mkdir(join(root, "intents"), { recursive: true });
   await writeFile(
-    join(root, "sparks", `spark-${uid}.md`),
-    `---\nobject_uid: ${uid}\nfact_type_key: spark\ntitle: 归因目标\nstatus: open\ncreated_at: "2026-10-01T00:00:00.000Z"\n---\n\n# 归因目标\n`,
+    join(root, "intents", `intent-${uid}.md`),
+    `---\nobject_uid: ${uid}\nfact_type_key: intent\ntitle: 归因目标\nstatus: open\ncreated_at: "2026-10-01T00:00:00.000Z"\n---\n\n# 归因目标\n`,
     "utf8",
   );
 }
@@ -2168,7 +2168,7 @@ test("paired-with: 目标在 pitfalls/ 但 fact_type_key 不是 pitfall → 拒�
     await mkdir(join(root, "pitfalls"), { recursive: true });
     await writeFile(
       join(root, "pitfalls", `pitfall-${wrongUid}.md`),
-      `---\nobject_uid: ${wrongUid}\nfact_type_key: spark\ntitle: 放错目录的载体\n---\n\n## 当前理解\nx\n`,
+      `---\nobject_uid: ${wrongUid}\nfact_type_key: intent\ntitle: 放错目录的载体\n---\n\n## 当前理解\nx\n`,
       "utf8",
     );
     const created = await createFrictionObject({

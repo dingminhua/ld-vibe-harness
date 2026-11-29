@@ -4,21 +4,21 @@ import { useI18n } from '@/i18n/context';
 import { getTypeSurfaceTint } from '@/utils/typeSurface';
 import { getObjectStatusLocale } from '@/i18n/locales';
 import type { ServingWorkItem } from '@/utils/api';
-import ServingSparkProgressBar from '@/components/ServingSparkProgressBar';
-import SubGoalOrderBadge from '@/components/SubGoalOrderBadge';
+import ServingIntentProgressBar from '@/components/ServingIntentProgressBar';
+import MilestoneOrderBadge from '@/components/MilestoneOrderBadge';
 import {
   FACT_ASSOCIATION_ROWS_LIST_CLASS,
   FACT_ASSOCIATION_ROWS_ZONE_CLASS,
   FactAssociationCardRow,
   groupServingWorkByType,
-  SUB_GOAL_ASSOCIATION_PREVIEW_LIMIT,
+  MILESTONE_ASSOCIATION_PREVIEW_LIMIT,
 } from '@/components/FactAssociationRows';
 import { LDVH_WARN_SURFACE_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
 
 
-export function SubGoalCriterionSurface({
+export function MilestoneCriterionSurface({
   criterion,
-  type = 'subgoal',
+  type = 'milestone',
 }: {
   criterion: string;
   type?: string;
@@ -37,7 +37,7 @@ export function SubGoalCriterionSurface({
   );
 }
 
-export function SubGoalDisclosureButton({
+export function MilestoneDisclosureButton({
   expanded,
   onToggle,
   label,
@@ -66,7 +66,7 @@ export function SubGoalDisclosureButton({
   );
 }
 
-export function SubGoalServingWorkZone({
+export function MilestoneServingWorkZone({
   rows,
   unreadable,
   showProgress = true,
@@ -81,7 +81,7 @@ export function SubGoalServingWorkZone({
   const [expandedTypes, setExpandedTypes] = useState<ReadonlySet<string>>(() => new Set());
   const unreadableTypes = unreadable ?? [];
 
-  const sparkRows = rows.filter((row) => row.type === 'spark');
+  const intentRows = rows.filter((row) => row.type === 'intent');
   const groups = groupServingWorkByType(rows);
   const isEmpty = groups.length === 0;
 
@@ -89,7 +89,7 @@ export function SubGoalServingWorkZone({
     return (
       <section onClick={(event) => event.stopPropagation()} className={FACT_ASSOCIATION_ROWS_ZONE_CLASS}>
         <p className={`ldvh-meta rounded-md border ${LDVH_WARN_SURFACE_CLASS} px-2 py-1.5 ${LDVH_WARN_TITLE_CLASS}`}>
-          {t('objectList.subGoalServingEmpty')}
+          {t('objectList.milestoneServingEmpty')}
         </p>
       </section>
     );
@@ -99,10 +99,10 @@ export function SubGoalServingWorkZone({
     <section onClick={(event) => event.stopPropagation()} className={`${FACT_ASSOCIATION_ROWS_ZONE_CLASS} flex flex-col gap-1.5`}>
       {groups.map((group) => {
         const expanded = expandedTypes.has(group.type);
-        const hidden = Math.max(0, group.rows.length - SUB_GOAL_ASSOCIATION_PREVIEW_LIMIT);
-        const visible = expanded ? group.rows : group.rows.slice(0, SUB_GOAL_ASSOCIATION_PREVIEW_LIMIT);
+        const hidden = Math.max(0, group.rows.length - MILESTONE_ASSOCIATION_PREVIEW_LIMIT);
+        const visible = expanded ? group.rows : group.rows.slice(0, MILESTONE_ASSOCIATION_PREVIEW_LIMIT);
         return (
-          <div key={group.type} data-subgoal-serving-type={group.type}>
+          <div key={group.type} data-milestone-serving-type={group.type}>
             { }
             <div className={FACT_ASSOCIATION_ROWS_LIST_CLASS}>
               {visible.map((association, index) => (
@@ -116,7 +116,7 @@ export function SubGoalServingWorkZone({
             </div>
             { }
             {(hidden > 0 || expanded) && (
-              <SubGoalDisclosureButton
+              <MilestoneDisclosureButton
                 expanded={expanded}
                 onToggle={() => setExpandedTypes((current) => {
                   const next = new Set(current);
@@ -125,22 +125,22 @@ export function SubGoalServingWorkZone({
                   return next;
                 })}
                 label={expanded
-                  ? t('objectList.subGoalServingCollapse')
-                  : t('objectList.subGoalServingExpand', { count: String(hidden) })}
+                  ? t('objectList.milestoneServingCollapse')
+                  : t('objectList.milestoneServingExpand', { count: String(hidden) })}
                 className="mt-0.5"
               />
             )}
             { }
-            {group.type === 'spark' && showProgress && (
+            {group.type === 'intent' && showProgress && (
               <div className="mt-1">
-                <ServingSparkProgressBar
-                  rows={sparkRows}
+                <ServingIntentProgressBar
+                  rows={intentRows}
                   unreadable={unreadableTypes}
-                  progressLabel={t('objectList.subGoalSparkProgress')}
-                  emptyLabel={t('objectList.subGoalSparkProgressEmpty')}
-                  allDiscardedLabel={t('objectList.subGoalSparkProgressAllDiscarded')}
-                  unavailableLabel={t('objectList.subGoalSparkProgressUnavailable')}
-                  unknownStatusLabel={(count) => t('objectList.subGoalSparkProgressUnknown', { count: String(count) })}
+                  progressLabel={t('objectList.milestoneIntentProgress')}
+                  emptyLabel={t('objectList.milestoneIntentProgressEmpty')}
+                  allDiscardedLabel={t('objectList.milestoneIntentProgressAllDiscarded')}
+                  unavailableLabel={t('objectList.milestoneIntentProgressUnavailable')}
+                  unknownStatusLabel={(count) => t('objectList.milestoneIntentProgressUnknown', { count: String(count) })}
                   variant={progressVariant}
                 />
               </div>
@@ -150,14 +150,14 @@ export function SubGoalServingWorkZone({
       })}
       {unreadableTypes.length > 0 && (
         <p className={`ldvh-meta rounded-md border ${LDVH_WARN_SURFACE_CLASS} px-2 py-1.5 ${LDVH_WARN_TITLE_CLASS}`}>
-          {t('objectList.subGoalServingUnreadable')}：{unreadableTypes.join('；')}
+          {t('objectList.milestoneServingUnreadable')}：{unreadableTypes.join('；')}
         </p>
       )}
     </section>
   );
 }
 
-export function SubGoalRowChips({
+export function MilestoneRowChips({
   order,
   status,
   children,
@@ -169,10 +169,10 @@ export function SubGoalRowChips({
   const { locale } = useI18n();
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <SubGoalOrderBadge value={order} />
+      <MilestoneOrderBadge value={order} />
       {status && status !== 'active' && (
-        <span className="ldvh-chip-sm shrink-0" data-subgoal-status={status}>
-          {getObjectStatusLocale('subgoal', status, locale)}
+        <span className="ldvh-chip-sm shrink-0" data-milestone-status={status}>
+          {getObjectStatusLocale('milestone', status, locale)}
         </span>
       )}
       {children}

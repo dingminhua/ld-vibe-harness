@@ -437,7 +437,7 @@ test("validateResearchRelations rejects v4 legacy target ids and legacy triples"
   assert.ok(!legacy.ok);
   assert.ok(legacy.issues.some((i) => i.includes("canonical UUID")));
   const triple = validateResearchRelations({
-    relations: [{ relation_key: "informs", target: { object_id: "study-01M0SPKT43E1", fact_type_key: "spark", title: "x" } }],
+    relations: [{ relation_key: "informs", target: { object_id: "study-01M0SPKT43E1", fact_type_key: "intent", title: "x" } }],
   }, null);
   assert.ok(!triple.ok);
   assert.ok(triple.issues.some((i) => i.includes("target.object_uid")));
