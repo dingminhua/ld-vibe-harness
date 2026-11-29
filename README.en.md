@@ -76,6 +76,12 @@ Without `--apply`, `host setup` is a dry run.
 - **Pages**: Focus (project/branch switcher), 7 fact-type views, Directory, Changes, Commits, Diagnostics (`~/.ldvh/ldvh/gate-events.jsonl` & friction counters), Settings (native OS folder picker & review/assist toggles), and a redesigned 5-chapter Help guide (`/help`).
 - **Prebuilt API**: `pnpm run build:dsh` outputs precompiled `web/api-js` and `web/shared-js` for instant startup.
 
+| Focus Overview (Goal / Milestones / Recent Activity) | Structured Facts Board (7 Fact Types) |
+| :---: | :---: |
+| ![Focus Overview](docs/screenshots/01-focus.png) | ![Structured Facts Board](docs/screenshots/02-facts.png) |
+| **Diagnostics & Gate Events** | **5-Chapter Interactive Help Guide** |
+| ![Diagnostics](docs/screenshots/03-diagnostics.png) | ![Help Guide](docs/screenshots/04-help.png) |
+
 ## Controlled commits & unified signing
 
 - Exposes **36 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`.

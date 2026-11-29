@@ -103,6 +103,12 @@ node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-r
 - **核心页面**：聚焦（项目/分支两级视角）、七类事实对象看板、目录、变更、提交、诊断（直读 `~/.ldvh/ldvh/gate-events.jsonl` 与摩擦观察进度）、设置（支持跨平台系统原生目录选择框与把关/积累开关）以及全新 5 章节帮助手册（`/help`）。
 - **预编译直跑**：前端构建产物包含 `web/api-js` 与 `web/shared-js` 预编译后端，免实时转译启动。
 
+| 聚焦总览（Goal / Milestone / 事实概览） | 结构化事实看板（七类对象管理） |
+| :---: | :---: |
+| ![聚焦总览](docs/screenshots/01-focus.png) | ![结构化事实看板](docs/screenshots/02-facts.png) |
+| **诊断与事件账（Hook / Gate Events）** | **五章节交互式帮助手册** |
+| ![诊断与事件账](docs/screenshots/03-diagnostics.png) | ![帮助手册](docs/screenshots/04-help.png) |
+
 ## 受控提交与统一署名
 
 - 仓库提供 **36 个模型可见 MCP 工具**（含只读路由自查工具 `ldvh_session_signature`）及 app-only 隧道工具 `ldvh_app_api_proxy`。

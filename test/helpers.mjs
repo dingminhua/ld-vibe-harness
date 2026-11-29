@@ -192,9 +192,19 @@ export async function seedMilestones(factSourceRoot, anchors = ["SG-1", "SG-2"],
 
 export const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
+const CORPUS_DIRS = [
+	"ldvh-base",
+	"ldvh-base/milestones",
+	"ldvh-base/intents",
+	"ldvh-base/norms",
+	"ldvh-base/pitfalls",
+	"ldvh-base/frictions",
+	"specs",
+];
+
 export async function missingCorpus(root = repoRoot) {
 	const missing = [];
-	for (const rel of ["ldvh-base", "specs"]) {
+	for (const rel of CORPUS_DIRS) {
 		const dir = join(root, rel);
 		let names = [];
 		try {

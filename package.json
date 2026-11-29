@@ -63,7 +63,6 @@
     "rules",
     "specs",
     "assets/ldvh-plugin-icon-128.png",
-    "assets/ldvh-plugin-icon-64.png",
     "web/dist",
     "web/api-js",
     "web/shared-js",

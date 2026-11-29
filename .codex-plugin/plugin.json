@@ -26,6 +26,11 @@
     "brandColor": "#10B981",
     "composerIcon": "./assets/ldvh-plugin-icon-128.png",
     "logo": "./assets/ldvh-plugin-icon-128.png",
-    "screenshots": []
+    "screenshots": [
+      "./docs/screenshots/01-focus.png",
+      "./docs/screenshots/02-facts.png",
+      "./docs/screenshots/03-diagnostics.png",
+      "./docs/screenshots/04-help.png"
+    ]
   }
 }
