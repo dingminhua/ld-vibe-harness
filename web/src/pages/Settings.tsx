@@ -3,12 +3,14 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  FolderOpen,
   FolderPlus,
   RefreshCw,
   ShieldAlert,
   Trash2,
   Wrench,
 } from 'lucide-react';
+import DirectoryPickerModal from '@/components/DirectoryPickerModal';
 import PageHeader from '@/components/PageHeader';
 import { useI18n } from '@/i18n/context';
 import { PROJECT_COLOR_KEYS, projectColorVar, type ProjectColorKey } from '@/shared/projectColors';
@@ -32,6 +34,7 @@ interface RuntimeInfo {
   dataDir?: string;
   port?: number;
   pid?: number;
+  platform?: string;
 }
 
 interface GovernedProjectEntry {
@@ -96,6 +99,7 @@ export default function Settings() {
   const [inspectSummary, setInspectSummary] = useState<string | null>(null);
   const [busyProject, setBusyProject] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const notify = useCallback((kind: 'ok' | 'error', text: string) => {
     setFeedback({ kind, text });
@@ -161,10 +165,10 @@ export default function Settings() {
     reloadProjects();
   };
 
-  const handleInspectCandidate = async () => {
-    const trimmed = newPath.trim();
+  const handleInspectCandidate = async (overridePath?: string) => {
+    const trimmed = (overridePath ?? newPath).trim();
     if (!trimmed) {
-      notify('error', isEn ? 'Please enter a local Git repository path.' : '请先输入本地 Git 仓库绝对路径。');
+      notify('error', isEn ? 'Please enter or select a local Git repository path.' : '请先输入或选择本地 Git 仓库绝对路径。');
       return;
     }
     setBusyProject('__inspect__');
@@ -487,7 +491,7 @@ export default function Settings() {
           <div>
             <h2 className="ldvh-section-title">{isEn ? 'Local Service Status' : '本地服务状态'}</h2>
             <p className="ldvh-caption mt-0.5">
-              {isEn ? 'Served by Antigravity LDVH local loopback daemon.' : '由 Antigravity LDVH 本地回环服务承载。'}
+              {isEn ? 'Served by LDVH local service.' : '由 LDVH 本地服务承载。'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -643,13 +647,28 @@ export default function Settings() {
               <label className="ldvh-caption block mb-1">
                 {isEn ? 'Local Git Repository Root (Absolute Path)' : '本地 Git 仓库根目录（绝对路径）'}
               </label>
-              <input
-                type="text"
-                value={newPath}
-                onChange={(e) => setNewPath(e.target.value)}
-                placeholder={isEn ? 'e.g. D:\\Projects\\my-repo' : '例如：D:\\Projects\\my-repo'}
-                className="w-full rounded-md border border-ldvh-border bg-ldvh-panel px-3 py-1.5 font-mono text-xs text-ldvh-text-primary focus:border-ldvh-accent focus:outline-none"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newPath}
+                  onChange={(e) => setNewPath(e.target.value)}
+                  placeholder={
+                    runtime.platform === 'win32'
+                      ? (isEn ? 'e.g. D:\\Projects\\my-repo' : '例如：D:\\Projects\\my-repo')
+                      : (isEn ? 'e.g. /Users/you/Projects/my-repo' : '例如：/Users/you/Projects/my-repo')
+                  }
+                  className="min-w-0 flex-1 rounded-md border border-ldvh-border bg-ldvh-panel px-3 py-1.5 font-mono text-xs text-ldvh-text-primary focus:border-ldvh-accent focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={busyProject !== null}
+                  onClick={() => setPickerOpen(true)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-ldvh-border bg-ldvh-panel px-3 py-1.5 text-xs font-medium text-ldvh-text-primary hover:border-ldvh-accent/60 disabled:opacity-50"
+                >
+                  <FolderOpen size={13} />
+                  {isEn ? 'Browse…' : '选择目录'}
+                </button>
+              </div>
             </div>
             <div>
               <label className="ldvh-caption block mb-1">
@@ -795,6 +814,22 @@ export default function Settings() {
           )}
         </div>
       </section>
+
+      <DirectoryPickerModal
+        open={pickerOpen}
+        initialPath={newPath}
+        apiRoot={API_ROOT}
+        isEn={isEn}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(pickedPath) => {
+          setPickerOpen(false);
+          setNewPath(pickedPath);
+          if (!newId.trim()) {
+            setNewId(deriveProjectIdFromPath(pickedPath));
+          }
+          void handleInspectCandidate(pickedPath);
+        }}
+      />
     </div>
   );
 }

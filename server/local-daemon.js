@@ -268,6 +268,7 @@ export async function startLocalDaemon({
                 dataDir: dataPath(),
                 port: actualPort,
                 pid: process.pid,
+                platform: process.platform,
               },
             });
           } catch (error) {
