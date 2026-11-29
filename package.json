@@ -2,7 +2,7 @@
   "name": "ld-vibe-harness",
   "displayName": "LD Vibe Harness (LDVH)",
   "version": "0.1.0",
-  "description": "LD Vibe Harness（LDVH）是 LaoDing 基于长期 AI 协作开发经验所作的探索：对齐 Vibe、协调 Coding，为 Human 与 AI 协同推进长期项目提供清晰边界、可靠依据与可复用的经验、规则和能力（支持 Antigravity / Codex / Claude Code / DSH）。",
+  "description": "对齐 Vibe，协调 Coding——让长期 AI 编程不跑偏、不失控、越做越稳。通过随仓库演进的七类结构化事实源（Goal/Milestone/Intent/Norm/Report/Pitfall/Friction）、每轮动手前双源自动召回、高风险人工门禁、可选独立代理审查与复核、Git Gate 终闸及本地/远程 Web 看板，让 Human 与 AI 的协作边界清晰、依据可靠、持续接续（支持 Antigravity / Codex / DSH / Claude Code）。",
   "keywords": [
     "ldvh",
     "ld-vibe-harness",

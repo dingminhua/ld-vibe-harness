@@ -4,7 +4,7 @@
 
 <h1 align="center">LDVH · LD Vibe Harness</h1>
 
-<p align="center"><b>Align the vibe, coordinate the coding — an open-source multi-host governance harness for AI-assisted programming.</b></p>
+<p align="center"><b>Align the vibe, coordinate the coding — keep long-running AI projects on track, under control, continuous, and steadily more reliable.</b></p>
 
 <p align="center">
   <a href="README.md">简体中文</a> ·

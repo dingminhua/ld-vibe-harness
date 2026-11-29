@@ -4,7 +4,7 @@
 
 <h1 align="center">LDVH · LD Vibe Harness</h1>
 
-<p align="center"><b>对齐 Vibe，协调 Coding —— 开源的多宿主 AI 协作治理框架。</b></p>
+<p align="center"><b>对齐 Vibe，协调 Coding —— 让长期 AI 编程不跑偏、不失控、不断档、越做越稳。</b></p>
 
 <p align="center">
   <a href="README.en.md">English</a> ·

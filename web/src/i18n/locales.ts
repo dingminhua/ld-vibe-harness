@@ -750,7 +750,7 @@ export function getObjectStatusHint(type: string, status: string, locale: string
 
 export const UI_LOCALES = {
   zh: {
-    'logo.tagline': '让 Vibe Coding 更高效、更稳定、更可控',
+    'logo.tagline': '对齐 Vibe，协调 Coding——让长期 AI 编程不跑偏、不失控、越做越稳',
 
     'nav.cognition': '聚焦',    'nav.projectFiles': '目录',
     'nav.pitfalls': '经验',
@@ -1532,7 +1532,7 @@ export const UI_LOCALES = {
 
   },
   en: {
-    'logo.tagline': 'Making Vibe Coding more efficient, stable, and controllable',
+    'logo.tagline': 'Align the vibe, coordinate the coding — keep long-running AI projects on track, under control, and steadily more reliable',
 
     'nav.cognition': 'Focus',    'nav.projectFiles': 'Directory',
     'nav.pitfalls': 'Pitfalls',
