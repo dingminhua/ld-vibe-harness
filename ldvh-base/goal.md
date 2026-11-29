@@ -1,0 +1,17 @@
+---
+goal_key: project-goal
+title: LDVH：随 Git 演进的 AI 协作事实源与工程护栏
+status: active
+created_at: 2026-11-29T23:33:17.641Z
+change_log:
+  - at: 2026-11-29T23:33:17.641Z
+    provider: antigravity
+    model: gemini-4-hydrogen-medium
+    summary: 受控创建 Goal 对象（项目初始化对话）
+---
+
+# 项目目标
+
+## 目标陈述
+
+把项目目标、里程碑、意图、规范、报告、踩坑经验与摩擦账本落盘为随 Git 演进的结构化事实（ldvh-base/）；用轻量索引召回、高风险人工门禁、零上下文子代理审查复核与 Git Gate 约束 AI 编程（支持 Antigravity / Codex / DSH / Claude Code）。
