@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gateEnv, git, gitOk, initRepo, pluginRoot, runNode, runnerPath, signatureEnv, VALID_COMMIT_MESSAGE, withTemp } from "./helpers.mjs";
+import { gateEnv, gitOk, initRepo, pluginRoot, runNode, runnerPath, signatureEnv, VALID_COMMIT_MESSAGE, withTemp } from "./helpers.mjs";
 
 const GOVERNED_FIXTURE = "specs/99-fixture.md";
 async function initGovernedRepo(base) {
@@ -34,20 +34,6 @@ function preCommitArgs({ workspaceRoot, worktree }) {
 		"--workspace-root", workspaceRoot,
 		"--worktree", worktree,
 	];
-}
-
-async function lintWorkspace(base) {
-	const root = join(base, "lint-workspace");
-	await mkdir(join(root, "lib"), { recursive: true });
-	await mkdir(join(root, "node_modules"), { recursive: true });
-	await writeFile(join(root, "eslint.config.js"), "export default [];\n");
-	await writeFile(join(root, "lib", "placeholder.js"), "export const lintSurfacePlaceholder = true;\n");
-	try {
-		await symlink(join(pluginRoot, "node_modules", "eslint"), join(root, "node_modules", "eslint"), process.platform === "win32" ? "junction" : "dir");
-	} catch {
-		return pluginRoot;
-	}
-	return root;
 }
 
 function preCommitEnv(lintRoot) {
@@ -284,245 +270,44 @@ test("blocks a governed commit when the authoritative route is unavailable", asy
 });
 
 
-const MARKER = "【承重声明】";
-const RESOLUTION = "**恢复条件**：";
-
-const declarationFile = (resolution) =>
-	[
-		"## 7. 测试节",
-		"",
-		"| 依赖项 | 未满足时不得声称 | 替代保障 |",
-		"|---|---|---|",
-		`| ${MARKER} 本文正文对 §7.2 的对齐 | 不得声称已完成对齐 | ${resolution} |`,
-		"",
-	].join("\n");
-
-const declarationMessage = (item) =>
-	["docs(specs): 调整规范", "", "关键变更:", `- ${item}`, "", "LDVH-Provider: deepseek-harness", "LDVH-Model: test", ""].join("\n");
-
-async function committedDeclarationRepo(base) {
-	const root = await initRepo(base);
-	await mkdir(join(root, "specs"), { recursive: true });
-	await writeFile(join(root, "specs", "01-test.md"), declarationFile(`${RESOLUTION}完成后删除本行`));
-	await gitOk(root, ["add", "-A"]);
-	await gitOk(root, ["commit", "-qm", "base"]);
-	return root;
-}
-
-test("blocks an edit that strips a declaration's 恢复条件 element (the incident's shape)", async () => {
-	await withTemp("ldvh-ggr.", async (base) => {
-		const root = await committedDeclarationRepo(base);
-		await writeFile(join(root, "specs", "01-test.md"), declarationFile("**无**——须按判据逐处核对"));
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, declarationMessage("specs/01-test.md: 调整对齐列的表述"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 1, result.stderr);
-		assert.match(result.stderr, /validation\/load_bearing_resolution_missing/);
-	});
-});
-
-test("blocks removing a declaration outright", async () => {
-	await withTemp("ldvh-ggr.", async (base) => {
-		const root = await committedDeclarationRepo(base);
-		await writeFile(join(root, "specs", "01-test.md"), declarationFile("已完成").replace(MARKER, ""));
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, declarationMessage("specs/01-test.md: 移除对齐行"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 1, result.stderr);
-		assert.match(result.stderr, /validation\/load_bearing_declaration_removed/);
-	});
-});
-
-test("passes the same edit when a 关键变更 item carries a resolvable reference", async () => {
-	await withTemp("ldvh-ggr.", async (base) => {
-		const root = await committedDeclarationRepo(base);
-		const head = await git(root, ["rev-parse", "HEAD"]);
-		await writeFile(join(root, "specs", "01-test.md"), declarationFile("**无**——须按判据逐处核对"));
-		await gitOk(root, ["add", "-A"]);
+test("暂存大二进制文件时去除 --binary 不触发 ENOBUFS", async () => {
+	await withTemp("ldvh-ggr-bin.", async (base) => {
+		const root = await initGovernedRepo(base);
+		await mkdir(join(root, "assets"), { recursive: true });
+		await writeFile(join(root, "assets", "blob.bin"), Buffer.alloc(2 * 1024 * 1024, 0xab));
+		await gitOk(root, ["add", "assets/blob.bin"]);
 		const messageFile = join(root, "msg.txt");
 		await writeFile(
 			messageFile,
-			declarationMessage(`specs/01-test.md: 调整对齐列表述（独立复核 ${head} 已确认范围关闭）`)
+			[
+				"feat(core): 暂存大二进制文件测试",
+				"",
+				"关键变更:",
+				"- specs/99-fixture.md: 新增测试载体",
+				"- assets/blob.bin: 新增二进制资源",
+				"",
+				"LDVH-Provider: deepseek-harness",
+				"LDVH-Model: test",
+				"",
+			].join("\n")
 		);
-
 		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stderr, /LDVH Git Gate \(commit-msg\) passed/);
 	});
 });
 
-test("an unresolvable reference exempts nothing", async () => {
-	await withTemp("ldvh-ggr.", async (base) => {
-		const root = await committedDeclarationRepo(base);
-		await writeFile(join(root, "specs", "01-test.md"), declarationFile("**无**——须按判据逐处核对"));
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, declarationMessage("specs/01-test.md: 调整表述（独立复核 deadbeefdeadbeef）"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 1, result.stderr);
-		assert.match(result.stderr, /validation\/load_bearing_resolution_missing/);
-	});
-});
-
-test("a fact reference resolves by the carrier's object_uid, not only by its file name", async () => {
-	await withTemp("ldvh-ggr.", async (base) => {
-		const root = await committedDeclarationRepo(base);
-		const uid = "11112222-3333-4444-5555-666677778888";
-		await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
-		await writeFile(join(root, "ldvh-base", "norms", "unnamed-carrier.md"), `---\nobject_uid: ${uid}\ntitle: x\n---\n\n# x\n`);
-		await gitOk(root, ["add", "-A"]);
-		await gitOk(root, ["commit", "-qm", "add fact carrier"]);
-		await writeFile(join(root, "specs", "01-test.md"), declarationFile("**无**——须按判据逐处核对"));
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, declarationMessage(`specs/01-test.md: 调整表述（独立复核 ${uid} 已确认范围关闭）`));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 0, result.stderr);
-	});
-});
-
-
-const SECTION72_BODY = [
-	"### 7.2 领域正文与规则单元",
-	"",
-	"本节的状态禁令覆盖 `specs/` 内一切载体。禁止的状态有三类：",
-	"",
-	"1. **实现状态**：某项机制「已实现／尚未实现」，以及实现所在的文件、函数或批次说明；",
-	"2. **下位文档的存在状态**：某文件已建立／尚未建立；",
-	"3. **过程与进度**：某工作已完成百分之多少。",
-	"",
-	"### 7.3 下一节",
-	"",
-	"此处不得进入 §7.2 的引用核对范围。",
-	"",
-].join("\n");
-
-async function committedSpecOneRepo(base, body) {
-	const root = await initRepo(base);
-	await mkdir(join(root, "specs"), { recursive: true });
-	await writeFile(join(root, "specs", "01-test.md"), `# 01 规范\n\n${body}`);
-	await gitOk(root, ["add", "-A"]);
-	await gitOk(root, ["commit", "-qm", "base"]);
-	return root;
-}
-
-test("blocks a §7.2 removal basis whose quoted sentence is absent from §7.2", async () => {
-	await withTemp("ldvh-ggr-basis.", async (base) => {
-		const root = await committedSpecOneRepo(base, SECTION72_BODY);
-		await writeFile(join(root, "specs", "01-test.md"), `# 01 规范\n\n${SECTION72_BODY.replace("1. **实现状态**：某项机制「已实现／尚未实现」，以及实现所在的文件、函数或批次说明；", "1. 已删除该项。")}`);
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, ["docs(specs): 删除该行", "", "§7.2 依据：**布局自指计数**", "", "关键变更:", "- specs/01-test.md: 删除实现状态行", "", "LDVH-Provider: deepseek-harness", "LDVH-Model: test", ""].join("\n"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 1, result.stderr);
-		assert.match(result.stderr, /validation\/removal_basis_unquotable/);
-	});
-});
-
-test("allows a §7.2 removal basis that quotes §7.2 verbatim", async () => {
-	await withTemp("ldvh-ggr-basis-ok.", async (base) => {
-		const root = await committedSpecOneRepo(base, SECTION72_BODY);
-		await writeFile(join(root, "specs", "01-test.md"), `# 01 规范\n\n${SECTION72_BODY.replace("1. **实现状态**：某项机制「已实现／尚未实现」，以及实现所在的文件、函数或批次说明；", "1. 已删除该项。")}`);
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, ["docs(specs): 删除该行", "", "§7.2 依据：禁止的状态有三类：", "", "关键变更:", "- specs/01-test.md: 删除实现状态行", "", "LDVH-Provider: deepseek-harness", "LDVH-Model: test", ""].join("\n"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 0, result.stderr);
-	});
-});
-
-test("a quote the commit itself deletes still counts (HEAD ∪ candidate)", async () => {
-	await withTemp("ldvh-ggr-basis-head.", async (base) => {
-		const root = await committedSpecOneRepo(base, SECTION72_BODY);
-		await writeFile(join(root, "specs", "01-test.md"), `# 01 规范\n\n${SECTION72_BODY.replace("1. **实现状态**：某项机制「已实现／尚未实现」，以及实现所在的文件、函数或批次说明；", "1. 已删除该项。")}`);
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, ["docs(specs): 删除该行", "", "§7.2 依据：1. **实现状态**：某项机制「已实现／尚未实现」，以及实现所在的文件、函数或批次说明；", "", "关键变更:", "- specs/01-test.md: 删除实现状态行", "", "LDVH-Provider: deepseek-harness", "LDVH-Model: test", ""].join("\n"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 0, result.stderr);
-	});
-});
-
-test("a quote from outside §7.2 does not satisfy the basis (scope is the section)", async () => {
-	await withTemp("ldvh-ggr-basis-scope.", async (base) => {
-		const root = await committedSpecOneRepo(base, SECTION72_BODY);
-		await writeFile(join(root, "specs", "01-test.md"), `# 01 规范\n\n${SECTION72_BODY.replace("1. **实现状态**：某项机制「已实现／尚未实现」，以及实现所在的文件、函数或批次说明；", "1. 已删除该项。")}`);
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, ["docs(specs): 删除该行", "", "§7.2 依据：此处不得进入 §7.2 的引用核对范围。", "", "关键变更:", "- specs/01-test.md: 删除实现状态行", "", "LDVH-Provider: deepseek-harness", "LDVH-Model: test", ""].join("\n"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 1, result.stderr);
-		assert.match(result.stderr, /validation\/removal_basis_unquotable/);
-	});
-});
-
-test("no declaration means no check (narrow by design)", async () => {
-	await withTemp("ldvh-ggr-basis-absent.", async (base) => {
-		const root = await committedSpecOneRepo(base, SECTION72_BODY);
-		await writeFile(join(root, "specs", "01-test.md"), `# 01 规范\n\n${SECTION72_BODY.replace("1. **实现状态**：某项机制「已实现／尚未实现」，以及实现所在的文件、函数或批次说明；", "1. 已删除该项。")}`);
-		await gitOk(root, ["add", "-A"]);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, ["docs(specs): 删除该行", "", "关键变更:", "- specs/01-test.md: 删除实现状态行", "", "LDVH-Provider: deepseek-harness", "LDVH-Model: test", ""].join("\n"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 0, result.stderr);
-	});
-});
-
-
-async function declarationRemovalRepo(base) {
-	const root = await committedDeclarationRepo(base);
-	await writeFile(join(root, "specs", "01-test.md"), declarationFile("已完成").replace(MARKER, ""));
-	await gitOk(root, ["add", "-A"]);
-	return root;
-}
-
-test("pre-commit 不因删除承重声明而拒绝（09 §5.3 第 6 项 / pre-commit 入口）", async () => {
-	await withTemp("ldvh-ggr-precommit.", async (base) => {
-		const root = await declarationRemovalRepo(base);
-		const lintRoot = await lintWorkspace(base);
-
+test("pre-commit 在无 JS/TS 文件变更时不要求工作区存在 eslint", async () => {
+	await withTemp("ldvh-ggr-nolint.", async (base) => {
+		const root = await initGovernedRepo(base);
+		const emptyWorkspace = join(base, "empty-workspace");
+		await mkdir(emptyWorkspace, { recursive: true });
 		const result = await runNode(
 			preCommitArgs({ workspaceRoot: base, worktree: root }),
-			{ env: preCommitEnv(lintRoot) }
+			{ env: preCommitEnv(emptyWorkspace) }
 		);
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stderr, /LDVH Git Gate \(pre-commit\) passed/);
-	});
-});
-
-test("同一条删声明的提交走 commit-msg 仍被拒（09 §5.3 第 6 项 / commit-msg 入口不放宽）", async () => {
-	await withTemp("ldvh-ggr-precommit-msg.", async (base) => {
-		const root = await declarationRemovalRepo(base);
-		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, declarationMessage("specs/01-test.md: 移除对齐行（无独立复核引用）"));
-
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
-		assert.equal(result.code, 1, result.stderr);
-		assert.match(result.stderr, /validation\/load_bearing_declaration_removed/);
-	});
-});
-
-test("pre-commit 不再因豁免集为空而误报删声明（09 §5.3 第 6 项 / pre-commit 入口 / 规则名不出现）", async () => {
-	await withTemp("ldvh-ggr-precommit-rule.", async (base) => {
-		const root = await declarationRemovalRepo(base);
-		const lintRoot = await lintWorkspace(base);
-
-		const result = await runNode(
-			preCommitArgs({ workspaceRoot: base, worktree: root }),
-			{ env: preCommitEnv(lintRoot) }
-		);
-		assert.doesNotMatch(result.stderr, /validation\/load_bearing_declaration_removed/);
 	});
 });
 

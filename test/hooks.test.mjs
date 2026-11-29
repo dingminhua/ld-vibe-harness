@@ -223,7 +223,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       assert.equal(preGoalRead.decision, "allow");
       assert.equal(preGoalRead.overwrite._ldvh_context.humanApprovedViaHook, false);
 
-      // ask_question 200 字符放行、201 字符拒绝
+      // ask_question 200 字符与超过 200 字符的合法提问均放行
       const okAsk = await runHookScript(
         "hooks/pre-tool-use.mjs",
         {
@@ -250,7 +250,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         },
         env,
       );
-      assert.equal(longAsk.decision, "deny");
+      assert.equal(longAsk.decision, "allow");
 
       // 5) run_command 含 git commit 写入 active-git-session.json 并可被 session-signature 读出
       const gitCmd = await runHookScript(
@@ -561,7 +561,7 @@ test("PreToolUse：deny 与 force_ask 都写入事件账（source=hook），allo
     assert.equal(ask.decision, "force_ask");
     const deny = await engine.handlePreToolUse({
       ...base,
-      toolCall: { name: "ask_question", args: { questions: [{ question: "字".repeat(201), options: ["A", "B"] }] } },
+      toolCall: { name: "ask_question", args: { questions: [{ question: "合法问题", detail: "不允许的 detail", options: ["A", "B"] }] } },
     });
     assert.equal(deny.decision, "deny");
 

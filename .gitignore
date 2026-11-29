@@ -1,6 +1,9 @@
 node_modules/
 web/node_modules/
 web/dist/
+web/api-js/
+web/shared-js/
+web/.build-api/
 .DS_Store
 *.log
 *.bak*

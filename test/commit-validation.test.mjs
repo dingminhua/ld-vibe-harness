@@ -8,6 +8,8 @@ import {
 	SIGNATURES,
 	SOURCE_FINGERPRINT,
 	checkKeyChangesAgainstDiff,
+	checkSignatureAgainstRoute,
+	ROUTE_SOURCE_RULE,
 	snapshotIdentity,
 	validateMessage,
 	GATE_RULES,
@@ -1121,3 +1123,41 @@ const SPEC00 = readFileSync(new URL("../specs/00-理念与构成.md", import.met
 
 
 
+
+test("署名校验：缺失署名时提示 ldvh_session_signature，route 不匹配时附带 eventType/seq 与来源规则", () => {
+	const missingMsg = [
+		"feat(core): 测试缺失署名提示",
+		"",
+		"关键变更:",
+		"- test: 测试缺失署名时提示",
+	].join("\n");
+	const missingFindings = validateMessage(missingMsg);
+	const sigMissing = missingFindings.find((f) => f.rule === "validation/signature_trailer_missing");
+	assert.ok(sigMissing, "应检出 validation/signature_trailer_missing");
+	assert.match(sigMissing.message, /ldvh_session_signature/);
+
+	const wrongMsg = [
+		"feat(core): 测试署名不匹配",
+		"",
+		"关键变更:",
+		"- test: 测试署名不匹配",
+		"",
+		"LDVH-Provider: other",
+		"LDVH-Model: other",
+	].join("\n");
+	const mismatch = checkSignatureAgainstRoute(wrongMsg, {
+		ok: true,
+		value: {
+			provider: "google",
+			model: "gemini-2.5-pro",
+			eventType: "assistant_message",
+			seq: 42,
+		},
+	});
+	assert.equal(mismatch.ok, false, "应检出署名不匹配");
+	const providerIssue = mismatch.issues.find((f) => f.rule === "validation/signature_provider_mismatch");
+	assert.ok(providerIssue, "应包含 validation/signature_provider_mismatch");
+	assert.match(providerIssue.message, /assistant_message/);
+	assert.match(providerIssue.message, /seq 42/);
+	assert.match(providerIssue.message, new RegExp(ROUTE_SOURCE_RULE.slice(0, 8)));
+});

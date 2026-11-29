@@ -11,7 +11,6 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
-import PageHeader from '@/components/PageHeader';
 import { useI18n } from '@/i18n/context';
 import { PROJECT_COLOR_KEYS, projectColorVar, type ProjectColorKey } from '@/shared/projectColors';
 import { useProjectScope } from '@/utils/projectContext';
@@ -494,14 +493,14 @@ export default function Settings() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">
-      <PageHeader
-        title={isEn ? 'Settings & Governed Projects' : '设置与管辖项目'}
-        subtitle={
-          isEn
+      <div className="mb-2">
+        <h1 className="ldvh-page-title">{isEn ? 'Settings & Governed Projects' : '设置与管辖项目'}</h1>
+        <p className="ldvh-page-subtitle mt-1">
+          {isEn
             ? 'Configure LDVH recall budget, agent gates, and manage local Git repositories under governance.'
-            : '配置 LDVH 召回预算、代理与把关请示开关，并集中管理受管辖的本地 Git 仓库。'
-        }
-      />
+            : '配置 LDVH 召回预算、代理与把关请示开关，并集中管理受管辖的本地 Git 仓库。'}
+        </p>
+      </div>
 
       {feedback && (
         <div

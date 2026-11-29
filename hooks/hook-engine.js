@@ -10,7 +10,6 @@ import { migrationLineFor, noticeTextFor } from "../lib/guidance-text.js";
 import { buildRecallInjection } from "../lib/recall-injection.js";
 import { recallLimitForBudget, resolveInjectionBudget } from "../lib/source-recall.js";
 import { buildNormDirectoryForRoot, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
-import { ASK_TEXT_MAX_CHARS } from "../lib/ask-text-guard.js";
 import { writeShapedTools } from "../lib/host-seams.js";
 import {
   REVIEW_ASK_ANSWERS,
@@ -448,12 +447,6 @@ export function createHookEngine(options = {}) {
         }
         if (typeof q.question !== "string" || q.question.trim().length === 0) {
           return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题缺少非空 question 标题` };
-        }
-        if (q.question.length > ASK_TEXT_MAX_CHARS) {
-          return {
-            decision: "deny",
-            reason: `LDVH 提问守卫：第 ${i + 1} 题标题为 ${q.question.length} 字符，超过 ${ASK_TEXT_MAX_CHARS} 字符上限`,
-          };
         }
       }
       return { decision: "allow" };

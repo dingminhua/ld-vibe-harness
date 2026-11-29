@@ -113,6 +113,14 @@ export function apply(ctx, config = {}) {
       kind: "prefix",
       path: API_PREFIX,
       handler: async (req, res) => {
+        const connection = webCtx.get?.("connection") ?? ctx.get?.("connection");
+        if (typeof connection?.requestRejection === "function") {
+          const rejection = await connection.requestRejection(req);
+          if (rejection && typeof rejection.statusCode === "number") {
+            json(res, rejection.statusCode, rejection.body ?? { ok: false, error: { code: "FORBIDDEN" } });
+            return;
+          }
+        }
         const path = new URL(req.url ?? "/", "http://ldvh.local").pathname;
         if ((path === `${API_PREFIX}/health`) && (req.method === "GET" || req.method === "HEAD")) {
           json(res, 200, { ok: true, service: "ld-vibe-harness", host: "dsh" });

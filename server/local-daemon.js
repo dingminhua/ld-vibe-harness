@@ -1,5 +1,6 @@
 import http from "node:http";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { networkInterfaces } from "node:os";
@@ -129,6 +130,13 @@ function validateSettingsPatch(raw) {
 }
 
 function resolveWebApiCommand(webRoot) {
+  const builtEntry = join(webRoot, "api-js", "server.js");
+  if (process.env.LDVH_WEB_API_SOURCE !== "1" && existsSync(builtEntry)) {
+    return {
+      exec: process.execPath,
+      argv: ["api-js/server.js"],
+    };
+  }
   try {
     const req = createRequire(join(webRoot, "package.json"));
     const tsxPath = req.resolve("tsx");

@@ -23,11 +23,14 @@ export const VALID_COMMIT_MESSAGE = [
 	"LDVH-Model: test",
 ].join("\n");
 
+const ISOLATED_DATA_DIR = mkdtempSync(join(tmpdir(), "ldvh-isolated-data-"));
+
 export function gateEnv(extra = {}) {
-	const env = { ...process.env };
+	const env = { ...process.env, LDVH_DATA_DIR: ISOLATED_DATA_DIR };
 	delete env.DSH_SESSION_ID;
 	delete env.DSH_SESSION_JSONL;
 	delete env.DSH_HOME;
+	delete env.LDVH_ACTIVE_GIT_SESSION;
 	return { ...env, ...extra };
 }
 

@@ -64,6 +64,28 @@ app.use('/api', (_req: Request, res: Response, next: NextFunction): void => {
   next()
 })
 
+const LOCAL_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+
+function isAllowedHostHeader(rawHost: string): boolean {
+  const clean = rawHost.toLowerCase().replace(/:\d+$/, '')
+  if (LOCAL_HOSTS.has(clean)) return true
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(clean)
+  if (!match) return false
+  const [a, b, c, d] = match.slice(1).map(Number)
+  if ([a, b, c, d].some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+}
+
+app.use('/api', (req: Request, res: Response, next: NextFunction): void => {
+  const host = String(req.headers.host ?? '')
+  const secFetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase()
+  if (!isAllowedHostHeader(host) || secFetchSite === 'cross-site') {
+    res.status(403).json({ ok: false, error: 'forbidden origin' })
+    return
+  }
+  next()
+})
+
 app.use('/api/auth', authRoutes)
 app.use('/api/objects', objectsRoutes)
 app.use('/api/changelog', changelogRoutes)

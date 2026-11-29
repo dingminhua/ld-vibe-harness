@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, RefreshCw } from 'lucide-react';
-import PageHeader from '@/components/PageHeader';
 import ProjectIssuesNotice from '@/components/ProjectIssuesNotice';
 import {
   ObjectCardFrame,
@@ -121,32 +120,27 @@ export default function FederationObjects() {
 
   if (!currentType) {
     return (
-      <div>
-        <PageHeader title={t('federation.objectsTitle')} subtitle={t('federation.unsupportedType')} />
+      <div className="ldvh-empty-state">
+        {t('federation.unsupportedType')}
       </div>
     );
   }
 
   return (
     <div>
-      <PageHeader
-        title={`${t('federation.objectsTitle')} · ${getTypeLabel(currentType, locale)}`}
-        subtitle={t('federation.objectsSubtitle')}
-      >
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={load}
-            className="ldvh-page-toolbar-action"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-            {t('federation.refresh')}
-          </button>
-          {loading && <span className="ldvh-meta">{t('federation.loading')}</span>}
-          {!loading && <span className="ldvh-meta">{`${visibleItems.length} / ${items.length}`}</span>}
-        </div>
-      </PageHeader>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={loading}
+          onClick={load}
+          className="ldvh-page-toolbar-action"
+        >
+          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+          {t('federation.refresh')}
+        </button>
+        {loading && <span className="ldvh-meta">{t('federation.loading')}</span>}
+        {!loading && <span className="ldvh-meta">{`${visibleItems.length} / ${items.length}`}</span>}
+      </div>
 
       {projects.length > 0 && (
         <div className="mb-4">

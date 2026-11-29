@@ -22,23 +22,15 @@ function validQuestion(overrides = {}) {
 }
 
 
-test("纯校验器：恰好 200 字符通过（边界包含）", () => {
-  const q = "字".repeat(200);
-  assert.equal(validateAskText(validQuestion({ question: q })).ok, true);
-});
-
-test("纯校验器：201 字符被拒，且不截断不改写", () => {
-  const q = "字".repeat(201);
-  const r = validateAskText(validQuestion({ question: q }));
-  assert.equal(r.ok, false);
-  assert.match(r.reason, /201/);
-  assert.match(r.reason, /不会截断|不截断|重发/);
-});
-
-test("纯校验器：UTF-16 码元计量，全 emoji 标题按 .length 超限必拒", () => {
-  const q = "\u{1F600}".repeat(200);
-  assert.equal(q.length, 400);
-  assert.equal(validateAskText(validQuestion({ question: q })).ok, false);
+test("纯校验器：长标题与多字节 emoji 标题均放行（不再设 200 字符上限）", () => {
+  const q200 = "字".repeat(200);
+  const q201 = "字".repeat(201);
+  const q500 = "字".repeat(500);
+  const emoji = "\u{1F600}".repeat(200);
+  assert.equal(validateAskText(validQuestion({ question: q200 })).ok, true);
+  assert.equal(validateAskText(validQuestion({ question: q201 })).ok, true);
+  assert.equal(validateAskText(validQuestion({ question: q500 })).ok, true);
+  assert.equal(validateAskText(validQuestion({ question: emoji })).ok, true);
 });
 
 test("纯校验器：题内出现 detail 字段被拒（宿主会静默丢弃，审核必须拦）", () => {
@@ -117,9 +109,9 @@ test("tools.guard：管辖会话里畸形提请被拒（返回字符串）", () 
   assert.match(denial, /fail-closed/);
 });
 
-test("tools.guard：管辖会话里超长标题被拒", () => {
+test("tools.guard：管辖会话里超过 200 字符的合法提问放行", () => {
   const guard = guardOf(createHostSeams());
-  assert.match(guard(execAt("/p", validQuestion({ question: "字".repeat(201) }))), /200/);
+  assert.equal(guard(execAt("/p", validQuestion({ question: "字".repeat(201) }))), undefined);
 });
 
 test("tools.guard：格式良好的短提问放行（不误伤）", () => {
@@ -166,14 +158,13 @@ test("seams.ask：畸形服务提请被拒绝，宿主 ask 根本没被调用", 
   assert.equal(called, 0, "fail-closed：不得先把畸形提请发给宿主");
 });
 
-test("seams.ask：超长标题被拒绝且宿主未被调用", () => {
-  let called = 0;
-  const seams = serviceSeam(async () => { called += 1; return { answers: [] }; });
-  assert.throws(
-    () => seams.ask(validQuestion({ question: "字".repeat(201) })),
-    /200/,
-  );
-  assert.equal(called, 0);
+test("seams.ask：超过 200 字符的合法提问放行并送达宿主", async () => {
+  let seen = null;
+  const seams = serviceSeam(async (r) => { seen = r; return { answers: [] }; });
+  const longText = "字".repeat(201);
+  await seams.ask(validQuestion({ question: longText }));
+  assert.ok(seen !== null);
+  assert.equal(seen.questions[0].question, longText);
 });
 
 test("seams.ask：格式良好的提请放行并送达宿主", async () => {

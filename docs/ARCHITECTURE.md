@@ -31,7 +31,7 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 | 交付方式 | 本仓库承载 |
 | :--- | :--- |
 | AI 工作引导 | `rules/AGENTS.md`、`skills/`、`PreInvocation` 注入文本、`agents/` |
-| 确定性工具 | `server/mcp-server.js` 暴露的 35 个 MCP 工具、`cli/ldvh.mjs` |
+| 确定性工具 | `server/mcp-server.js` 暴露的 36 个 MCP 工具、`cli/ldvh.mjs` |
 | Web 呈现 | `web/` 看板与 `/ldvh/settings` 设置页，经 `server/local-daemon.js` 承载 |
 | Git 机械守护 | 受管辖仓库内的 `commit-msg` / `pre-commit` Git Gate |
 
@@ -97,7 +97,7 @@ ldvh host setup   --host <antigravity|codex|dsh> [--apply] [--target PATH]
 
 ### 3.2 三清理（已移除的历史包袱）
 
-1. 删除 `ldvh_probe_host_automation`、`ldvh_inspect_loaded_modules`、`ldvh_collect_subagent_results` 三个工具，工具总数由 38 降至 35。
+1. 删除 `ldvh_probe_host_automation`、`ldvh_inspect_loaded_modules`、`ldvh_collect_subagent_results` 三个工具，工具总数由 38 降至 35（后续新增只读工具 `ldvh_session_signature` 后为 36）。
 2. 删除倒计时自动放行相关设置与文案（`reviewAskTimeoutEnabled`、`reviewAskTimeoutSeconds`），精简把关工具说明。
 3. Web 诊断页不再依赖旧宿主的会话压缩日志与 `zstd`，改读本插件自己的事件账。
 

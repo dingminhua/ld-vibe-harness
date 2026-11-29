@@ -21,7 +21,7 @@ async function initTempGitRepo(rootDir) {
   await execFileAsync("git", ["commit", "-m", "chore: init"], { cwd: rootDir });
 }
 
-test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装、Goal 读写与 Intent Human Gate", async () => {
+test("MCP Server 端到端闭环：36 工具列表、管辖判定、CLI 安装、Goal 读写与 Intent Human Gate", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-mcp-e2e-"));
   const dataDir = join(sandbox, "plugin-data");
   const projectDir = join(sandbox, "demo-repo");
@@ -45,13 +45,25 @@ test("MCP Server 端到端闭环：35 工具列表、管辖判定、CLI 安装�
     await client.connect(transport);
 
     const listRes = await client.listTools();
-    assert.equal(listRes.tools.length, 35, `预期恰好 35 个工具，实际 ${listRes.tools.length}`);
+    assert.equal(listRes.tools.length, 36, `预期恰好 36 个工具，实际 ${listRes.tools.length}`);
     const names = new Set(listRes.tools.map((tool) => tool.name));
     for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results"]) {
       assert.equal(names.has(removed), false, `${removed} 已被清理，不应再出现`);
     }
     assert.ok(names.has("ldvh_open_dashboard"), "缺少 ldvh_open_dashboard");
     assert.ok(names.has("ldvh_review_ask"), "缺少 ldvh_review_ask");
+    assert.ok(names.has("ldvh_session_signature"), "缺少 ldvh_session_signature");
+
+    const sigRes = await client.callTool({
+      name: "ldvh_session_signature",
+      arguments: {
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro", providerName: "google" },
+      },
+    });
+    assert.ok(!sigRes.isError, "ldvh_session_signature 不应报错");
+    const sigText = sigRes.content?.map((c) => c.text).join("\n") ?? "";
+    assert.match(sigText, /provider:/);
+    assert.match(sigText, /model:/);
     for (const op of ["read", "list", "precheck_create", "write"]) {
       assert.ok(names.has(`ldvh_intent_${op}`), `缺少 ldvh_intent_${op}`);
       assert.ok(names.has(`ldvh_milestone_${op}`), `缺少 ldvh_milestone_${op}`);

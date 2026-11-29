@@ -426,10 +426,14 @@ export async function fetchObjects(
     collection_issues?: FactListProblem[];
     statusOptions?: ObjectStatusOption[];
     formOptions?: ObjectStatusOption[];
+    formTotal?: number;
     priorityOptions?: ObjectStatusOption[];
+    priorityTotal?: number;
     servesOptions?: ObjectStatusOption[];
+    servesTotal?: number;
     servesOrders?: Record<string, number>;
     statusTotal?: number;
+    statusDisplayTotal?: number;
   };
 }> {
   const params = new URLSearchParams();

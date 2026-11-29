@@ -10,6 +10,7 @@ import {
 	cleanGitEnvironment,
 	inspectHook,
 	installHook,
+	parseHookPaths,
 	parseManagedHook,
 	renderHook,
 	resolveIdentity,
@@ -448,5 +449,28 @@ test("a content-matching Hook without the executable bit is outdated, not manage
 		assert.equal(after.state, "outdated");
 		assert.match(after.detail, /not executable/);
 		assert.equal((await installHook({ projectRoot: root, runnerPath, workspaceRoot: base })).value.state, "managed");
+	});
+});
+
+test("parseHookPaths 能提取 runnerPath 与 workspaceRoot，路径失效时 inspectHook 判为 outdated", async () => {
+	await withTemp("ldvh-hm-paths.", async (base) => {
+		const root = await initRepo(base);
+		assert.equal((await installHook({ projectRoot: root, runnerPath, workspaceRoot: base })).value.state, "managed");
+		const hookPath = join(root, ".git", "hooks", "commit-msg");
+		const body = await readFile(hookPath, "utf8");
+		const parsed = parseHookPaths(body);
+		assert.equal(parsed.runnerPath, runnerPath, "应解析出 runnerPath");
+		assert.equal(parsed.workspaceRoot, base, "应解析出 workspaceRoot");
+
+		const missingRunner = join(base, "missing-runner.mjs");
+		const renderedBroken = renderHook({
+			hookName: "commit-msg",
+			runnerPath: missingRunner,
+			workspaceRoot: base,
+		});
+		await writeFile(hookPath, renderedBroken, { mode: 0o755 });
+		const inspected = await inspectHook(root);
+		assert.equal(inspected.state, "outdated");
+		assert.match(inspected.detail, /runner no longer exists/);
 	});
 });

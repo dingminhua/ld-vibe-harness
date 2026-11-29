@@ -407,3 +407,62 @@ test("MCP 服务每次工具调用都落事件账，且摩擦观察带会话上�
     await rm(sandbox, { recursive: true, force: true });
   }
 });
+
+test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域网放行、无管辖项目 cognition 返回 503", async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-web-sec-"));
+  const dataDir = join(sandbox, "data");
+  await mkdir(dataDir, { recursive: true });
+  const dataPath = createDataPathResolver(dataDir);
+  const hookEngine = createHookEngine({ dataPath });
+  const daemon = await startLocalDaemon({
+    dataPath,
+    hookEngine,
+    host: "127.0.0.1",
+    port: 0,
+  });
+  try {
+    const base = new URL(daemon.webUrl).origin;
+    const crossSite = await fetch(`${base}/ldvh/api/cognition`, {
+      headers: { "Sec-Fetch-Site": "cross-site" },
+    });
+    assert.equal(crossSite.status, 403, "cross-site 请求应被拒绝");
+
+    const { default: expressApp } = await import("../web/api-js/app.js");
+    const http = await import("node:http");
+    const apiServer = http.createServer(expressApp);
+    await new Promise((resolveListen) => apiServer.listen(0, "127.0.0.1", resolveListen));
+    try {
+      const apiPort = apiServer.address().port;
+      const sendWithHost = (hostHeader) => new Promise((resolveReq, rejectReq) => {
+        const req = http.request({
+          hostname: "127.0.0.1",
+          port: apiPort,
+          path: "/api/cognition",
+          method: "GET",
+          headers: { Host: hostHeader },
+        }, (res) => {
+          res.resume();
+          res.on("end", () => resolveReq(res.statusCode));
+        });
+        req.on("error", rejectReq);
+        req.end();
+      });
+
+      const lanStatus = await sendWithHost("192.168.1.50:3299");
+      assert.notEqual(lanStatus, 403, "私有局域网 IPv4 Host 应放行（不被来源栅栏拦截）");
+
+      const badHostStatus = await sendWithHost("evil.example.com");
+      assert.equal(badHostStatus, 403, "公网恶意 Host 应被拒绝");
+    } finally {
+      await new Promise((resolveClose) => apiServer.close(resolveClose));
+    }
+
+    const cog = await fetch(`${base}/ldvh/api/cognition`);
+    assert.equal(cog.status, 503, "无管辖项目时 /api/cognition 应返回 503");
+    const cogBody = await cog.json();
+    assert.equal(cogBody.exitCode, "governance_unavailable");
+  } finally {
+    await daemon.close();
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

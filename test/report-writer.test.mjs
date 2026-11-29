@@ -1193,3 +1193,67 @@ test("reference: 禁 urls、走内部锚点；create 缺锚点拒绝、带合法
   const back = await readResearchObject({ factSourceRoot: root, objectUid: ok.value.object_uid });
   assert.equal(back.value.frontmatter.report_form, "reference");
 });
+
+test("存量兼容：包含旧字段 serves 的调研报告允许读取校验并在更新时清除", async () => {
+  const draft = {
+    object_uid: "99001122-3344-4555-8666-778899aabbcc",
+    title: "存量 serves 兼容测试",
+    report_form: "research",
+    research_purpose: "验证存量 serves 字段容忍与清除",
+    research_question: "存量 serves 字段是否被平滑兼容与清除？",
+    urls: [{ ref: "https://example.com/spec", title: "测试来源" }],
+    stopping_reason: "no-gain",
+    uncertain: [{ issue: "仅测试", reason: "测试用" }],
+    change_summary: "创建不含 serves 的报告后模拟注入存量 serves",
+  };
+  const bodyText = [
+    "## 研究问题",
+    "存量 serves 字段是否被平滑兼容与清除？",
+    "",
+    "## 输入与边界",
+    "- 仅测试。",
+    "",
+    "## 关键发现",
+    "- 存量读取兼容。",
+    "",
+    "## 未证实与缺口",
+    "- 无。",
+    "",
+    "## 建议",
+    "- 保持平滑清除。",
+    "",
+    "## 后续分流",
+    "- 无需后续操作。",
+  ].join("\n");
+  const created = await createResearchObject({
+    factSourceRoot: root,
+    frontmatterDraft: draft,
+    analysisBody: bodyText,
+    sessionSignature: TEST_SIGNATURE,
+  });
+  assert.ok(created.ok, JSON.stringify(created.error));
+  const objectUid = created.value.object_uid;
+  const filePath = join(root, "reports", `report-${objectUid}.md`);
+  const raw = await readFile(filePath, "utf8");
+  const injected = raw.replace("report_form: research", "report_form: research\nserves: legacy-goal");
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile(filePath, injected, "utf8");
+
+  const readBack = await readResearchObject({ factSourceRoot: root, objectUid });
+  assert.ok(readBack.ok, `存量 serves 应允许读取: ${readBack.error?.message}`);
+  const validated = validateResearchFrontmatter(readBack.value.frontmatter);
+  assert.equal(validated.ok, true, `存量 serves 应通过校验: ${JSON.stringify(validated.errors)}`);
+
+  const updated = await updateResearchObject({
+    factSourceRoot: root,
+    objectUid,
+    expectedFingerprint: readBack.value.fingerprint,
+    frontmatterRemovals: ["serves"],
+    analysisBodyAfter: bodyText,
+    changeSummary: "显式清除存量 serves 字段",
+    sessionSignature: TEST_SIGNATURE,
+  });
+  assert.ok(updated.ok, JSON.stringify(updated.error));
+  const after = await readResearchObject({ factSourceRoot: root, objectUid });
+  assert.equal("serves" in after.value.frontmatter, false, "更新后应已清除 serves 字段");
+});

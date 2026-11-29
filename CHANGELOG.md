@@ -7,8 +7,12 @@
 - `Spark（火花）` → `Intent（意图）`：类型键 `intent`，载体 `ldvh-base/intents/intent-<uid>.md`，工具 `ldvh_intent_{read,list,precheck_create,write}`，规范 `specs/22-Intent-意图.md`；原 Spark 对象里的 `intent` 字段改名为 `purpose`（推进目的）。
 - `SubGoal（子目标）` → `Milestone（里程碑）`：类型键 `milestone`，载体 `ldvh-base/milestones/milestone-<uid>.md`，工具 `ldvh_milestone_{read,list,precheck_create,write}`，规范 `specs/21-Milestone-里程碑.md`。
 - 业务系统「火花记录」→「意图记录」（`specs/31-意图记录系统规范.md`）。
-- 工具总数不变（35）。`goal.md` 里的历史 `## 子目标` 段仍按旧规则只读识别。
+- 工具总数由 35 增至 36（新增只读工具 `ldvh_session_signature`），`goal.md` 里的历史 `## 子目标` 段仍按旧规则只读识别。
 - 升级影响：旧版 `ldvh-base/sparks/`、`ldvh-base/subgoals/` 下的存量对象不会被识别，需手工迁移目录与 `fact_type_key`、`intent` 字段。
+- 同步核心稳定性与体验改进：
+  - 修复 Codex JSON Schema `title` 关键字冲突，取消 `ask-text` 200 字符长度截断限制。
+  - Git Gate 去除 `git diff --cached --binary` 避免大二进制文件 `ENOBUFS`，补充 `parseHookPaths` 失效路径自检、署名来源追踪与 `serves` 存量字段平滑清除。
+  - 看板新增预编译直跑产物（`web/api-js` + `web/shared-js`）、聚焦页项目/分支两级条、分面计数、`/api` 来源安全栅栏（放行本机与私有局域网 IPv4）及无管辖项目 `503` 降级响应。
 
 
 ## 2.0.0
