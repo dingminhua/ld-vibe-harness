@@ -1,7 +1,7 @@
 {
   "version": "0.1.0",
   "name": "ldvh",
-  "description": "对齐 Vibe，协调 Coding——让长期 AI 编程不跑偏、不失控、越做越稳。用随仓库演进的七类结构化事实源锚定目标、规范、意图与经验，每轮动手前自动双源召回，高风险写入强制人工门禁，支持独立代理审方案、复核结果与联网取证，并配 Git Gate 终闸与本地/远程 Web 看板。",
+  "description": "把项目目标、里程碑、意图、规范、调研、踩坑经验与摩擦账本落盘为随 Git 演进的结构化事实（ldvh-base/）；每轮动手前自动双源召回，高风险写入强制 Human 确认，支持零上下文子代理审方案、核结果与联网取证，提交由 Git Gate 校验并附会话签名，配本地/远程 Web 看板。",
   "author": {
     "name": "LaoDing",
     "url": "https://github.com/dingminhua"
@@ -14,8 +14,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "LDVH",
-    "shortDescription": "对齐 Vibe，协调 Coding——让长期 AI 编程不跑偏、不失控、越做越稳",
-    "longDescription": "对齐 Vibe，协调 Coding——为 Human 与 AI 协同推进长期项目打造可落地的工程缰绳。对齐 Vibe：用随仓库演进的 Goal、Milestone、Intent、Norm 锚定项目由来、现状与去向，每轮动手前自动召回相关规范与事实，跨会话、跨宿主不断档；协调 Coding：高风险写入必须经 Human 确认，复杂改动前可派独立零上下文代理审方案、收口前复核结果、遇未知先内查再请示联网取证，踩坑沉淀为可复用 Pitfall、系统阻碍记入 Friction 销账，并由 Git Gate 与统一署名守住提交防线，配合本地与远程 Web 看板让全过程清晰可控。",
+    "shortDescription": "随 Git 演进的 AI 协作事实源与工程护栏：自动召回、人工门禁、独立复核与 Git Gate",
+    "longDescription": "AI 编程的根本矛盾在于：模型推理是概率性的、对话上下文会遗忘和稀释，而长期软件项目需要确定性的依据、边界与接续。LD Vibe Harness（LDVH）在仓库内建立两套权威来源——规范源（specs/）界定边界，事实源（ldvh-base/）沉淀 Goal、Milestone、Intent、Norm、Report、Pitfall、Friction 七类结构化对象——并在执行链上挂接四项机械保障：动手前双源自动召回、高风险操作强制 Human 确认、可选零上下文子代理行动前审查与收口前复核、以及带会话签名的 Git Gate 终闸，同时提供本地与远程 Web 看板，且在 Antigravity、Codex、DSH 与 Claude Code 间共享数据目录。",
     "developerName": "LaoDing",
     "category": "Engineering",
     "capabilities": ["Interactive", "Read", "Write"],

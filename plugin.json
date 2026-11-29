@@ -3,7 +3,7 @@
   "name": "ldvh",
   "displayName": "LDVH",
   "version": "0.1.0",
-  "description": "对齐 Vibe，协调 Coding——让长期 AI 编程不跑偏、不失控、越做越稳。用随仓库演进的七类结构化事实源锚定目标、规范、意图与经验，每轮动手前自动双源召回，高风险写入强制人工门禁，支持独立代理审方案、复核结果与联网取证，并配 Git Gate 终闸与本地/远程 Web 看板。",
+  "description": "把项目目标、里程碑、意图、规范、调研、踩坑经验与摩擦账本落盘为随 Git 演进的结构化事实（ldvh-base/）；每轮动手前自动双源召回，高风险写入强制 Human 确认，支持零上下文子代理审方案、核结果与联网取证，提交由 Git Gate 校验并附会话签名，配本地/远程 Web 看板。",
   "logo": "assets/ldvh-plugin-icon-128.png",
   "author": {
     "name": "LaoDing",

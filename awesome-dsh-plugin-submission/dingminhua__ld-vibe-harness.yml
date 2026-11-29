@@ -3,5 +3,5 @@ name: dingminhua/ld-vibe-harness
 category: workflow
 icon: https://raw.githubusercontent.com/dingminhua/ld-vibe-harness/main/assets/ldvh-plugin-icon-128.png
 description:
-  en: Align the vibe, coordinate the coding—keep long-running AI projects on track, under control, and steadily more reliable. Anchors goals, milestones, intents, norms, research, pitfalls, and frictions in repository-backed facts with automatic dual-source recall before each action, Human Gates for high-risk writes, optional zero-context review/verification/research subagents, Git Gate commit checks, and a local/remote Web dashboard shared across Antigravity, Codex, DSH, and Claude Code.
-  zh: 对齐 Vibe，协调 Coding——让长期 AI 编程不跑偏、不失控、越做越稳。用随仓库演进的七类结构化事实源锚定目标、里程碑、意图、规范、调研、经验与摩擦，每轮动手前自动双源召回，高风险写入强制人工门禁，支持行动前审查、收口前复核与联网取证子代理、Git Gate 受控提交及本地/远程 Web 看板，并跨 Antigravity、Codex、DSH 与 Claude Code 共享数据。
+  en: Persists project goals, milestones, intents, norms, research reports, pitfalls, and frictions as Git-tracked structured facts under ldvh-base/. Runs dual-source recall from specs/ and ldvh-base/ before each action, enforces Human Gates on high-risk writes, supports zero-context subagents for pre-action review, post-work verification, and web research, guards commits with a signed Git Gate, and serves a local/remote Web dashboard sharing ~/.ldvh across Antigravity, Codex, DSH, and Claude Code.
+  zh: 把项目目标、里程碑、意图、规范、调研、踩坑经验与摩擦账本落盘为随 Git 演进的结构化事实（ldvh-base/）；每轮动手前自动从规范源与事实源双源召回，高风险写入强制 Human 确认，支持零上下文子代理审方案、核结果与联网取证，提交由 Git Gate 校验并附会话签名，配本地/远程 Web 看板，跨 Antigravity、Codex、DSH 与 Claude Code 共享数据。
