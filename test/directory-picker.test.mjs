@@ -1,55 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   buildNativePickerCommand,
   isNativePickerCancelError,
-  listLocalDirectories,
   normalizePickedPath,
 } from "../lib/directory-picker.js";
 
-test("listLocalDirectories：列出子目录、识别 .git、过滤隐藏目录并支持 ~ 展开", async () => {
-  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-dir-picker-"));
-  try {
-    await mkdir(join(sandbox, "alpha-repo", ".git"), { recursive: true });
-    await mkdir(join(sandbox, "beta-plain"), { recursive: true });
-    await mkdir(join(sandbox, ".hidden-dir"), { recursive: true });
-    await writeFile(join(sandbox, "plain.txt"), "hello\n", "utf8");
-
-    const listed = await listLocalDirectories({ path: sandbox });
-    assert.equal(listed.ok, true);
-    assert.equal(listed.value.isGitRepo, false);
-    assert.ok(Array.isArray(listed.value.roots) && listed.value.roots.length >= 1);
-    assert.ok(listed.value.parentPath !== null);
-
-    const names = listed.value.entries.map((entry) => entry.name);
-    assert.deepEqual(names, ["alpha-repo", "beta-plain"]);
-    assert.equal(listed.value.entries[0].isGitRepo, true);
-    assert.equal(listed.value.entries[1].isGitRepo, false);
-
-    const withHidden = await listLocalDirectories({ path: sandbox, showHidden: true });
-    assert.equal(withHidden.ok, true);
-    assert.deepEqual(withHidden.value.entries.map((e) => e.name), [".hidden-dir", "alpha-repo", "beta-plain"]);
-
-    const repoSelf = await listLocalDirectories({ path: join(sandbox, "alpha-repo") });
-    assert.equal(repoSelf.ok, true);
-    assert.equal(repoSelf.value.isGitRepo, true);
-
-    const notDir = await listLocalDirectories({ path: join(sandbox, "plain.txt") });
-    assert.equal(notDir.ok, false);
-    assert.equal(notDir.error.code, "not_a_directory");
-
-    const homeListed = await listLocalDirectories({ path: "~" });
-    assert.equal(homeListed.ok, true);
-    assert.equal(homeListed.value.currentPath, homedir());
-  } finally {
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("buildNativePickerCommand：三平台命令与防注入传参格式正确", () => {
+test("buildNativePickerCommand：三平台系统目录选择命令与防注入传参格式正确", () => {
   const mac = buildNativePickerCommand({
     platform: "darwin",
     initialPath: "/Users/alice/My \"Repo\"",

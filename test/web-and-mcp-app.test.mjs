@@ -69,15 +69,7 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
     assert.equal(settingsGetJson.runtime.webUrl, daemon.webUrl);
     assert.equal(settingsGetJson.runtime.platform, process.platform);
 
-    // 3b. 目录浏览器列表接口 & 原生选择器跨站拦截
-    const listDirRes = await fetch(`${origin}/ldvh/api/fs/list-directories?path=${encodeURIComponent(projectDir)}`);
-    assert.equal(listDirRes.status, 200);
-    const listDirJson = await listDirRes.json();
-    assert.equal(listDirJson.ok, true);
-    assert.equal(listDirJson.value.currentPath, projectDir);
-    assert.equal(listDirJson.value.isGitRepo, true);
-    assert.ok(Array.isArray(listDirJson.value.roots) && listDirJson.value.roots.length >= 1);
-
+    // 3b. 系统原生目录选择器跨站拦截
     const evilPick = await fetch(`${origin}/ldvh/api/fs/pick-directory`, {
       method: "POST",
       headers: {

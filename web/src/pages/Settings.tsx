@@ -5,12 +5,12 @@ import {
   ExternalLink,
   FolderOpen,
   FolderPlus,
+  Loader2,
   RefreshCw,
   ShieldAlert,
   Trash2,
   Wrench,
 } from 'lucide-react';
-import DirectoryPickerModal from '@/components/DirectoryPickerModal';
 import PageHeader from '@/components/PageHeader';
 import { useI18n } from '@/i18n/context';
 import { PROJECT_COLOR_KEYS, projectColorVar, type ProjectColorKey } from '@/shared/projectColors';
@@ -99,7 +99,7 @@ export default function Settings() {
   const [inspectSummary, setInspectSummary] = useState<string | null>(null);
   const [busyProject, setBusyProject] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickingDir, setPickingDir] = useState(false);
 
   const notify = useCallback((kind: 'ok' | 'error', text: string) => {
     setFeedback({ kind, text });
@@ -163,6 +163,38 @@ export default function Settings() {
       setDefaultProjectId(String(res.value.defaultProjectId ?? ''));
     }
     reloadProjects();
+  };
+
+  const handlePickDirectory = async () => {
+    setPickingDir(true);
+    setFeedback(null);
+    try {
+      const res = await postJson<{
+        ok?: boolean;
+        value?: { cancelled?: boolean; path?: string | null };
+        error?: { message?: string };
+      }>('/fs/pick-directory', {
+        initialPath: newPath.trim(),
+        title: isEn ? 'Select Local Git Repository Folder' : '选择本地 Git 仓库目录',
+      });
+      if (!res?.ok) {
+        notify('error', res?.error?.message || (isEn ? 'Failed to open system folder dialog.' : '无法打开系统目录选择框，请手动输入绝对路径。'));
+        return;
+      }
+      if (res.value?.cancelled || !res.value?.path) {
+        return;
+      }
+      const pickedPath = res.value.path;
+      setNewPath(pickedPath);
+      if (!newId.trim()) {
+        setNewId(deriveProjectIdFromPath(pickedPath));
+      }
+      void handleInspectCandidate(pickedPath);
+    } catch (error) {
+      notify('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      setPickingDir(false);
+    }
   };
 
   const handleInspectCandidate = async (overridePath?: string) => {
@@ -661,12 +693,12 @@ export default function Settings() {
                 />
                 <button
                   type="button"
-                  disabled={busyProject !== null}
-                  onClick={() => setPickerOpen(true)}
+                  disabled={busyProject !== null || pickingDir}
+                  onClick={() => void handlePickDirectory()}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-ldvh-border bg-ldvh-panel px-3 py-1.5 text-xs font-medium text-ldvh-text-primary hover:border-ldvh-accent/60 disabled:opacity-50"
                 >
-                  <FolderOpen size={13} />
-                  {isEn ? 'Browse…' : '选择目录'}
+                  {pickingDir ? <Loader2 size={13} className="animate-spin" /> : <FolderOpen size={13} />}
+                  {pickingDir ? (isEn ? 'Waiting…' : '等待选择…') : (isEn ? 'Browse…' : '选择目录')}
                 </button>
               </div>
             </div>
@@ -814,22 +846,6 @@ export default function Settings() {
           )}
         </div>
       </section>
-
-      <DirectoryPickerModal
-        open={pickerOpen}
-        initialPath={newPath}
-        apiRoot={API_ROOT}
-        isEn={isEn}
-        onClose={() => setPickerOpen(false)}
-        onSelect={(pickedPath) => {
-          setPickerOpen(false);
-          setNewPath(pickedPath);
-          if (!newId.trim()) {
-            setNewId(deriveProjectIdFromPath(pickedPath));
-          }
-          void handleInspectCandidate(pickedPath);
-        }}
-      />
     </div>
   );
 }
