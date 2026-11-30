@@ -1,9 +1,12 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 export const LDVH_APP_RESOURCE_URI = "ui://ldvh/app.html";
 export const LDVH_APP_MIME_TYPE = "text/html;profile=mcp-app";
+export const MCP_APP_PROXY_BYTE_LIMIT = 2 * 1024 * 1024;
+export const MCP_APP_INLINE_SOFT_LIMIT = Math.floor(1.4 * 1024 * 1024);
 
 const DEFAULT_DIST_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "web", "dist");
 const PACKAGE_VERSION = (() => {
@@ -469,6 +472,42 @@ function buildBridgeScript(safeBaseUrl, safeOrigin) {
 })();`;
 }
 
+function buildCompressedBootstrapHtml({ safeCss, safeJs, bridgeJs }) {
+  const payload = JSON.stringify({ css: safeCss, js: safeJs });
+  const gzBase64 = gzipSync(Buffer.from(payload, "utf8"), { level: 9 }).toString("base64");
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LDVH Cognition Center</title>
+</head>
+<body>
+  <div id="root"></div>
+  <script>${bridgeJs}</script>
+  <script type="module">
+    (async function () {
+      var b64 = ${JSON.stringify(gzBase64)};
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var ds = new DecompressionStream("gzip");
+      var stream = new Blob([bytes]).stream().pipeThrough(ds);
+      var json = await new Response(stream).text();
+      var data = JSON.parse(json);
+      var styleEl = document.createElement("style");
+      styleEl.textContent = data.css || "";
+      document.head.appendChild(styleEl);
+      var scriptEl = document.createElement("script");
+      scriptEl.type = "module";
+      scriptEl.textContent = data.js || "";
+      document.body.appendChild(scriptEl);
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 /**
  * 生成供 Antigravity MCP App 容器加载的单文件自包含 HTML（内联 CSS/JS/资源与 tools/call API 代理桥）。
  */
@@ -513,7 +552,7 @@ export function buildLdvhMcpAppHtml({ webUrl = null, origin = null, distDir = DE
   const safeJs = escapeInlineScript(inlinedJs);
   const bridgeJs = escapeInlineScript(buildBridgeScript(safeBaseUrl, safeOrigin));
 
-  const html = `<!doctype html>
+  let html = `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
@@ -527,6 +566,10 @@ export function buildLdvhMcpAppHtml({ webUrl = null, origin = null, distDir = DE
   <script type="module">${safeJs}</script>
 </body>
 </html>`;
+
+  if (Buffer.byteLength(html, "utf8") > MCP_APP_INLINE_SOFT_LIMIT) {
+    html = buildCompressedBootstrapHtml({ safeCss, safeJs, bridgeJs });
+  }
 
   htmlCache.set(cacheKey, html);
   return html;

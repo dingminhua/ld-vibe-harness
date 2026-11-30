@@ -250,7 +250,11 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     assert.match(content.text, /<style>/);
     assert.match(content.text, /<script type="module">/);
     assert.doesNotMatch(content.text, /\/ldvh\/assets\/ldvh-plugin-icon/);
-    assert.ok(Buffer.byteLength(content.text, "utf8") < 10 * 1024 * 1024, "单文件 HTML 体积不得超过 10 MiB");
+    const serializedBytes = Buffer.byteLength(
+      JSON.stringify({ contents: [{ uri: content.uri, mimeType: content.mimeType, text: content.text }] }),
+      "utf8",
+    );
+    assert.ok(serializedBytes < 1.5 * 1024 * 1024, `JSON-RPC 序列化后体积不得超过 1.5 MiB（实际 ${serializedBytes} 字节），以远离远程代理 2 MiB 硬上限`);
 
     // 4. callTool ldvh_open_dashboard({}) 与 ({ page: "settings" }) 返回真实可访问回环 URL
     const rootCallRes = await client.callTool({

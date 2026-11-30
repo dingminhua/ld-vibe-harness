@@ -21,18 +21,18 @@ const buildStamp = (() => {
   return `${hash} @ ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`;
 })();
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   define: {
     __BUILD_STAMP__: JSON.stringify(buildStamp),
   },
   plugins: [
-    react({
+    react(command === 'serve' ? {
       babel: {
         plugins: [
           'react-dev-locator',
         ],
       },
-    }),
+    } : undefined),
     tsconfigPaths(),
   ],
   resolve: {
@@ -54,4 +54,4 @@ export default defineConfig({
       }
     }
   }
-})
+}))
