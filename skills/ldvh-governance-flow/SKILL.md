@@ -20,8 +20,8 @@ description: LDVH 的把关与积累协作流程：行动前请示是否安排�
 **什么算“复杂任务”**：建立或修改结构性事物、存在多个可选路径的选型、方向可能与既定决策冲突。纯调研取证、纯受控提交、对既有事实对象的受控操作不必问。
 
 **怎么问**：
-1. 调用工具。返回 `decision`：`review`（安排）/ `skip`（不安排）/ `silent`（静默执行，已给派发模板）/ `null`（未取得答复）。
-2. 若工具要求你向 Human 提问，用宿主的 `ask_question`（标题 ≤ 200 字符，不带 `detail`），Human 作答后，用 `record_decision=review|skip` 再调一次 `ldvh_review_ask` 显式留痕。
+1. 调用工具。返回 `decision`：`review`（代理审核/复核）/ `self-review`（主控自审/自查）/ `skip`（直接推进）/ `silent`（静默执行，已给派发模板）/ `null`（未取得答复）。
+2. 若工具要求你向 Human 提问，用宿主的 `ask_question` 原样传入工具返回的 `question` 与三选一 `options`（行动前：`代理审核` / `主控自审` / `直接推进`，收口前：`代理复核` / `主控自查` / `直接推进`；不自行改写题面，不带 `detail`），Human 作答后，用 `record_decision=review|self-review|skip` 再调一次 `ldvh_review_ask` 显式留痕。
 3. 决定安排时，按返回的 `review_template` 派**零上下文**独立子代理：
    - 方案审核：`ldvh-pre-action-reviewer`
    - 结果复核：`ldvh-post-work-reviewer`
