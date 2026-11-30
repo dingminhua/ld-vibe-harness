@@ -1,6 +1,8 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -12,6 +14,7 @@ import {
 	MATCH_TIERS,
 	loadFacts,
 	matchCandidate,
+	recallByFilePaths,
 	recallForAction,
 	resolveSpecsRoot,
 	tokenize,
@@ -2082,5 +2085,139 @@ test("结构命中：声明与「命中理由被截断」解耦（展示位不�
 			`理由被截断时短形态声明仍须存在。实际：${hit.hitReason}`,
 		);
 	});
+});
+
+test("确定性同义词补漏：守门隔离泛词、覆盖单字弱命中截胡、直命中永远排在前面", async () => {
+	const { RECALL_SYNONYM_GROUPS, expandQuerySynonyms } = await import("../lib/recall-synonyms.js");
+	const blocked = new Set([
+		"系统", "机制", "规范", "目标", "问题", "处理", "建议", "推进", "方法", "内容",
+		"结果", "情况", "工作", "任务", "规则", "记录", "项目", "事实", "载体", "条目",
+		"文件", "代码", "报错", "错误", "检查", "验证", "测试", "修改", "更新", "实现",
+	]);
+	const allSyn = expandQuerySynonyms(["commit", "hook", "recall", "pitfall", "friction", "signature"], "受控提交 方向规范 短路径 文件锁", { blockedTokens: blocked });
+	for (const s of allSyn.synonyms) {
+		assert.equal(blocked.has(s), false, `同义词表不得产出泛词：${s}`);
+	}
+	assert.ok(RECALL_SYNONYM_GROUPS.length >= 15);
+	const genericOnly = expandQuerySynonyms(["系统", "机制", "问题", "修改"], "系统机制问题怎么修改", { blockedTokens: blocked });
+	assert.deepEqual(genericOnly.synonyms, [], "全泛词不得扩展出任何同义词");
+
+	const root = await mkdtemp(join(tmpdir(), "ldvh-syn-recall-"));
+	try {
+		await mkdir(join(root, "ldvh-base", "pitfalls"), { recursive: true });
+		await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
+		const uidDirect = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+		const uidSyn = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+		await writeFile(join(root, "ldvh-base", "pitfalls", `pitfall-${uidDirect}.md`), [
+			"---",
+			`object_uid: ${uidDirect}`,
+			"fact_type_key: pitfall",
+			"title: 签名校验在回调时直接匹配成功",
+			"status: active",
+			"scope: 回调签名校验",
+			"created_at: 2026-11-30T00:00:00.000Z",
+			"---",
+			"## 症状",
+			"签名校验直接命中。",
+		].join("\n"), "utf8");
+
+		await writeFile(join(root, "ldvh-base", "pitfalls", `pitfall-${uidSyn}.md`), [
+			"---",
+			`object_uid: ${uidSyn}`,
+			"fact_type_key: pitfall",
+			"title: payment signature verify failure",
+			"status: active",
+			"scope: payment signature",
+			"created_at: 2026-11-30T00:00:00.000Z",
+			"---",
+			"## 症状",
+			"signature mismatch.",
+		].join("\n"), "utf8");
+
+		// 含单字动作词“修”，测试不会截胡同义词补漏，且直命中排在前面
+		const res = await recallForAction({
+			action: "修一下这个签名校验",
+			root,
+			includeCarriers: false,
+			limit: 10,
+		});
+		assert.equal(res.ok, true);
+		const directHit = res.facts.find((f) => f.objectUid === uidDirect);
+		const synHit = res.facts.find((f) => f.objectUid === uidSyn);
+		assert.ok(directHit, "直接字面命中须存在");
+		assert.ok(synHit, "同义词补漏须命中 signature 英文条目（不被单字‘修’弱命中截胡）");
+		assert.equal(synHit.synonymHit, true);
+		assert.match(synHit.hitReason, /同义扩展命中.*→signature/);
+		assert.ok(synHit.hits > 0, "同义词命中 BM25 分数须 > 0");
+		assert.ok(
+			res.facts.indexOf(directHit) < res.facts.indexOf(synHit),
+			"直接字面命中必须排在同义词扩展命中之前",
+		);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("recallByFilePaths：合规无 scope 字段 Norm 正文可命中、通用文件名不误伤、满足 4 条必保项", async () => {
+	const root = await mkdtemp(join(tmpdir(), "ldvh-path-recall-"));
+	try {
+		await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
+		await mkdir(join(root, "ldvh-base", "pitfalls"), { recursive: true });
+		const normUid = "12121212-1212-4121-8121-121212121212";
+		const pitfallUid = "34343434-3434-4343-8343-343434343434";
+
+		// 合规 Norm：frontmatter 不含 scope，路径写在正文里
+		await writeFile(join(root, "ldvh-base", "norms", `norm-${normUid}.md`), [
+			"---",
+			`object_uid: ${normUid}`,
+			"fact_type_key: norm",
+			"title: 支付工具模块修改规范",
+			"status: active",
+			"direction_key: payment-utils-norm",
+			"created_at: 2026-11-30T00:00:00.000Z",
+			"---",
+			"# 支付工具模块修改规范",
+			"## 方向定位与适用范围",
+			"管什么：约束 payment/utils.js 的修改。何时查阅：修改 payment/utils.js 时查阅。",
+		].join("\n"), "utf8");
+
+		await writeFile(join(root, "ldvh-base", "pitfalls", `pitfall-${pitfallUid}.md`), [
+			"---",
+			`object_uid: ${pitfallUid}`,
+			"fact_type_key: pitfall",
+			"title: hookEngine 8.3 短路径坑",
+			"status: active",
+			"scope: hooks/hook-engine.js",
+			"created_at: 2026-11-30T00:00:00.000Z",
+			"---",
+			"## 症状",
+			"路径比对失败。",
+		].join("\n"), "utf8");
+
+		// 触及无关目录下的通用文件名 other/utils.js，不应误命中 payment/utils.js
+		const unrelated = await recallByFilePaths({
+			root,
+			paths: ["other/utils.js", "ldvh-base/goal.md"],
+		});
+		assert.equal(unrelated.shown, 0);
+		assert.equal(unrelated.text, "");
+
+		// 触及 payment/utils.js 与 hooks/hook-engine.js，须同时命中 Norm 与 Pitfall
+		const matched = await recallByFilePaths({
+			root,
+			paths: ["payment/utils.js", "hooks/hook-engine.js"],
+			maxItems: 1,
+		});
+		assert.equal(matched.totalHits, 2);
+		assert.equal(matched.shown, 1);
+		assert.deepEqual(matched.matchedUids, [normUid], "Norm 排第一，被 maxItems=1 裁掉的 Pitfall 不得计入 matchedUids");
+		assert.match(matched.text, /用法（34 §8\.2）/);
+		assert.match(matched.text, new RegExp(`uid=${normUid}`));
+		assert.match(matched.text, /路径上下文命中/);
+		assert.match(matched.text, /另有 1 条路径候选未展开/);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });
 

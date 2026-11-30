@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { buildGoalAnchorForRoot } from "../lib/goal-anchor.js";
 import { buildRecallInjection, classifyEntry } from "../lib/recall-injection.js";
 import { matchRuntimeCarriers } from "../lib/runtime-carrier-reader.js";
-import { recallForAction } from "../lib/source-recall.js";
+import { recallByFilePaths, recallForAction } from "../lib/source-recall.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -54,12 +54,14 @@ async function seedEvalRepo(root) {
     "fact_type_key: norm",
     "title: 禁止直接修改支付网关签名逻辑",
     "status: active",
-    "scope: 修改 src/payment/signature.ts 时必须双人复核",
+    "direction_key: payment-signature-guard",
     "created_at: 2026-11-02T00:00:00.000Z",
     "---",
     "",
-    "## 定位",
-    "所有支付网关签名变更均须经过安全校验。",
+    "# 禁止直接修改支付网关签名逻辑",
+    "",
+    "## 方向定位与适用范围",
+    "管什么：所有支付网关签名变更均须经过安全校验。何时查阅：修改 src/payment/signature.ts 时查阅。",
   ].join("\n"), "utf8");
 
   await writeFile(join(root, "ldvh-base", "pitfalls", "pitfall-33333333.md"), [
@@ -162,9 +164,26 @@ async function runEval() {
     assert.equal(contextOnly.inject, true);
     assert.match(contextOnly.text, /pitfall-33333333/);
 
+    // 场景 6：同义词补漏（用“署名”命中“签名”规则，且标注原词→扩展词）
+    const synEval = await recallForAction({
+      action: "检查 支付 署名 逻辑",
+      root: sandbox,
+      includeCarriers: false,
+      limit: 5,
+    });
+    assert.ok(synEval.facts.some((f) => f.objectUid === "norm-22222222" && f.synonymHit === true));
+
+    // 场景 7：载体条款行号定位 + 合规 Norm 正文路径增量提醒
+    assert.ok((targetedCarrier.carriers[0]?.entries ?? []).every((e) => Number.isInteger(e.startLine) && Number.isInteger(e.endLine)));
+    const pathEval = await recallByFilePaths({
+      root: sandbox,
+      paths: ["src/payment/signature.ts"],
+    });
+    assert.match(pathEval.text, /norm-22222222/);
+
     process.stdout.write(`${JSON.stringify({
       ok: true,
-      scenarios: 5,
+      scenarios: 7,
       genericCarrierHits: genericCarrier.counts.hits,
       targetedCarrierTop: targetedCarrier.carriers[0]?.specKey,
       targetedCarrierHits: targetedCarrier.counts.hits,

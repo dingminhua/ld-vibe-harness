@@ -835,3 +835,148 @@ test("PreInvocation 跨进程冷启动同回合去重，且 Stop 清除后下一
     await rm(sandbox, { recursive: true, force: true });
   }
 });
+
+test("PostToolUse -> PreInvocation 路径增量提醒：同回合去重、新回合重置、纯读取排除、并发不丢路径与 Stop 清理", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-path-hook-");
+  try {
+    const normUid = "77777777-7777-4777-8777-777777777777";
+    const pitfallUid = "88888888-8888-4888-8888-888888888888";
+    await mkdir(join(governedDir, "ldvh-base", "norms"), { recursive: true });
+    await mkdir(join(governedDir, "ldvh-base", "pitfalls"), { recursive: true });
+    await mkdir(join(governedDir, "src", "billing"), { recursive: true });
+
+    await writeFile(join(governedDir, "ldvh-base", "norms", `norm-${normUid}.md`), [
+      "---",
+      `object_uid: ${normUid}`,
+      "fact_type_key: norm",
+      "title: 计费核心模块规范",
+      "status: active",
+      "direction_key: billing-core-norm",
+      "created_at: 2026-11-30T00:00:00.000Z",
+      "---",
+      "# 计费核心模块规范",
+      "## 方向定位与适用范围",
+      "管什么：约束 src/billing/charge.js。何时查阅：改 src/billing/charge.js 时查阅。",
+    ].join("\n"), "utf8");
+
+    await writeFile(join(governedDir, "ldvh-base", "pitfalls", `pitfall-${pitfallUid}.md`), [
+      "---",
+      `object_uid: ${pitfallUid}`,
+      "fact_type_key: pitfall",
+      "title: 批处理路径并发坑",
+      "status: active",
+      "scope: src/billing/batch-7.js",
+      "created_at: 2026-11-30T00:00:00.000Z",
+      "---",
+      "## 症状",
+      "并发写入坑。",
+    ].join("\n"), "utf8");
+
+    const chargeFile = join(governedDir, "src", "billing", "charge.js");
+    await writeFile(chargeFile, "export const charge = () => 1;\n", "utf8");
+    const batchFiles = [];
+    for (let i = 0; i < 8; i += 1) {
+      const f = join(governedDir, "src", "billing", `batch-${i}.js`);
+      await writeFile(f, `export const b${i} = ${i};\n`, "utf8");
+      batchFiles.push(f);
+    }
+    await execFileAsync("git", ["add", "src/billing"], { cwd: governedDir });
+    await execFileAsync("git", ["commit", "-m", "feat: add billing sources"], { cwd: governedDir });
+
+    // 1) 写动作回合开始（未提文件路径，常规召回不命中）
+    await engine.handlePreInvocation({
+      conversationId: "conv-path",
+      cwd: governedDir,
+      lastUserInput: "重构扣费逻辑",
+    });
+
+    // 2) 并发 9 个 PostToolUse(read_file)，测试不会因锁竞争丢路径
+    await Promise.all([
+      engine.handlePostToolUse({
+        conversationId: "conv-path",
+        cwd: governedDir,
+        toolCall: { name: "read_file", args: { Path: chargeFile } },
+      }),
+      ...batchFiles.map((f) => engine.handlePostToolUse({
+        conversationId: "conv-path",
+        cwd: governedDir,
+        toolCall: { name: "read_file", args: { Path: f } },
+      })),
+    ]);
+
+    // 3) 同回合下一次 PreInvocation：须收到 Norm 与 Pitfall 增量提醒
+    const reminded = await engine.handlePreInvocation({
+      conversationId: "conv-path",
+      cwd: governedDir,
+      lastUserInput: "重构扣费逻辑",
+    });
+    const text1 = reminded.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
+    assert.match(text1, /【LDVH 路径上下文提醒/);
+    assert.match(text1, new RegExp(normUid));
+    assert.match(text1, new RegExp(pitfallUid));
+
+    // 4) 同回合再次触及相同文件：同回合去重不重复提醒
+    await engine.handlePostToolUse({
+      conversationId: "conv-path",
+      cwd: governedDir,
+      toolCall: { name: "edit_file", args: { Path: chargeFile } },
+    });
+    const deduped = await engine.handlePreInvocation({
+      conversationId: "conv-path",
+      cwd: governedDir,
+      lastUserInput: "重构扣费逻辑",
+    });
+    assert.deepEqual(deduped, {});
+
+    // 5) 新回合重置：不跨回合沿用去重，新回合开始时可再次注入 normUid
+    const newTurnInit = await engine.handlePreInvocation({
+      conversationId: "conv-path",
+      cwd: governedDir,
+      lastUserInput: "继续完善扣费异常处理",
+    });
+    assert.match(newTurnInit.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", new RegExp(normUid));
+
+    // 6) 纯读取回合不触发路径提醒
+    await engine.handlePreInvocation({
+      conversationId: "conv-readonly",
+      cwd: governedDir,
+      lastUserInput: "查看一下项目目标是什么",
+    });
+    await engine.handlePostToolUse({
+      conversationId: "conv-readonly",
+      cwd: governedDir,
+      toolCall: { name: "read_file", args: { Path: chargeFile } },
+    });
+    const readonlyNext = await engine.handlePreInvocation({
+      conversationId: "conv-readonly",
+      cwd: governedDir,
+      lastUserInput: "查看一下项目目标是什么",
+    });
+    assert.deepEqual(readonlyNext, {});
+
+    // 7) Stop 清理 turn-paths 文件
+    await engine.handleStop({
+      conversationId: "conv-path",
+      cwd: governedDir,
+      terminationReason: "NO_TOOL_CALL",
+    });
+    const { readdir } = await import("node:fs/promises");
+    const leftFiles = await readdir(dataPath("ldvh", "turn-paths")).catch(() => []);
+    assert.ok(leftFiles.length <= 1, "Stop 应清理当前会话的 turn-paths 文件");
+
+    // 8) not_governed 目录下 PostToolUse 不写 turn-paths
+    const outsideDir = join(sandbox, "outside-unmanaged");
+    await mkdir(outsideDir, { recursive: true });
+    const outsideFile = join(outsideDir, "foo.js");
+    await writeFile(outsideFile, "1\n", "utf8");
+    await engine.handlePostToolUse({
+      conversationId: "conv-outside",
+      cwd: outsideDir,
+      toolCall: { name: "read_file", args: { Path: outsideFile } },
+    });
+    const afterOutside = await readdir(dataPath("ldvh", "turn-paths")).catch(() => []);
+    assert.equal(afterOutside.length, leftFiles.length, "not_governed 目录不得写入 turn-paths");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

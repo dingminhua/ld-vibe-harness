@@ -1118,3 +1118,67 @@ test("34 §8.2 第 3 项：用法是否出现须机械可观察（render.usagePr
 		);
 	}
 });
+
+test("runtime-carrier：全量 19 份 plugin-specs/*.yaml 的 LineCounter 行号严格对齐真实文本且不含尾空行", async () => {
+	const { readdir, readFile } = await import("node:fs/promises");
+	const { parseRuntimeCarrier, readRuntimeCarrier } = await import("../lib/runtime-carrier-reader.js");
+	const carrierDir = join(ROOT, "plugin-specs");
+	const files = (await readdir(carrierDir)).filter((f) => /\.ya?ml$/i.test(f)).sort();
+	assert.equal(files.length, 19);
+
+	for (const file of files) {
+		const raw = await readFile(join(carrierDir, file), "utf8");
+		const rawLines = raw.replace(/\r\n?/g, "\n").split("\n");
+		const parsed = parseRuntimeCarrier(raw, { file });
+		assert.equal(parsed.ok, true, `${file} 须解析成功`);
+		for (const req of parsed.carrier.requirements) {
+			assert.ok(Number.isInteger(req.startLine) && Number.isInteger(req.endLine), `${file}#${req.id} 须带起止行号`);
+			assert.ok(req.startLine >= 1 && req.endLine >= req.startLine, `${file}#${req.id} 行号合法`);
+			const startLineText = rawLines[req.startLine - 1];
+			const endLineText = rawLines[req.endLine - 1];
+			assert.match(startLineText, /^\s*-/, `${file}#${req.id} startLine 必须落在序列项 '-' 起始行，实际：${startLineText}`);
+			assert.ok(endLineText.trim().length > 0, `${file}#${req.id} endLine 不得落到空行`);
+			assert.ok(!/^\s*-\s+id:/.test(endLineText), `${file}#${req.id} endLine 不得越界到下一条 - id:`);
+		}
+	}
+
+	const filtered = await readRuntimeCarrier({
+		root: ROOT,
+		specKey: "rule-compliance-recall",
+		requirementIds: ["hit-basis", "non-existent-id"],
+	});
+	assert.equal(filtered.ok, true);
+	assert.deepEqual(filtered.carrier.requirements.map((r) => r.id), ["hit-basis"]);
+	assert.deepEqual(filtered.carrier.missingRequirementIds, ["non-existent-id"]);
+
+	const invalidEmpty = await readRuntimeCarrier({ root: ROOT, specKey: "rule-compliance-recall", requirementIds: [] });
+	assert.equal(invalidEmpty.ok, false);
+});
+
+test("载体条款子行与 renderedFactUids：遵守预算阶梯、不以 '- ' 开头、紧预算自动撤子行且仅记录送达 UID", async () => {
+	for (const budgetBytes of [1200, 1600, 2000, 2400, 4000]) {
+		const r = await buildRecallInjection({
+			userText: "受控提交 git commit 署名规范",
+			projectRoot: ROOT,
+			budgetBytes,
+		});
+		if (r.inject !== true) continue;
+		const bytes = Buffer.byteLength(r.text, "utf8");
+		assert.ok(bytes <= budgetBytes, `budgetBytes=${budgetBytes} 实测 ${bytes} 超出预算`);
+		const lines = r.text.split("\n");
+		const specRows = lines.filter((l) => l.startsWith("- ") && !l.startsWith("- ["));
+		for (const row of specRows) {
+			assert.match(row, /spec_key=/, `'- ' 载体行须带 spec_key=：${row}`);
+		}
+		assert.doesNotMatch(r.text, /heading_path|章节已定位|L3 章节/);
+		assert.ok(Array.isArray(r.result?.render?.renderedFactUids));
+	}
+
+	const generous = await buildRecallInjection({
+		userText: "受控提交 git commit 署名规范",
+		projectRoot: ROOT,
+		budgetBytes: 4000,
+	});
+	assert.equal(generous.inject, true);
+	assert.match(generous.text, / {2}↳ 相关条款：[^\n]+\(L\d+-L\d+\)/);
+});

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat, unlink } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -12,7 +12,7 @@ import { resolveGovernanceScope } from "../lib/governance-scope.js";
 import { buildGuidance } from "../lib/guidance-budget.js";
 import { migrationLineFor, noticeTextFor } from "../lib/guidance-text.js";
 import { buildRecallInjection } from "../lib/recall-injection.js";
-import { recallLimitForBudget, resolveInjectionBudget } from "../lib/source-recall.js";
+import { recallByFilePaths, recallLimitForBudget, resolveInjectionBudget } from "../lib/source-recall.js";
 import { buildNormDirectoryForRoot, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
 import { buildGoalAnchorForRoot, GOAL_ANCHOR_BUDGET_CHARS } from "../lib/goal-anchor.js";
 import { writeShapedTools } from "../lib/host-seams.js";
@@ -234,6 +234,67 @@ function describeRecall(recall) {
   return "**LDVH 常驻索引**：已载入当前项目的规范与经验索引";
 }
 
+function toProjectRelativeSourcePath(targetPath, cwd, projectPath) {
+  if (typeof targetPath !== "string" || targetPath.trim() === "" || typeof projectPath !== "string" || projectPath.trim() === "") {
+    return null;
+  }
+  const realProject = safeRealpathDeep(projectPath);
+  const realTarget = safeRealpathDeep(resolve(cwd || process.cwd(), targetPath));
+  const rel = relative(realProject, realTarget).replace(/\\/g, "/");
+  if (!rel || rel === "." || rel.startsWith("..") || rel.includes(":/") || rel.startsWith("/")) {
+    return null;
+  }
+  if (rel === "ldvh-base" || rel.startsWith("ldvh-base/")) {
+    return null;
+  }
+  return rel;
+}
+
+function turnPathStateFile(dataPath, conversationId) {
+  return dataPath("ldvh", "turn-paths", `${sha256Text(conversationId || "default").slice(0, 16)}.json`);
+}
+
+async function readTurnPathState(file) {
+  try {
+    const raw = await readFile(file, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    if (!Number.isFinite(parsed.at) || (Date.now() - parsed.at) > TURN_STATE_TTL_MS) return null;
+    return {
+      at: parsed.at,
+      readOnlyTurn: parsed.readOnlyTurn === true,
+      pendingPaths: Array.isArray(parsed.pendingPaths) ? parsed.pendingPaths.filter((p) => typeof p === "string") : [],
+      notifiedUids: Array.isArray(parsed.notifiedUids) ? parsed.notifiedUids.filter((u) => typeof u === "string") : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function pruneStaleTurnPathFiles(dir) {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    let checked = 0;
+    const now = Date.now();
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      checked += 1;
+      if (checked > 30) break;
+      const full = join(dir, entry.name);
+      try {
+        const info = await stat(full);
+        if (now - info.mtimeMs > TURN_STATE_TTL_MS) {
+          await unlink(full).catch(() => {});
+        }
+      } catch {
+        // 忽略单个文件清理异常
+      }
+    }
+  } catch {
+    // 目录不存在时忽略
+  }
+}
+
 function sha256Text(text) {
   return createHash("sha256").update(String(text ?? ""), "utf8").digest("hex");
 }
@@ -265,7 +326,7 @@ async function collectGitChangedPaths(root) {
   try {
     const { stdout } = await execFileAsync(
       "git",
-      ["-C", root, "-c", "core.quotepath=false", "status", "--porcelain"],
+      ["-C", root, "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
       { timeout: 200, windowsHide: true, maxBuffer: 256 * 1024 },
     );
     const out = [];
@@ -275,7 +336,10 @@ async function collectGitChangedPaths(root) {
       const arrowIdx = pathPart.indexOf(" -> ");
       if (arrowIdx !== -1) pathPart = pathPart.slice(arrowIdx + 4).trim();
       if (pathPart.startsWith('"') && pathPart.endsWith('"')) pathPart = pathPart.slice(1, -1);
-      if (pathPart) out.push(pathPart.replace(/\\/g, "/"));
+      const normalized = pathPart.replace(/\\/g, "/");
+      if (!normalized || normalized.endsWith("/")) continue;
+      if (normalized === "ldvh-base" || normalized.startsWith("ldvh-base/")) continue;
+      out.push(normalized);
       if (out.length >= 20) break;
     }
     return out;
@@ -372,6 +436,9 @@ export function createHookEngine(options = {}) {
         lastScopeState: null,
         injectedInputs: new Set(),
         editedFiles: new Set(),
+        pendingPaths: new Set(),
+        notifiedUids: new Set(),
+        readOnlyTurn: false,
         errorSignals: 0,
         hadFailureThenEdit: false,
         calledPostWorkAsk: false,
@@ -386,6 +453,9 @@ export function createHookEngine(options = {}) {
 
   function resetTurnSignals(entry) {
     entry.editedFiles = new Set();
+    entry.pendingPaths = new Set();
+    entry.notifiedUids = new Set();
+    entry.readOnlyTurn = false;
     entry.errorSignals = 0;
     entry.hadFailureThenEdit = false;
     entry.calledPostWorkAsk = false;
@@ -406,6 +476,7 @@ export function createHookEngine(options = {}) {
     }
 
     const scope = await resolveGovernanceScope(dataPath, cwd);
+
     const entry = getTurnEntry(conversationId);
     entry.lastScopeState = scope.state;
 
@@ -451,6 +522,7 @@ export function createHookEngine(options = {}) {
     const conversationId = payload.conversationId || "default";
     const lastUserInput = typeof payload.lastUserInput === "string" ? payload.lastUserInput : "";
     const scope = await resolveGovernanceScope(dataPath, cwd);
+
     const entry = getTurnEntry(conversationId);
 
     const blocks = [];
@@ -487,6 +559,77 @@ export function createHookEngine(options = {}) {
       }
     }
     if (lastUserInput.length > 0 && (entry.lastUserInput === lastUserInput || persistedDuplicate)) {
+      const pathFile = turnPathStateFile(dataPath, conversationId);
+      let consumedPaths = [...entry.pendingPaths];
+      let notifiedSet = new Set(entry.notifiedUids);
+      let isReadOnlyTurn = entry.readOnlyTurn === true;
+      entry.pendingPaths.clear();
+      try {
+        await withFileLock(pathFile, async () => {
+          const disk = await readTurnPathState(pathFile);
+          if (disk) {
+            if (disk.readOnlyTurn === true) isReadOnlyTurn = true;
+            for (const p of disk.pendingPaths) consumedPaths.push(p);
+            for (const u of disk.notifiedUids) notifiedSet.add(u);
+            if (disk.pendingPaths.length > 0) {
+              await writeFileAtomic(pathFile, `${JSON.stringify({
+                at: Date.now(),
+                readOnlyTurn: isReadOnlyTurn,
+                pendingPaths: [],
+                notifiedUids: [...notifiedSet],
+              }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+            }
+          }
+        }, { timeoutMs: 2000, staleMs: 5000 });
+      } catch {
+        // 读/消费路径状态失败按 fail-open 放行
+      }
+      consumedPaths = [...new Set(consumedPaths)];
+      if (!isReadOnlyTurn && consumedPaths.length > 0 && scope.project?.path) {
+        try {
+          const pathRecall = await recallByFilePaths({
+            root: scope.project.path,
+            paths: consumedPaths,
+            excludeUids: [...notifiedSet],
+          });
+          if (pathRecall?.text) {
+            for (const uid of pathRecall.matchedUids ?? []) {
+              entry.notifiedUids.add(uid);
+              notifiedSet.add(uid);
+            }
+            try {
+              await withFileLock(pathFile, async () => {
+                const disk = await readTurnPathState(pathFile);
+                const mergedUids = new Set([...(disk?.notifiedUids ?? []), ...notifiedSet]);
+                await writeFileAtomic(pathFile, `${JSON.stringify({
+                  at: Date.now(),
+                  readOnlyTurn: isReadOnlyTurn,
+                  pendingPaths: disk?.pendingPaths ?? [],
+                  notifiedUids: [...mergedUids],
+                }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+              }, { timeoutMs: 2000, staleMs: 5000 });
+            } catch {
+              // 回写已通知 uid 失败不阻断提醒注入
+            }
+            try {
+              await appendGateEvent(dataPath, {
+                tool: "hook:path_recall",
+                status: "completed",
+                codes: [scope.state],
+                detail: `路径增量提醒 ${pathRecall.shown ?? 0} 条`,
+                sessionId: conversationId,
+                cwd,
+                source: "hook",
+              });
+            } catch {
+              // 事件记账失败不阻断
+            }
+            blocks.push(pathRecall.text);
+          }
+        } catch {
+          // 路径增量提醒失败不阻断模型调用
+        }
+      }
       if (blocks.length === 0) return {};
       return {
         injectSteps: [{ systemMessage: { systemMessage: blocks.join("\n\n") } }],
@@ -524,14 +667,14 @@ export function createHookEngine(options = {}) {
 
     const contextPathSet = new Set();
     for (const p of entry.editedFiles) {
-      const rel = relative(scope.project.path, p).replace(/\\/g, "/");
-      if (rel && !rel.startsWith("..")) contextPathSet.add(rel);
+      const rel = toProjectRelativeSourcePath(p, cwd, scope.project.path);
+      if (rel) contextPathSet.add(rel);
     }
     const convObserved = state.observedFiles.get(conversationId);
     if (convObserved) {
       for (const p of convObserved.keys()) {
-        const rel = relative(scope.project.path, p).replace(/\\/g, "/");
-        if (rel && !rel.startsWith("..")) contextPathSet.add(rel);
+        const rel = toProjectRelativeSourcePath(p, cwd, scope.project.path);
+        if (rel) contextPathSet.add(rel);
       }
     }
     for (const p of await collectGitChangedPaths(scope.project.path)) {
@@ -539,6 +682,8 @@ export function createHookEngine(options = {}) {
     }
 
     let recallNote = "";
+    let isReadOnlyTurn = false;
+    let deliveredFactUids = [];
     if (lastUserInput.trim().length > 0) {
       try {
         const recall = await buildRecallInjection({
@@ -548,6 +693,10 @@ export function createHookEngine(options = {}) {
           limit,
           contextPaths: [...contextPathSet],
         });
+        isReadOnlyTurn = recall?.result?.baselineOnlyCause === "excluded-by-34-6";
+        deliveredFactUids = Array.isArray(recall?.result?.render?.renderedFactUids)
+          ? recall.result.render.renderedFactUids
+          : [];
         if (recall?.inject === true && typeof recall.text === "string" && recall.text.trim().length > 0) {
           blocks.push(recall.text.trim());
           recallNote = describeRecall(recall);
@@ -555,6 +704,21 @@ export function createHookEngine(options = {}) {
       } catch {
         // 召回失败不阻断模型调用
       }
+    }
+    entry.readOnlyTurn = isReadOnlyTurn;
+    entry.notifiedUids = new Set(deliveredFactUids);
+    const pathFile = turnPathStateFile(dataPath, conversationId);
+    try {
+      await withFileLock(pathFile, async () => {
+        await writeFileAtomic(pathFile, `${JSON.stringify({
+          at: Date.now(),
+          readOnlyTurn: isReadOnlyTurn,
+          pendingPaths: [],
+          notifiedUids: deliveredFactUids,
+        }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+      }, { timeoutMs: 2000, staleMs: 5000 });
+    } catch {
+      // 写入路径状态失败按 fail-open 不阻断模型调用
     }
 
     try {
@@ -827,6 +991,28 @@ export function createHookEngine(options = {}) {
         } catch {
           // 读取不存在或无法 stat 的路径忽略
         }
+        try {
+          const scope = await resolveGovernanceScope(dataPath, cwd);
+          if (scope.state === "governed" && scope.project?.path) {
+            const relSource = toProjectRelativeSourcePath(targetPath, cwd, scope.project.path);
+            if (relSource) {
+              entry.pendingPaths.add(relSource);
+              const pathFile = turnPathStateFile(dataPath, conversationId);
+              await withFileLock(pathFile, async () => {
+                const disk = await readTurnPathState(pathFile);
+                const merged = [...new Set([...(disk?.pendingPaths ?? []), relSource])].slice(-12);
+                await writeFileAtomic(pathFile, `${JSON.stringify({
+                  at: Date.now(),
+                  readOnlyTurn: disk?.readOnlyTurn ?? entry.readOnlyTurn === true,
+                  pendingPaths: merged,
+                  notifiedUids: disk?.notifiedUids ?? [...entry.notifiedUids],
+                }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+              }, { timeoutMs: 2000, staleMs: 5000 });
+            }
+          }
+        } catch {
+          // 记录待提醒路径失败不阻断工具返回
+        }
       }
       return {};
     }
@@ -964,6 +1150,13 @@ export function createHookEngine(options = {}) {
       }, { timeoutMs: 500, staleMs: 5000 });
     } catch {
       // 清理去重状态失败不阻断结束
+    }
+
+    try {
+      await unlink(turnPathStateFile(dataPath, conversationId)).catch(() => {});
+      await pruneStaleTurnPathFiles(dataPath("ldvh", "turn-paths"));
+    } catch {
+      // 清理路径状态失败不阻断结束
     }
 
     const entry = getTurnEntry(conversationId);

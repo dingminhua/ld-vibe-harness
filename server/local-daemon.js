@@ -40,8 +40,10 @@ const FINGERPRINT_FILES = [
   "lib/capture-notice.js",
   "lib/goal-anchor.js",
   "lib/source-recall.js",
+  "lib/recall-synonyms.js",
   "lib/recall-injection.js",
   "lib/runtime-carrier-reader.js",
+  "lib/progressive-read.js",
 ];
 
 /**
