@@ -38,6 +38,10 @@ const FINGERPRINT_FILES = [
   "hooks/_client.mjs",
   "server/local-daemon.js",
   "lib/capture-notice.js",
+  "lib/goal-anchor.js",
+  "lib/source-recall.js",
+  "lib/recall-injection.js",
+  "lib/runtime-carrier-reader.js",
 ];
 
 /**

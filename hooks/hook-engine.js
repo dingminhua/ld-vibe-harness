@@ -1,7 +1,10 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { createDataPathResolver, readPluginSettings } from "../lib/data-paths.js";
 import { ensureRegistrationCarrier } from "../lib/governed-projects.js";
 import { repairHooksOnStartup } from "../lib/hook-repair.js";
@@ -11,6 +14,7 @@ import { migrationLineFor, noticeTextFor } from "../lib/guidance-text.js";
 import { buildRecallInjection } from "../lib/recall-injection.js";
 import { recallLimitForBudget, resolveInjectionBudget } from "../lib/source-recall.js";
 import { buildNormDirectoryForRoot, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
+import { buildGoalAnchorForRoot, GOAL_ANCHOR_BUDGET_CHARS } from "../lib/goal-anchor.js";
 import { writeShapedTools } from "../lib/host-seams.js";
 import {
   REVIEW_ASK_ANSWERS,
@@ -20,12 +24,15 @@ import {
 } from "../lib/review-ask.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { recordRun } from "../lib/idle-runlog.js";
-import { writeFileAtomic } from "../lib/atomic-write.js";
+import { withFileLock, writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { buildCaptureNotice, resolveCaptureSwitches } from "../lib/capture-notice.js";
 
+const execFileAsync = promisify(execFile);
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const RUNNER_PATH = join(REPO_ROOT, "lib", "git-gate-runner.js");
+const TURN_STATE_TTL_MS = 15 * 60 * 1000;
+const TURN_STATE_MAX_ENTRIES = 20;
 
 const EXTRA_WRITE_TOOLS = new Set([
   "ldvh_register_governed_project",
@@ -216,13 +223,65 @@ function buildAssistSwitchHint(settings) {
 function describeRecall(recall) {
   const result = recall?.result ?? {};
   const facts = Array.isArray(result.facts) ? result.facts.length : 0;
-  const carriers = Array.isArray(result.carriers) ? result.carriers.length : 0;
+  const carriers = Array.isArray(result.runtimeCarriers?.candidates)
+    ? result.runtimeCarriers.candidates.length
+    : (Array.isArray(result.carriers) ? result.carriers.length : 0);
   const specs = Array.isArray(result.specs) ? result.specs.length : 0;
   const rulesCount = carriers + specs;
   if (facts + rulesCount > 0) {
     return `**LDVH 自主召回**：已注入 ${facts} 条事实候选、${rulesCount} 条运行期规则载体`;
   }
   return "**LDVH 常驻索引**：已载入当前项目的规范与经验索引";
+}
+
+function sha256Text(text) {
+  return createHash("sha256").update(String(text ?? ""), "utf8").digest("hex");
+}
+
+function turnStateKey(conversationId, cwd) {
+  return `${conversationId || "default"}|${cwd || ""}`;
+}
+
+async function readTurnStateFile(stateFile) {
+  try {
+    const raw = await readFile(stateFile, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function pruneTurnState(mapObj, now = Date.now()) {
+  const entries = Object.entries(mapObj).filter(([, v]) => (
+    v && typeof v === "object" && typeof v.hash === "string" && Number.isFinite(v.at) && (now - v.at) <= TURN_STATE_TTL_MS
+  ));
+  entries.sort((a, b) => b[1].at - a[1].at);
+  return Object.fromEntries(entries.slice(0, TURN_STATE_MAX_ENTRIES));
+}
+
+async function collectGitChangedPaths(root) {
+  if (typeof root !== "string" || root.trim() === "") return [];
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["-C", root, "-c", "core.quotepath=false", "status", "--porcelain"],
+      { timeout: 200, windowsHide: true, maxBuffer: 256 * 1024 },
+    );
+    const out = [];
+    for (const line of String(stdout ?? "").split(/\r?\n/)) {
+      if (line.length < 4) continue;
+      let pathPart = line.slice(3).trim();
+      const arrowIdx = pathPart.indexOf(" -> ");
+      if (arrowIdx !== -1) pathPart = pathPart.slice(arrowIdx + 4).trim();
+      if (pathPart.startsWith('"') && pathPart.endsWith('"')) pathPart = pathPart.slice(1, -1);
+      if (pathPart) out.push(pathPart.replace(/\\/g, "/"));
+      if (out.length >= 20) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 function resolveCwd(payload) {
@@ -409,8 +468,25 @@ export function createHookEngine(options = {}) {
       };
     }
 
-    // 同回合（相同 lastUserInput）只注入一次，避免多轮 tool loop 反复膨胀上下文
-    if (lastUserInput.length > 0 && entry.lastUserInput === lastUserInput) {
+    const turnStateFile = dataPath("ldvh", "hook-turn-state.json");
+    const inputHash = lastUserInput.length > 0 ? sha256Text(lastUserInput) : "";
+    const stateKey = turnStateKey(conversationId, cwd);
+
+    // 同回合（相同 lastUserInput）只注入一次，避免多轮 tool loop 与冷启动回退反复膨胀上下文
+    let persistedDuplicate = false;
+    if (inputHash !== "" && entry.lastUserInput !== lastUserInput) {
+      try {
+        const persisted = await readTurnStateFile(turnStateFile);
+        const rec = persisted[stateKey];
+        if (rec && rec.hash === inputHash && Number.isFinite(rec.at) && (Date.now() - rec.at) <= TURN_STATE_TTL_MS) {
+          persistedDuplicate = true;
+          entry.lastUserInput = lastUserInput;
+        }
+      } catch {
+        // 读状态失败按 fail-open 放行
+      }
+    }
+    if (lastUserInput.length > 0 && (entry.lastUserInput === lastUserInput || persistedDuplicate)) {
       if (blocks.length === 0) return {};
       return {
         injectSteps: [{ systemMessage: { systemMessage: blocks.join("\n\n") } }],
@@ -418,10 +494,49 @@ export function createHookEngine(options = {}) {
     }
     entry.lastUserInput = lastUserInput;
     resetTurnSignals(entry);
+    if (inputHash !== "") {
+      try {
+        await withFileLock(turnStateFile, async () => {
+          const cur = pruneTurnState(await readTurnStateFile(turnStateFile));
+          cur[stateKey] = { hash: inputHash, at: Date.now() };
+          await writeFileAtomic(turnStateFile, `${JSON.stringify(cur, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+        }, { timeoutMs: 500, staleMs: 5000 });
+      } catch {
+        // 落盘去重失败按 fail-open 不阻断模型调用
+      }
+    }
 
     const settings = await readPluginSettings(dataPath).catch(() => ({}));
     const budgetInfo = resolveInjectionBudget(settings.injectionBudgetTier);
     const limit = recallLimitForBudget(budgetInfo.bytes);
+
+    try {
+      const anchor = await buildGoalAnchorForRoot({
+        root: scope.project.path,
+        budgetChars: GOAL_ANCHOR_BUDGET_CHARS,
+      });
+      if (anchor?.text) {
+        blocks.push(anchor.text);
+      }
+    } catch {
+      // 目标锚点构建失败不阻断模型调用
+    }
+
+    const contextPathSet = new Set();
+    for (const p of entry.editedFiles) {
+      const rel = relative(scope.project.path, p).replace(/\\/g, "/");
+      if (rel && !rel.startsWith("..")) contextPathSet.add(rel);
+    }
+    const convObserved = state.observedFiles.get(conversationId);
+    if (convObserved) {
+      for (const p of convObserved.keys()) {
+        const rel = relative(scope.project.path, p).replace(/\\/g, "/");
+        if (rel && !rel.startsWith("..")) contextPathSet.add(rel);
+      }
+    }
+    for (const p of await collectGitChangedPaths(scope.project.path)) {
+      contextPathSet.add(p);
+    }
 
     let recallNote = "";
     if (lastUserInput.trim().length > 0) {
@@ -431,6 +546,7 @@ export function createHookEngine(options = {}) {
           projectRoot: scope.project.path,
           budgetBytes: budgetInfo.bytes,
           limit,
+          contextPaths: [...contextPathSet],
         });
         if (recall?.inject === true && typeof recall.text === "string" && recall.text.trim().length > 0) {
           blocks.push(recall.text.trim());
@@ -815,6 +931,26 @@ export function createHookEngine(options = {}) {
     if (payload.continuationActive === true) return { decision: "allow" };
     if (payload.terminationReason && payload.terminationReason !== "NO_TOOL_CALL") {
       return { decision: "allow" };
+    }
+
+    const turnStateFile = dataPath("ldvh", "hook-turn-state.json");
+    try {
+      await withFileLock(turnStateFile, async () => {
+        const cur = await readTurnStateFile(turnStateFile);
+        const prefix = `${conversationId}|`;
+        let changed = false;
+        for (const k of Object.keys(cur)) {
+          if (k.startsWith(prefix)) {
+            delete cur[k];
+            changed = true;
+          }
+        }
+        if (changed) {
+          await writeFileAtomic(turnStateFile, `${JSON.stringify(pruneTurnState(cur), null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+        }
+      }, { timeoutMs: 500, staleMs: 5000 });
+    } catch {
+      // 清理去重状态失败不阻断结束
     }
 
     const entry = getTurnEntry(conversationId);

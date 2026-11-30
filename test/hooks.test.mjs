@@ -784,3 +784,39 @@ test("local-daemon 指纹淘汰与 /admin/shutdown：指纹不一致时自动关
     await rm(sandbox, { recursive: true, force: true });
   }
 });
+
+test("PreInvocation 跨进程冷启动同回合去重，且 Stop 清除后下一回合可再次注入", async () => {
+  const { sandbox, dataDir, governedDir } = await makeGovernedSandbox("ldvh-turn-dedup-");
+  try {
+    const first = await runHookScript(
+      "hooks/pre-invocation.mjs",
+      { conversationId: "conv-dedup", cwd: governedDir, lastUserInput: "修改受控提交逻辑" },
+      { LDVH_DATA_DIR: dataDir },
+    );
+    assert.ok(Array.isArray(first.injectSteps) && first.injectSteps.length === 1);
+    assert.match(first.injectSteps[0].systemMessage.systemMessage, /LDVH 自主召回/);
+
+    // 同一回合内第二次冷启动进程调用，必须被 hook-turn-state.json 拦截去重
+    const second = await runHookScript(
+      "hooks/pre-invocation.mjs",
+      { conversationId: "conv-dedup", cwd: governedDir, lastUserInput: "修改受控提交逻辑" },
+      { LDVH_DATA_DIR: dataDir },
+    );
+    assert.deepEqual(second, {});
+
+    // Stop 回合收口后，下一回合即使输入相同短语也应重新注入
+    await runHookScript(
+      "hooks/stop.mjs",
+      { conversationId: "conv-dedup", cwd: governedDir, terminationReason: "NO_TOOL_CALL" },
+      { LDVH_DATA_DIR: dataDir },
+    );
+    const nextTurn = await runHookScript(
+      "hooks/pre-invocation.mjs",
+      { conversationId: "conv-dedup", cwd: governedDir, lastUserInput: "修改受控提交逻辑" },
+      { LDVH_DATA_DIR: dataDir },
+    );
+    assert.ok(Array.isArray(nextTurn.injectSteps) && nextTurn.injectSteps.length === 1);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

@@ -669,21 +669,26 @@ test("排序比较器：每层键都须真的被样本覆盖（无并列组 = �
 		"已准入须先于未准入，即使草稿更新（新 ≠ 更权威）",
 	);
 
-	const sparkNewer = mk({ ...base, type: "intent", updatedAt: "2026-10-27T00:00:00.000Z" });
+	const intentNewer = mk({ ...base, type: "intent", updatedAt: "2026-10-27T00:00:00.000Z" });
 	assert.equal(
-		compareFactHits(mk(base), sparkNewer) > 0, true,
-		"类型不再是排序键：同证据、更新者（spark）须在前（时间键生效）",
+		compareFactHits(mk(base), intentNewer) < 0, true,
+		"目标/规范/经验高优先：同证据、同状态下 pitfall 须先于更新的 intent",
 	);
 	const sameEvidenceNorm = mk({ ...base, type: "norm" });
 	assert.equal(
-		compareFactHits(mk(base), sameEvidenceNorm), 0,
-		"同证据、同时间、同路径的 pitfall 与 norm 必须并列（无类型轴）",
+		compareFactHits(sameEvidenceNorm, mk(base)) < 0, true,
+		"目标/规范/经验分层：norm(0) 优先于 pitfall(1)，且两者均优先于 report(3)",
+	);
+	const sameEvidenceMilestone = mk({ ...base, type: "milestone" });
+	assert.equal(
+		compareFactHits(sameEvidenceMilestone, sameEvidenceNorm), 0,
+		"同证据、同时间、同路径下 milestone 与 norm 同属最高优先级（0）并列",
 	);
 
-	const sameEvidenceSpark = mk({ weakHit: false, tier: 1, hits: 1, status: "active", type: "intent", path: "a.md" });
+	const sameEvidenceReport = mk({ weakHit: false, tier: 1, hits: 1, status: "active", type: "report", path: "a.md", updatedAt: "2099-01-01T00:00:00.000Z" });
 	assert.equal(
-		compareFactHits(mk(base), sameEvidenceSpark), 0,
-		"同等证据下 pitfall 与 spark 必须并列（类型轴已删除，不得复活）",
+		compareFactHits(mk(base), sameEvidenceReport) < 0, true,
+		"目标/规范/经验高优先：同证据下 pitfall 须压过更新的 report",
 	);
 
 	const openHit = mk({ weakHit: false, tier: 1, hits: 1, status: "open", type: "friction", path: "a.md", updatedAt: "2026-01-01T00:00:00.000Z" });
@@ -798,15 +803,20 @@ test("默认事实类型须为 Pitfall（03 §6.1 标准路径的明示要求）
 		if (!sameEvidence) continue;
 		const prevStatus = statusRank(prev.status);
 		const curStatus = statusRank(cur.status);
+		const { factTypePriority } = await import("../lib/source-recall.js");
+		const prevPrio = factTypePriority(prev.type);
+		const curPrio = factTypePriority(cur.type);
 		const prevAt = String(prev.updatedAt ?? "");
 		const curAt = String(cur.updatedAt ?? "");
 		const ordered =
 			prevStatus < curStatus ||
-			(prevStatus === curStatus &&
-				(prevAt > curAt || (prevAt === curAt && String(prev.path ?? "") <= String(cur.path ?? ""))));
+			(prevStatus === curStatus && (
+				prevPrio < curPrio ||
+				(prevPrio === curPrio && (prevAt > curAt || (prevAt === curAt && String(prev.path ?? "") <= String(cur.path ?? ""))))
+			));
 		assert.ok(
 			ordered,
-			`证据并列时名次须由状态/时间/路径决定（不得由类型决定）：第 ${i} 位 ${prev.type}/${prev.path}，第 ${i + 1} 位 ${cur.type}/${cur.path}`,
+			`证据并列时名次须由状态/类型高优先权重/时间/路径决定：第 ${i} 位 ${prev.type}/${prev.path}，第 ${i + 1} 位 ${cur.type}/${cur.path}`,
 		);
 	}
 });
@@ -837,10 +847,10 @@ test("10 §5.3：未实现的「既有行动结构路由」须如实登记，不
 
 test("10 §5.3：注入不得复制规则正文（不成为第二规则源）", async () => {
 	const { renderRecallRow } = await import("../lib/recall-injection.js");
-	const r = await recallForAction({ action: "把 34 号规范改名", root: ROOT, limit: 2 });
+	const r = await recallForAction({ action: "受控提交 git commit 署名规范", root: ROOT, limit: 2 });
 	const row = renderRecallRow(r);
 	assert.ok(!/召回的命中不等于适用（02 §9\.1|识别不到的来源不因未被指向而不存在/.test(row), "不得复制规范正文");
-	assert.match(row, /specs\/|ldvh-base\//, "须给出可回指路径");
+	assert.match(row, /plugin-specs\/|ldvh-base\//, "须给出可回指路径");
 });
 
 test("中间产物不得进入召回（02 §9.2）", async () => {
@@ -1082,7 +1092,7 @@ test("trigger_signal 须参与匹配（不得读进变量却不用）", async (t
 
 test("默认候选状态须按类型取，不得统一写死 active（20–26 各自规定）", async (t) => {
 	if (await skipWithoutCorpus(t)) return;
-	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.spark], ["open"], "22：默认候选只含 open");
+	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.intent], ["open"], "22：默认候选只含 open");
 	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.friction], ["open", "accepted"], "26：默认候选含 open 与 accepted");
 	assert.equal(Object.hasOwn(DEFAULT_STATUSES_BY_TYPE, "adr"), false, "adr 已撤除（无现行编号）：默认状态表不得再含 adr");
 	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.norm], ["active"], "23：默认含 active");
