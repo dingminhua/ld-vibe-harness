@@ -428,6 +428,53 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       assert.equal(recordedAsk.ok, true);
       assert.equal(recordedAsk.value?.answer, "review");
 
+      // 8b) 新三选一标签（代理审核 / 主控自审 / 主控自查 / 直接推进）及多选项回显优先取结构化 selected
+      for (const [point, selectedLabel, expectedAnswer] of [
+        ["pre-action", "代理审核", "review"],
+        ["pre-action", "主控自审", "self-review"],
+        ["post-work", "主控自查", "self-review"],
+        ["post-work", "直接推进", "skip"],
+      ]) {
+        const taskName = `三选一验证-${selectedLabel}`;
+        await writeFile(
+          transcriptPath,
+          `${JSON.stringify({
+            type: "tool_result",
+            name: "ask_question",
+            options: ["代理审核", "主控自审", "直接推进"],
+            selected: selectedLabel,
+          })}\n`,
+          "utf8",
+        );
+        await runHookScript(
+          "hooks/post-tool-use.mjs",
+          {
+            conversationId: "conv-hot",
+            cwd: governedDir,
+            toolCall: { name: "ldvh_review_ask", args: { point, task: taskName } },
+          },
+          env,
+        );
+        await runHookScript(
+          "hooks/post-tool-use.mjs",
+          {
+            conversationId: "conv-hot",
+            cwd: governedDir,
+            transcriptPath,
+            toolCall: { name: "ask_question", args: {} },
+          },
+          env,
+        );
+        const fp = reviewAskFingerprint({
+          point,
+          task: taskName,
+          scope: `session:conv-hot|cwd:${governedDir}`,
+        });
+        const rec = await findReviewAskDecision(dataPath, fp);
+        assert.equal(rec.ok, true);
+        assert.equal(rec.value?.answer, expectedAnswer, `${selectedLabel} 应记录为 ${expectedAnswer}`);
+      }
+
       // 9) Stop 钩子写入运行日志并放行
       const stopRes = await runHookScript(
         "hooks/stop.mjs",

@@ -394,9 +394,37 @@ function extractSubagentIdFromTranscript(events) {
 }
 
 function extractAskAnswerFromTranscript(events) {
-  const candidateLabels = ["安排代理", "跳过，直接推进", "联网调查", "先不查"];
+  const candidateLabels = [
+    "代理审核",
+    "主控自审",
+    "代理复核",
+    "主控自查",
+    "直接推进",
+    "安排代理",
+    "跳过，直接推进",
+    "联网调查",
+    "主控自调查",
+    "先不查",
+  ];
+  const labelSet = new Set(candidateLabels);
+  const pickSelected = (raw) => {
+    if (Array.isArray(raw)) return raw.length === 1 && typeof raw[0] === "string" ? raw[0].trim() : null;
+    return typeof raw === "string" ? raw.trim() : null;
+  };
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const ev = events[i];
+    const structured = [
+      ev?.selected,
+      ev?.answer,
+      ev?.result?.selected,
+      ev?.result?.answer,
+      ev?.toolResult?.selected,
+      ev?.toolResult?.answer,
+    ];
+    for (const candidate of structured) {
+      const value = pickSelected(candidate);
+      if (value && labelSet.has(value)) return value;
+    }
     const text = JSON.stringify(ev);
     if (!text.includes("ask_question") && !candidateLabels.some((lbl) => text.includes(lbl))) continue;
     for (const label of candidateLabels) {
@@ -1060,7 +1088,7 @@ export function createHookEngine(options = {}) {
       if (ldvhName === "ldvh_review_ask" && toolArgs.point === REVIEW_ASK_POINTS.POST_WORK) {
         entry.calledPostWorkAsk = true;
       }
-      const point = ldvhName === "ldvh_research_consult"
+      const point = ldvhName === "ldvh_research_consult" || toolArgs.point === REVIEW_ASK_POINTS.RESEARCH
         ? REVIEW_ASK_POINTS.RESEARCH
         : (toolArgs.point === REVIEW_ASK_POINTS.POST_WORK ? REVIEW_ASK_POINTS.POST_WORK : REVIEW_ASK_POINTS.PRE_ACTION);
       const task = ldvhName === "ldvh_research_consult"
@@ -1069,6 +1097,8 @@ export function createHookEngine(options = {}) {
       state.pendingAsks.set(conversationId, {
         point,
         task,
+        candidate_summary: toolArgs.candidate_summary,
+        conclusion_summary: toolArgs.conclusion_summary,
         fingerprint: payload?.toolResult?.fingerprint ?? null,
         at: Date.now(),
       });
@@ -1081,15 +1111,20 @@ export function createHookEngine(options = {}) {
         const events = await readJsonLinesTail(transcriptPath);
         const answerLabel = extractAskAnswerFromTranscript(events);
         if (answerLabel) {
-          const answer = (answerLabel === "安排代理" || answerLabel === "联网调查")
-            ? REVIEW_ASK_ANSWERS.REVIEW
-            : REVIEW_ASK_ANSWERS.SKIP;
+          let answer = REVIEW_ASK_ANSWERS.SKIP;
+          if (answerLabel === "代理审核" || answerLabel === "代理复核" || answerLabel === "安排代理" || answerLabel === "联网调查") {
+            answer = REVIEW_ASK_ANSWERS.REVIEW;
+          } else if (answerLabel === "主控自审" || answerLabel === "主控自查" || answerLabel === "主控自调查") {
+            answer = REVIEW_ASK_ANSWERS.SELF;
+          }
           const scopeKey = `session:${conversationId}${cwd ? `|cwd:${cwd}` : ""}`;
           const { reviewAskFingerprint } = await import("../lib/review-ask.js");
           const fingerprint = pending.fingerprint || reviewAskFingerprint({
             point: pending.point,
             task: pending.task,
             scope: scopeKey,
+            candidate_summary: pending.candidate_summary,
+            conclusion_summary: pending.conclusion_summary,
           });
           await recordReviewAskDecision(dataPath, {
             fingerprint,
