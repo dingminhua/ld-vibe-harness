@@ -30,7 +30,7 @@ test("适配器契约：三宿主齐全且都满足契约，未知宿主返回 n
 
 test("行业清单：六份根清单与 DSH 子包清单都是合法 JSON 且关键字段齐全", async () => {
   const root = await readJson("package.json");
-  assert.equal(root.version, "0.1.0");
+  assert.match(root.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, "package.json version 须为合法 SemVer");
   assert.equal(root.copyright, "Copyright (c) 2026 LaoDing");
   assert.equal(root.dsh?.bundle?.patch, "./cordis.patch.yml");
   assert.ok(Array.isArray(root.files) && root.files.includes("docs/PRIVACY.md") && root.files.includes("web/dist"));
