@@ -1,5 +1,6 @@
+import { realpathSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createDataPathResolver, readPluginSettings } from "../lib/data-paths.js";
 import { ensureRegistrationCarrier } from "../lib/governed-projects.js";
@@ -135,6 +136,33 @@ function normalizePathKey(targetPath, cwd) {
   return process.platform === "win32" ? abs.toLowerCase() : abs;
 }
 
+function safeRealpathDeep(target) {
+  let current = resolve(target);
+  const tail = [];
+  while (true) {
+    try {
+      const real = (realpathSync.native ?? realpathSync)(current);
+      return tail.length > 0 ? join(real, ...tail.reverse()) : real;
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return resolve(target);
+      tail.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
+function isInsideLdvhBase(targetPath, cwd, projectPath) {
+  if (typeof targetPath !== "string" || targetPath.trim().length === 0) return false;
+  if (typeof projectPath !== "string" || projectPath.trim().length === 0) return false;
+  const resolvedBase = safeRealpathDeep(join(projectPath, "ldvh-base"));
+  const resolvedTarget = safeRealpathDeep(resolve(cwd || projectPath, targetPath));
+  const normBase = process.platform === "win32" ? resolvedBase.toLowerCase() : resolvedBase;
+  const normTarget = process.platform === "win32" ? resolvedTarget.toLowerCase() : resolvedTarget;
+  const sepChar = process.platform === "win32" ? "\\" : "/";
+  return normTarget === normBase || normTarget.startsWith(`${normBase}${sepChar}`);
+}
+
 function isWriteShapedLdvhTool(ldvhName) {
   if (!ldvhName) return false;
   if (EXTRA_WRITE_TOOLS.has(ldvhName)) return true;
@@ -193,9 +221,11 @@ function buildAssistSwitchHint(settings) {
 function describeRecall(recall) {
   const result = recall?.result ?? {};
   const facts = Array.isArray(result.facts) ? result.facts.length : 0;
+  const carriers = Array.isArray(result.carriers) ? result.carriers.length : 0;
   const specs = Array.isArray(result.specs) ? result.specs.length : 0;
-  if (facts + specs > 0) {
-    return `**LDVH 自主召回**：已注入 ${facts} 条事实候选、${specs} 条规范候选`;
+  const rulesCount = carriers + specs;
+  if (facts + rulesCount > 0) {
+    return `**LDVH 自主召回**：已注入 ${facts} 条事实候选、${rulesCount} 条运行期规则载体`;
   }
   return "**LDVH 常驻索引**：已载入当前项目的规范与经验索引";
 }
@@ -558,6 +588,12 @@ export function createHookEngine(options = {}) {
 
     if ((rawName === "write_file" || rawName === "edit_file") && scope.state === "governed") {
       const targetPath = args.Path ?? args.path;
+      if (isInsideLdvhBase(targetPath, cwd, scope.project?.path)) {
+        return {
+          decision: "deny",
+          reason: `LDVH 事实源守卫：禁止直接写入受管辖项目 ldvh-base/ 下的事实文件（${targetPath}），请改用对应的 ldvh_*_write 受控写入工具`,
+        };
+      }
       if (typeof targetPath === "string" && targetPath.trim().length > 0) {
         const key = normalizePathKey(targetPath, cwd);
         const convObserved = state.observedFiles.get(conversationId);

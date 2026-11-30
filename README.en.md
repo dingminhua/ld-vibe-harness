@@ -35,12 +35,12 @@ LDVH puts a harness on the AI. Goals, ideas, norms, lessons and frictions become
 
 ## Supported hosts
 
-| Host | Integration | MCP tools | Hook injection | Sub-agent review | Embedded dashboard |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅ (direct & `call_mcp_tool`) | ✅ | ✅ (local + remote self-contained MCP App) |
-| Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | — | browser |
-| DSH | `adapters/dsh` (Cordis plugin) | ✅ | — | ✅ | ✅ |
-| Claude Code | `.claude-plugin/plugin.json` (reserved) | ✅ | — | — | browser |
+| Host | Integration | MCP tools | Hook injection | Human Gate | Sub-agent review | Embedded dashboard |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅ (direct & `call_mcp_tool`) | Hook `force_ask` | ✅ | ✅ (local + remote self-contained MCP App) |
+| Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | `human_confirmed` / Web / CLI | — | browser |
+| DSH | `adapters/dsh` (Cordis plugin) | ✅ | — | Embedded UI | ✅ | ✅ |
+| Claude Code | `.claude-plugin/plugin.json` (reserved) | ✅ | — | `human_confirmed` / Web / CLI | — | browser |
 
 "—" means the host has no equivalent interface yet; that capability falls back to the model following the guidance in `skills/`. The fact store, tools and Git Gate are unaffected.
 
@@ -84,8 +84,8 @@ Without `--apply`, `host setup` is a dry run.
 
 ## Controlled commits & unified signing
 
-- Exposes **36 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`.
-- In governed repos, AI-initiated commits query `ldvh_session_signature` and attach `LDVH-Provider` / `LDVH-Model` trailers, while Git Gate only enforces strict checks when `ldvh-base/` or `specs/` are staged (leaving manual human commits and `git merge` unhindered).
+- Exposes **34 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`. Runtime recall uses bundled `plugin-specs/*.yaml` (`specs/` stays in the git repo only and is excluded from the npm tarball).
+- In governed repos, AI-initiated commits query `ldvh_session_signature` and attach `LDVH-Provider` / `LDVH-Model` trailers, while Git Gate only enforces strict checks when `ldvh-base/`, `specs/`, or `plugin-specs/` are staged (leaving manual human commits and `git merge` unhindered).
 - **Terminology**: v2 standardized `Intent` (replacing `Spark`) and `Milestone` (replacing `SubGoal`); see the Help page's Verify & FAQ chapter for legacy repo migration steps.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) and [CHANGELOG.md](CHANGELOG.md). Legacy code lives on the `backup/main-legacy` branch.

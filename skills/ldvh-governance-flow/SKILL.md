@@ -13,9 +13,9 @@ description: LDVH 的把关与积累协作流程：行动前请示是否安排�
 
 | 时点 | 工具 | 问的是 |
 | :--- | :--- | :--- |
-| 方案已成形、尚未产生副作用 | `ldvh_review_ask`，`point=pre-action` | 是否安排独立代理审核这个方案 |
-| 工作做完、尚未形成完成声明 | `ldvh_review_ask`，`point=post-work` | 是否安排独立代理复核已做的工作 |
-| 遇到自己不掌握的外部信息 | `ldvh_research_consult` | 是否联网调查（先查内部，未命中才请示） |
+| 方案已成形、尚未产生副作用 | `ldvh_review_ask`，`point=pre-action`（须带 `candidate_summary`，1–200 字） | 是否安排独立代理审核这个方案 |
+| 工作做完、尚未形成完成声明 | `ldvh_review_ask`，`point=post-work`（须带 `conclusion_summary`，1–200 字） | 是否安排独立代理复核已做的工作 |
+| 遇到自己不掌握的外部信息 | `ldvh_research_consult` 或 `ldvh_review_ask(point="research")` | 是否联网调查（先查内部，未命中才请示） |
 
 **什么算“复杂任务”**：建立或修改结构性事物、存在多个可选路径的选型、方向可能与既定决策冲突。纯调研取证、纯受控提交、对既有事实对象的受控操作不必问。
 

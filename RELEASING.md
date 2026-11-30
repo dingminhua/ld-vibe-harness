@@ -66,7 +66,8 @@ npm pack --dry-run
 检查清单由 `package.json` 的 `files` 字段唯一控制，确认以下内容已包含在 tarball 中：
 - `web/dist/`、`web/api-js/`、`web/shared-js/`（预编译看板与服务端，用户免手动编译）；
 - `plugin.json`、`mcp_config.json`、`hooks.json`、`.mcp.json`、`.codex-plugin/plugin.json`、`.claude-plugin/plugin.json`、`cordis.patch.yml`；
-- `lib/`、`server/`、`hooks/`、`cli/`、`adapters/`、`skills/`、`agents/`、`rules/`、`specs/`；
+- `lib/`、`server/`、`hooks/`、`cli/`、`adapters/`、`skills/`、`agents/`、`rules/`、`plugin-specs/`；
+  （打包前 `prepack` 会自动运行 `npm run build:bundles` 生成 `lib/recall-criteria.bundle.json` 与 `lib/operation-declarations.bundle.json`；仓库内 `specs/` 仅作开发设计文档，不随 npm 包发布）
 - `docs/PRIVACY.md`、`docs/ARCHITECTURE.md`、`README.md`、`README.en.md`、`CHANGELOG.md`、`LICENSE`。
 
 ### 第 6 步：受控提交、打 Tag 并推送（盯住双平台 CI）

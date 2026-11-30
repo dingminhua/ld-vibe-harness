@@ -1,12 +1,14 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectLdvhTools } from "../../server/tool-registry.js";
-import { createDataPathResolver } from "../../lib/data-paths.js";
+import { createDataPathResolver, readPluginSettings, writePluginSettings } from "../../lib/data-paths.js";
 import { createGovernanceHandler } from "../../lib/host-api.js";
 import { createHostSeams } from "../../lib/host-seams.js";
 import { ensureRegistrationCarrier } from "../../lib/governed-projects.js";
 import { repairHooksOnStartup } from "../../lib/hook-repair.js";
 import { createProxyHandler, createSpaHandler, createWebApiProcess } from "../../lib/web-mount.js";
+import { resolveGovernanceScope } from "../../lib/governance-scope.js";
+import { createAssembleHandler } from "../../lib/guidance.js";
 
 /**
  * DSH 宿主薄适配层。核心逻辑全部来自根仓 lib/ 与 server/，这里只做三件事：
@@ -69,6 +71,51 @@ function json(res, statusCode, body) {
   res.end(JSON.stringify(body));
 }
 
+const ALLOWED_BUDGET_TIERS = new Set([10, 20, 30, 40, 50]);
+const BOOLEAN_SETTING_KEYS = new Set([
+  "webEnabled",
+  "preActionReviewAskEnabled",
+  "postWorkReviewAskEnabled",
+  "researchConsultAskEnabled",
+  "reviewAskSilentRunEnabled",
+  "experienceAccumulationEnabled",
+  "frictionDiscoveryEnabled",
+]);
+
+async function readJsonBody(req) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > 1024 * 1024) throw new Error("Request body too large");
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks).toString("utf8").trim();
+  return text ? JSON.parse(text) : {};
+}
+
+function validateSettingsPatch(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, error: "Request body must be a JSON object" };
+  }
+  const clean = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (BOOLEAN_SETTING_KEYS.has(key)) {
+      if (typeof value !== "boolean") return { ok: false, error: `Setting "${key}" must be a boolean` };
+      clean[key] = value;
+      continue;
+    }
+    if (key === "injectionBudgetTier") {
+      const numeric = Number(value);
+      if (!Number.isInteger(numeric) || !ALLOWED_BUDGET_TIERS.has(numeric)) {
+        return { ok: false, error: "injectionBudgetTier must be one of 10, 20, 30, 40, 50" };
+      }
+      clean.injectionBudgetTier = numeric;
+    }
+  }
+  return { ok: true, patch: clean };
+}
+
 export function apply(ctx, config = {}) {
   const dataPath = createDataPathResolver();
   const settings = () => ({
@@ -90,6 +137,20 @@ export function apply(ctx, config = {}) {
   }
   for (const seam of hostSeams.snapshot()) {
     ctx.logger?.info?.("[ldvh] host seam %s: %s (%s)", seam.state, seam.seam, seam.detail);
+  }
+
+  // 若 DSH 宿主提供 systemPrompt 装配扩展，接入治理引导；未提供时安全降级不报错
+  try {
+    const sp = ctx.get?.("systemPrompt") ?? ctx.systemPrompt;
+    if (typeof sp?.register === "function") {
+      disposers.push(sp.register((agent) => createAssembleHandler(agent, {
+        resolve: (cwd) => resolveGovernanceScope(dataPath, cwd),
+        syncTools: () => {},
+        recordScope: () => {},
+      })));
+    }
+  } catch {
+    // 宿主未提供 systemPrompt 扩展时安全降级
   }
 
   ctx.inject(["webServer"], (webCtx) => {
@@ -125,6 +186,28 @@ export function apply(ctx, config = {}) {
         if ((path === `${API_PREFIX}/health`) && (req.method === "GET" || req.method === "HEAD")) {
           json(res, 200, { ok: true, service: "ld-vibe-harness", host: "dsh" });
           return;
+        }
+        if (path === `${API_PREFIX}/plugin-settings`) {
+          if (req.method === "GET") {
+            const current = await readPluginSettings(dataPath);
+            json(res, 200, { ok: true, settings: current, runtime: { host: "dsh", platform: process.platform } });
+            return;
+          }
+          if (req.method === "POST") {
+            try {
+              const raw = await readJsonBody(req);
+              const validated = validateSettingsPatch(raw);
+              if (!validated.ok) {
+                json(res, 400, { ok: false, error: validated.error });
+                return;
+              }
+              const updated = await writePluginSettings(dataPath, validated.patch);
+              json(res, 200, { ok: true, settings: updated });
+            } catch (error) {
+              json(res, 400, { ok: false, error: String(error?.message ?? error) });
+            }
+            return;
+          }
         }
         if ((await governance(req, res)) !== false) return;
         const url = new URL(req.url ?? "/", "http://ldvh.local");

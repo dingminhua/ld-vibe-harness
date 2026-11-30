@@ -110,6 +110,13 @@ const APP_API_PROXY_TOOL_DEFINITION = Object.freeze({
   },
 });
 
+const HUMAN_GATE_TOOLS = new Set([
+  "ldvh_register_governed_project",
+  "ldvh_unregister_governed_project",
+  "ldvh_intent_write",
+  "ldvh_norm_write",
+]);
+
 function buildMcpInputSchema(descriptor) {
   const base = descriptor?.inputJsonSchema;
   const schema = base && typeof base === "object"
@@ -118,14 +125,26 @@ function buildMcpInputSchema(descriptor) {
   if (schema.type !== "object") schema.type = "object";
   if (!schema.properties || typeof schema.properties !== "object") schema.properties = {};
   schema.properties._ldvh_context = { ...CONTEXT_PROPERTY_SCHEMA };
+  if (HUMAN_GATE_TOOLS.has(descriptor?.name) && !schema.properties.human_confirmed) {
+    schema.properties.human_confirmed = {
+      type: "boolean",
+      description: "仅在无 PreToolUse Hook 的 MCP 宿主（如 Codex / Claude Code）中，向 Human 呈报并取得明确同意后传 true；Antigravity 下忽略此字段、仅认 Hook force_ask。",
+    };
+  }
   return schema;
 }
 
 function buildExecFromArguments(rawArgs) {
   const obj = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs : {};
   const ctxObj = obj._ldvh_context && typeof obj._ldvh_context === "object" ? obj._ldvh_context : {};
+  const explicitHumanConfirmed = obj.human_confirmed === true;
+  const hasHookChannel = Boolean(
+    (typeof ctxObj.cwd === "string" && ctxObj.cwd.length > 0)
+    || (typeof ctxObj.conversationId === "string" && ctxObj.conversationId.length > 0),
+  );
   const cleanArgs = { ...obj };
   delete cleanArgs._ldvh_context;
+  delete cleanArgs.human_confirmed;
 
   const conversationId = typeof ctxObj.conversationId === "string" && ctxObj.conversationId.length > 0
     ? ctxObj.conversationId
@@ -148,7 +167,9 @@ function buildExecFromArguments(rawArgs) {
           cwd,
           modelName,
           origin: isSubagent ? "subagent" : "root",
+          hasHookChannel,
           humanApprovedViaHook: ctxObj.humanApprovedViaHook === true,
+          explicitHumanConfirmed,
           transcriptPath: typeof ctxObj.transcriptPath === "string" ? ctxObj.transcriptPath : null,
         },
       },

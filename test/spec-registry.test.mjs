@@ -950,3 +950,14 @@ test("parseSpecDocument parses the real specs/00 after the code_consumption cont
 	const result = parseSpecDocument(text, "specs/00-理念与构成.md");
 	assert.equal(result.ok, true, `specs/00 failed: ${result.error?.code} ${result.error?.message}`);
 });
+
+test("Windows CRLF 换行回归：splitIdentityBlock、parseSpecDocument、extractHeadings 与 parseOperationDeclarations 全兼容", async () => {
+	const { loadOperationDeclarationsBundle } = await import("../lib/spec-registry.js");
+	const text = (await readFile(join(specsRoot, "00-理念与构成.md"), "utf8")).replace(/\r?\n/g, "\r\n");
+	const result = parseSpecDocument(text, "specs/00-理念与构成.md");
+	assert.equal(result.ok, true, `CRLF specs/00 failed: ${result.error?.code} ${result.error?.message}`);
+	assert.ok(extractHeadings(text).length > 0);
+	const bundle = await loadOperationDeclarationsBundle();
+	assert.equal(bundle.ok, true, bundle.reason);
+	assert.ok(bundle.declarations.size >= 34);
+});

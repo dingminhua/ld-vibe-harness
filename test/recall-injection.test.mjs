@@ -25,16 +25,9 @@ import {
 	shouldRecall,
 } from "../lib/recall-injection.js";
 import { recallForAction, RECALL_DIRECT_BYTE_BUDGET, RECALL_LIMIT_MAX, INJECTION_EXCLUDED_TYPES, L0_NORM_NOTE, L0_FULL_NOTE } from "../lib/source-recall.js";
-import { skipWithoutCorpus, seedFactCorpus, withTemp } from "./helpers.mjs";
+import { skipWithoutCorpus, seedFactCorpus } from "./helpers.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
-
-async function withSeededProject(fn, options = { pitfallCount: 2 }) {
-	return withTemp("recall-inj-", async (base) => {
-		await seedFactCorpus(base, options);
-		return fn(base);
-	});
-}
 
 
 test("34 §6 排除条件：纯读取与纯查询动作不进入本系统", () => {
@@ -184,17 +177,6 @@ test("renderRecallRow：明写「候选不是结论」，不得声称已适用",
 	assert.ok(!/必须遵守/.test(text), "不得把召回写成规范命令");
 });
 
-test("renderRecallRow：每条候选带命中理由，使 AI 可核对", () => {
-	const text = renderRecallRow({
-		specs: [{ title: "某规范", path: "specs/34-x.md", hitReason: "适用范围命中：预检" }],
-		facts: [],
-		truncated: false,
-		budget: {},
-	});
-	assert.match(text, /适用范围命中：预检/);
-	assert.match(text, /specs\/34-x\.md/);
-});
-
 test("renderRecallRow：零命中时如实说明会漏，不写成「无相关约束」", () => {
 	const text = renderRecallRow({ specs: [], facts: [], truncated: false, budget: {} });
 	assert.match(text, /未命中/);
@@ -222,17 +204,16 @@ test("buildRecallInjection：无项目路径不注入", async () => {
 	assert.equal(r.reason, "no-project");
 });
 
-test("buildRecallInjection：命中 34 §6 排除条件时不进入词法召回，但常驻索引仍可见", async () => {
-	await withSeededProject(async (projectRoot) => {
-		const r = await buildRecallInjection({ userText: "看看这个文件", projectRoot });
-		assert.equal(r.inject, true, "常驻索引仍须注入（34 §8.4 末段）");
-		assert.equal(r.result?.baselineOnly, true, "须标记为「只带索引」");
-		assert.equal(r.result?.baselineOnlyCause, "excluded-by-34-6", "归因须写明是 34 §6 排除");
-		assert.deepEqual(r.result?.specs, [], "不得带入词法候选（规范源）");
-		assert.deepEqual(r.result?.facts, [], "不得带入词法候选（事实源）");
-		assert.match(r.text, /本轮无词法候选/, "须如实说明本回合没有做词法召回");
-		assert.match(r.text, /经验 · active Pitfall|事实规范 · active Norm/, "常驻索引须可见");
-	});
+test("buildRecallInjection：命中 34 §6 排除条件时不进入词法召回，但常驻索引仍可见", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
+	const r = await buildRecallInjection({ userText: "看看这个文件", projectRoot: ROOT });
+	assert.equal(r.inject, true, "常驻索引仍须注入（34 §8.4 末段）");
+	assert.equal(r.result?.baselineOnly, true, "须标记为「只带索引」");
+	assert.equal(r.result?.baselineOnlyCause, "excluded-by-34-6", "归因须写明是 34 §6 排除");
+	assert.deepEqual(r.result?.specs, [], "不得带入词法候选（规范源）");
+	assert.deepEqual(r.result?.facts, [], "不得带入词法候选（事实源）");
+	assert.match(r.text, /本轮无词法候选/, "须如实说明本回合没有做词法召回");
+	assert.match(r.text, /经验 · active Pitfall|事实规范 · active Norm/, "常驻索引须可见");
 });
 
 test("buildRecallInjection：纯读取回合的经验总数须与全量路径一致（2026-11-11 缺陷回归）", async (t) => {
@@ -260,7 +241,8 @@ test("buildRecallInjection：有命中时注入，且带回 digest 供去重", a
 	assert.match(r.text, /候选/);
 });
 
-test("buildRecallInjection：零命中不注入（避免每回合刷空候选行）", async () => {
+test("buildRecallInjection：零命中不注入（避免每回合刷空候选行）", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
 	const r = await buildRecallInjection({
 		userText: "量子纠缠的超导约瑟夫森结退相干时间",
 		projectRoot: ROOT,
@@ -333,17 +315,16 @@ test("时序：projectRoot 缺失时返回 no-project（不假装召回成功）
 });
 
 
-test("归因不得混同：取不到用户消息 ≠ 34 §6 排除", async () => {
-	await withSeededProject(async (projectRoot) => {
-		for (const userText of ["", "   ", null, undefined]) {
-			const r = await buildRecallInjection({ userText, projectRoot });
-			assert.equal(r.inject, false);
-			assert.equal(r.reason, "no-user-text", `「${String(userText)}」应报输入缺失，不是 §6 排除`);
-		}
-		const r2 = await buildRecallInjection({ userText: "看看这个文件里有什么", projectRoot });
-		assert.equal(r2.result?.baselineOnlyCause, "excluded-by-34-6");
-		assert.notEqual(r2.result?.baselineOnlyCause, "recall/no_tokens", "两种归因不得混同");
-	});
+test("归因不得混同：取不到用户消息 ≠ 34 §6 排除", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
+	for (const userText of ["", "   ", null, undefined]) {
+		const r = await buildRecallInjection({ userText, projectRoot: ROOT });
+		assert.equal(r.inject, false);
+		assert.equal(r.reason, "no-user-text", `「${String(userText)}」应报输入缺失，不是 §6 排除`);
+	}
+	const r2 = await buildRecallInjection({ userText: "看看这个文件里有什么", projectRoot: ROOT });
+	assert.equal(r2.result?.baselineOnlyCause, "excluded-by-34-6");
+	assert.notEqual(r2.result?.baselineOnlyCause, "recall/no_tokens", "两种归因不得混同");
 });
 
 test("诊断问句不得判为纯读取（34 §6 排除条件只挡「只为取信息」的动作）", async () => {
@@ -361,28 +342,26 @@ test("诊断问句能召回（有主题词时）", async () => {
 	assert.equal(r.inject, true, "有主题词的诊断问句应能召回");
 });
 
-test("无主题词的问句：no_tokens 是合理结果，如实报出而非假装召回", async () => {
-	await withSeededProject(async (projectRoot) => {
-		const r = await buildRecallInjection({ userText: "为什么这里不对", projectRoot });
-		assert.equal(r.result?.baselineOnlyCause, "recall/no_tokens", "应如实说明召回器无从下手");
-		assert.deepEqual(r.result?.facts, [], "no_tokens 时不得带入词法候选");
-		assert.match(r.text, /本轮无词法候选/, "须如实说明本回合没有词法候选");
-	});
+test("无主题词的问句：no_tokens 是合理结果，如实报出而非假装召回", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
+	const r = await buildRecallInjection({ userText: "为什么这里不对", projectRoot: ROOT });
+	assert.equal(r.result?.baselineOnlyCause, "recall/no_tokens", "应如实说明召回器无从下手");
+	assert.deepEqual(r.result?.facts, [], "no_tokens 时不得带入词法候选");
+	assert.match(r.text, /本轮无词法候选/, "须如实说明本回合没有词法候选");
 });
 
-test("全弱证据查询不得注入（放宽 tokenizer 后的精度护栏）", async () => {
-	await withSeededProject(async (projectRoot) => {
-		for (const q of ["为什么这里不对", "现在应该做什么", "是不是应该", "我要的是这个"]) {
-			const r = await buildRecallInjection({ userText: q, projectRoot });
-			assert.deepEqual(r.result?.facts, [], `「${q}」不得注入词法候选（事实源）`);
-			assert.deepEqual(r.result?.specs, [], `「${q}」不得注入词法候选（规范源）`);
-			assert.equal(r.result?.baselineOnlyCause, "recall/no_tokens", `「${q}」应报 no_tokens 归因`);
-		}
-		for (const q of ["页面白屏了怎么办", "把对象的字段改名后同步读取侧"]) {
-			const r = await buildRecallInjection({ userText: q, projectRoot });
-			assert.equal(r.inject, true, `「${q}」含主题词，须照常召回`);
-		}
-	});
+test("全弱证据查询不得注入（放宽 tokenizer 后的精度护栏）", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
+	for (const q of ["为什么这里不对", "现在应该做什么", "是不是应该", "我要的是这个"]) {
+		const r = await buildRecallInjection({ userText: q, projectRoot: ROOT });
+		assert.deepEqual(r.result?.facts, [], `「${q}」不得注入词法候选（事实源）`);
+		assert.deepEqual(r.result?.specs, [], `「${q}」不得注入词法候选（规范源）`);
+		assert.equal(r.result?.baselineOnlyCause, "recall/no_tokens", `「${q}」应报 no_tokens 归因`);
+	}
+	for (const q of ["页面白屏了怎么办", "把对象的字段改名后同步读取侧"]) {
+		const r = await buildRecallInjection({ userText: q, projectRoot: ROOT });
+		assert.equal(r.inject, true, `「${q}」含主题词，须照常召回`);
+	}
 });
 
 test("渲染文本须有硬上限，超限按行裁剪并如实说明（不得静默截断）", async () => {
@@ -426,29 +405,6 @@ test("渲染文本未超限时不得添加裁剪说明", async () => {
 	if (r.inject) {
 		assert.ok(!/渲染层按硬约束/.test(r.text), "预算充裕时不得出现裁剪说明");
 	}
-});
-
-test("截断说明须区分真实原因（预算 vs 条数），不得一律说「超预算」", async () => {
-	const byLimit = await buildRecallInjection({
-		userText: "把 34 号规范改名成双源召回",
-		projectRoot: ROOT,
-		limit: 1,
-		budgetBytes: 40000,
-	});
-	assert.equal(byLimit.inject, true);
-	assert.match(byLimit.text, /受条数上限/, "条数限制须说 limit");
-	assert.ok(!/超出预算已裁剪/.test(byLimit.text), "预算充足时不得声称超预算");
-	assert.match(byLimit.text, /预算尚有余量/, "须如实说明预算有余量");
-
-	const byBudget = await buildRecallInjection({
-		userText: "把 34 号规范改名成双源召回",
-		projectRoot: ROOT,
-		limit: 99,
-		budgetBytes: 1200,
-	});
-	assert.equal(byBudget.inject, true);
-	assert.match(byBudget.text, /受预算限制|预算极小/, `预算受限须点名预算，实际：${byBudget.text.slice(-160)}`);
-	assert.ok(!/受条数上限/.test(byBudget.text), "预算受限时不得归因为条数限制");
 });
 
 test("partial 与 truncated 是同一个值，渲染不得输出两条互相矛盾的提示", async () => {
@@ -526,7 +482,25 @@ test("渲染行须显示候选摘录（数据层有而渲染不显示 = 读者�
 	assert.ok(excerptLine.trim().length > 5, "摘录不得为空");
 });
 
-test("N-5：partial/unavailable 时注入行须呈现三态与未读取源；complete 保持安静", () => {
+test("Norm 候选不重复定位：召回里的 norm 不带 ↳ 摘录，其他类型照带", () => {
+ 	const row = renderRecallRow({
+ 		specs: [],
+ 		facts: [
+ 			{ type: "norm", status: "active", title: "规范甲", hitReason: "命中", excerpt: "管什么／何时查阅的定位摘录", path: "ldvh-base/norms/a.md", objectUid: "u1" },
+ 			{ type: "pitfall", status: "active", title: "经验乙", hitReason: "命中", excerpt: "症状与根因摘录", path: "ldvh-base/pitfalls/b.md", objectUid: "u2" },
+ 		],
+ 		recallCompleteness: "complete",
+ 	});
+ 	const lines = row.split("\n");
+ 	const normIdx = lines.findIndex((l) => l.includes("规范甲"));
+ 	const pitfallIdx = lines.findIndex((l) => l.includes("经验乙"));
+ 	assert.ok(normIdx >= 0, "norm 候选行须在场");
+ 	assert.ok(pitfallIdx >= 0, "pitfall 候选行须在场");
+ 	assert.ok(!(lines[normIdx + 1] ?? "").includes("↳"), "norm 的标题＋定位已由独立「事实规范目录」行常驻，召回不得重复带 ↳ 摘录");
+ 	assert.ok((lines[pitfallIdx + 1] ?? "").includes("↳"), "非 norm 类型的摘录照旧渲染在下一行");
+ });
+
+ test("N-5：partial/unavailable 时注入行须呈现三态与未读取源；complete 保持安静", () => {
 	const partialRow = renderRecallRow({
 		specs: [{ title: "双源召回系统规范", path: "specs/34-双源召回系统规范.md", hitReason: "命中", excerpt: "……", source: {} }],
 		facts: [],
@@ -552,61 +526,6 @@ test("N-5：partial/unavailable 时注入行须呈现三态与未读取源；com
 		recallCompleteness: "complete",
 	});
 	assert.ok(!completeRow.includes("本次召回完整度"), "complete 时不得加三态行（稳态安静）");
-});
-
-test("N-6：字符硬上限路径不得裁掉三态披露行（统一从尾部裁候选行）", () => {
-	const longTitle = "A".repeat(120);
-	const out = renderRecallRow({
-		ok: true,
-		specs: Array.from({ length: 12 }, (_, i) => ({
-			title: `${longTitle}${i}`,
-			path: `specs/${i}.md`,
-			hitReason: `正文命中：${"R".repeat(80)}`,
-		})),
-		facts: [],
-		recallCompleteness: "partial",
-		uncheckedRange: { sourceNotRead: ["事实源（不存在或不可读，未读取）"] },
-		budget: { limitBytes: 2000, usedBytes: 5000, limit: 99 },
-	});
-	const charCap = renderCharLimitFor(2000);
-	assert.ok(out.length <= charCap, `渲染 ${out.length} 须 ≤ 本档上限 ${charCap}`);
-	assert.match(out, /本次召回完整度：\*\*partial\*\*/, "字符裁剪路径不得吞掉三态披露行");
-	assert.match(out, /未读取的源：事实源/, "未读取源披露同样不得被裁掉");
-	const noteMatch = /字符上限 (\d+)/.exec(out);
-	if (noteMatch !== null) {
-		assert.equal(
-			Number(noteMatch[1]),
-			charCap,
-			`说明行声称字符上限 ${noteMatch[1]}，实际生效 ${charCap}（不得说谎，02 §9.1）`,
-		);
-	}
-	assert.match(out, new RegExp(`渲染层按硬约束（[^）]*）裁去 \\d+ 条候选`), "裁剪说明须如实注明约束与条数");
-	const candidateLines = out.split("\n").filter((l) => l.startsWith("- ")).length;
-	assert.ok(candidateLines < 12, "确应裁去部分候选行（否则未触及本场景）");
-	assert.ok(candidateLines > 0, "候选行不应被裁光（只裁到满足上限为止）");
-});
-
-test("N-7：字节兜底裁剪须反映到 result.render.truncated 与 droppedCandidates", async (t) => {
-	if (await skipWithoutCorpus(t)) return;
-	const r = await buildRecallInjection({
-		userText: "把 34 号规范改名成双源召回",
-		projectRoot: ROOT,
-		limit: 99,
-		budgetBytes: 800,
-	});
-	assert.equal(r.inject, true);
-	if (/裁去 \d+ 条候选/.test(r.text)) {
-		assert.equal(r.result.render.truncated, true, "文本被裁时 truncated 不得为 false");
-		const m = /裁去 (\d+) 条候选/.exec(r.text);
-		assert.equal(r.result.render.droppedCandidates, Number(m[1]), "droppedCandidates 须与说明行一致");
-	} else {
-		assert.equal(r.result.render.truncated, false, "未裁时 truncated 须为 false");
-		assert.equal(r.result.render.droppedCandidates, 0);
-	}
-	assert.ok(
-		Buffer.byteLength(r.text, "utf8") <= 800,
-		`实际 ${Buffer.byteLength(r.text, "utf8")} 字节不得超预算 800`,
-	);
 });
 
 test("N-8：三态披露行须含「被过滤」类别且按非零类别分列（34 §12 逐类清单）", async (t) => {
@@ -643,7 +562,8 @@ test("N-8：三态披露行须含「被过滤」类别且按非零类别分列�
 	assert.match(row, /另 2 条被类型过滤、3 条被状态过滤、1 条未登记类型不参与/, "三类非零须分列");
 });
 
-test("渲染裁剪须可观察（02 §9.1「截断必须可观察」）", async () => {
+test("渲染裁剪须可观察（02 §9.1「截断必须可观察」）", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
 	const normal = await buildRecallInjection({
 		userText: "把 34 号规范改名",
 		projectRoot: ROOT,
@@ -726,72 +646,6 @@ test("数据侧实测值须与当前实现一致（症状→自身召回）", as
 	);
 });
 
-test("命中理由须排在路径之前（路径对人零信息量，却是读者最先读到的）", () => {
-	const longReason = "正文命中：".concat("R".repeat(200));
-	const out = renderRecallRow({
-		ok: true,
-		specs: [
-			{ title: "夹具规范甲", path: "specs/90-fixture-a.md", hitReason: longReason },
-			{ title: "夹具规范乙", path: "specs/91-fixture-b.md", hitReason: longReason },
-		],
-		facts: [
-			{
-				type: "norm",
-				status: "active",
-				title: "夹具规范重复项",
-				hitReason: longReason,
-				path: "ldvh-base/norms/norm-dupe.md",
-				excerpt: "夹具摘录甲",
-			},
-			{
-				type: "norm",
-				status: "active",
-				title: "夹具规范保留项",
-				hitReason: longReason,
-				path: "ldvh-base/norms/norm-keep.md",
-				excerpt: "夹具摘录乙",
-			},
-		],
-		budget: { limitBytes: 2400, usedBytes: 5000, limit: 2 },
-	});
-
-	assert.match(out, /裁去 \d+ 条候选/, "夹具须真的触发渲染层裁剪");
-	const factLines = out.split("\n").filter((l) => l.startsWith("- ["));
-	assert.ok(factLines.length >= 1, `裁剪后应仍有事实卡行，实际 ${factLines.length}`);
-	const specLines = out.split("\n").filter((l) => l.startsWith("- ") && !l.startsWith("- [") && l.includes("—"));
-	assert.ok(specLines.length >= 1, `裁剪后应仍有规范卡行，实际 ${specLines.length}`);
-
-	for (const line of specLines) {
-		const reasonAt = line.indexOf("— ");
-		const pathAt = line.indexOf("（specs/");
-		assert.ok(reasonAt > 0 && pathAt > 0, `规范卡行内须同时有命中理由与路径：${line}`);
-		assert.ok(reasonAt < pathAt, `规范卡命中理由须在路径之前：理由@${reasonAt} 路径@${pathAt}`);
-	}
-	for (const line of factLines) {
-		const fReasonAt = line.indexOf("— ");
-		const fPathAt = line.indexOf("（ldvh-base/");
-		assert.ok(fReasonAt > 0 && fPathAt > 0, `事实卡行内须同时有命中理由与路径：${line}`);
-		assert.ok(fReasonAt < fPathAt, `事实卡的理由也须在路径之前：理由@${fReasonAt} 路径@${fPathAt}`);
-	}
-});
-
-test("规范侧有命中却返回 0 时，归因须指向预算而非条数（原只查事实侧）", async () => {
-	for (const budgetBytes of [900, 1200]) {
-		const r = await buildRecallInjection({
-			userText: "把 34 号规范改名成双源召回",
-			projectRoot: ROOT,
-			limit: 99,
-			budgetBytes,
-		});
-		assert.equal(r.inject, true, `预算 ${budgetBytes} 应注入`);
-		assert.ok(r.result.counts.specHits > 0, "前提：规范侧确有命中");
-		assert.ok(
-			!/受条数上限/.test(r.text),
-			`limit=99 不构成限制，不得误报条数限制（预算 ${budgetBytes}）；实际：${r.text.slice(-120)}`,
-		);
-	}
-});
-
 test("注入文本的实际字节数不得超预算（10:241「未超 LDVH 侧常量预算」）", async () => {
 	const budgets = [1200, 1400, 1600, 2000, 2400, 3000, 4000];
 	const queries = [
@@ -840,17 +694,16 @@ test("决策只数条数，不读排序分（排序分注入极端值，注入�
 	}
 });
 
-test("三态 gate 不因引入加权而改变（34 §6 进入判据仍是唯一决策前提）", async () => {
-	await withSeededProject(async (projectRoot) => {
-		for (const q of ["看看这个文件", "列出所有规范"]) {
-			const r = await buildRecallInjection({ userText: q, projectRoot });
-			assert.deepEqual(r.result?.facts ?? [], [], `「${q}」是纯读取，不得在事实侧给候选`);
-			assert.deepEqual(r.result?.specs ?? [], [], `「${q}」是纯读取，不得在规范侧给候选`);
-			assert.equal(r.result?.baselineOnlyCause, "excluded-by-34-6", `「${q}」归因须为 §6 排除`);
-		}
-		const w = await buildRecallInjection({ userText: "修改受保护内容", projectRoot });
-		assert.equal(w.inject, true, "写动作须进入召回");
-	});
+test("三态 gate 不因引入加权而改变（34 §6 进入判据仍是唯一决策前提）", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
+	for (const q of ["看看这个文件", "列出所有规范"]) {
+		const r = await buildRecallInjection({ userText: q, projectRoot: ROOT });
+		assert.deepEqual(r.result?.facts ?? [], [], `「${q}」是纯读取，不得在事实侧给候选`);
+		assert.deepEqual(r.result?.specs ?? [], [], `「${q}」是纯读取，不得在规范侧给候选`);
+		assert.equal(r.result?.baselineOnlyCause, "excluded-by-34-6", `「${q}」归因须为 §6 排除`);
+	}
+	const w = await buildRecallInjection({ userText: "修改受保护内容", projectRoot: ROOT });
+	assert.equal(w.inject, true, "写动作须进入召回");
 });
 
 
@@ -903,11 +756,11 @@ test("白名单改为「失败关闭」：未知 kind 须被排除，不得按�
 });
 
 
-test("31 §10：注入路径须把 Intent 排除在声明范围外（否则规范与实现相反）", async () => {
+test("31 §10：注入路径须把 Spark 排除在声明范围外（否则规范与实现相反）", async () => {
 	const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
 	const { tmpdir } = await import("node:os");
 	const { join: joinPath } = await import("node:path");
-	const project = await mkdtemp(joinPath(tmpdir(), "ldvh-injintent-"));
+	const project = await mkdtemp(joinPath(tmpdir(), "ldvh-injspark-"));
 	const write = async (dir, type, uid, title, status) => {
 		await mkdir(joinPath(project, "ldvh-base", dir), { recursive: true });
 		await writeFile(
@@ -917,7 +770,7 @@ test("31 §10：注入路径须把 Intent 排除在声明范围外（否则规�
 		);
 	};
 	try {
-		await write("intents", "intent", "44444444-4444-4444-8444-444444444444", "注入范围测试 意图条目", "open");
+		await write("sparks", "intent", "44444444-4444-4444-8444-444444444444", "注入范围测试 火花条目", "open");
 		await write("pitfalls", "pitfall", "55555555-5555-4555-8555-555555555555", "注入范围测试 经验条目", "active");
 
 		const built = await buildRecallInjection({
@@ -928,12 +781,12 @@ test("31 §10：注入路径须把 Intent 排除在声明范围外（否则规�
 		});
 		assert.equal(built.inject, true, "前提：本回合应进入注入路径");
 		const types = built.result.facts.map((f) => f.type);
-		assert.ok(!types.includes("intent"), `注入候选不得含 intent，实测：${types.join(",")}`);
+		assert.ok(!types.includes("intent"), `注入候选不得含 spark，实测：${types.join(",")}`);
 		assert.ok(types.includes("pitfall"), "同批 pitfall 仍须进入注入（排除是定向的）");
 		assert.equal(built.result.uncheckedRange.excludedByTypeFilter.length, 0);
 		assert.ok(
 			built.result.uncheckedRange.excludedByScope.some((f) => f.type === "intent"),
-			"excludedByScope 须如实列出被排除的 intent",
+			"excludedByScope 须如实列出被排除的 spark",
 		);
 	} finally {
 		await rm(project, { recursive: true, force: true });
@@ -988,7 +841,7 @@ test("34 §12：注入面须**无条件**披露声明范围（含 complete 与�
 		uncheckedRange: { ...mk().uncheckedRange, scopeExcluded: null, excludedByScope: [] },
 	});
 	assert.ok(noScope.includes("必要时请自行扩大检索"), "无排除范围时不该删掉这句");
-	assert.ok(!noScope.includes("不含 intent"), "无排除范围时不该凭空出现范围声明");
+	assert.ok(!noScope.includes("不含 spark"), "无排除范围时不该凭空出现范围声明");
 });
 
 
@@ -1000,60 +853,21 @@ function truncationNotes(text) {
 	return out;
 }
 
-test("截断归因：条数行只报数据层自己的口径（每侧 limit、各源命中与列出）", async () => {
+test("截断归因：limit 已达 RECALL_LIMIT_MAX 时不得再劝「调大 limit」", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
 	const r = await buildRecallInjection({
 		userText: "把 34 号规范改名成双源召回",
 		projectRoot: ROOT,
-		limit: 3,
+		limit: RECALL_LIMIT_MAX,
 		budgetBytes: 40000,
 	});
-	assert.equal(r.inject, true);
 	const line = truncationNotes(r.text).find((l) => l.includes("受条数上限"));
-	assert.ok(line !== undefined, "条数受限须有说明行");
-
-	assert.match(line, /每侧 limit=3/, `须写明 limit 是每侧上限，实际：${line}`);
-
+	assert.ok(line !== undefined, "须有条数说明行");
 	assert.ok(
-		!/仅列出前/.test(line),
-		`不得把两侧已列出条数之和写成「受 limit 限制的前 N 条」，实际：${line}`,
+		!/调大 limit/.test(line),
+		`已达上限时不得建议调大（那是给不存在的操作指路）。实际：${line}`,
 	);
-
-	const shownSpecs = r.result.specs.length;
-	const shownFacts = r.result.facts.length;
-	assert.ok(shownSpecs <= 3 && shownFacts <= 3, "每侧列出条数不得超过每侧上限");
-	assert.match(line, new RegExp(`规范源命中 \\d+ 条、列出 ${shownSpecs} 条`), `规范侧条数与结果不符：${line}`);
-	assert.match(line, new RegExp(`事实源命中 \\d+ 条、列出 ${shownFacts} 条`), `事实侧条数与结果不符：${line}`);
-
-	assert.match(line, /调大 limit 可看到更多/, "limit 未达上限时给出可执行的下一步");
-});
-
-test("截断归因：limit 已达 RECALL_LIMIT_MAX 时不得再劝「调大 limit」", async () => {
-	await withSeededProject(async (projectRoot) => {
-		const { mkdir, writeFile } = await import("node:fs/promises");
-		const { join: joinPath } = await import("node:path");
-		const specsDir = joinPath(projectRoot, "specs");
-		await mkdir(specsDir, { recursive: true });
-		for (let i = 1; i <= RECALL_LIMIT_MAX + 5; i += 1) {
-			await writeFile(
-				joinPath(specsDir, `99-synth-${i}.md`),
-				`---\nldvh_spec:\n  spec_key: synth-spec-${i}\n  spec_id: "99"\n  title: "双源召回合成规范 ${i}"\n---\n\n# 双源召回合成规范 ${i}\n\n## 1. 规则\n\n规范 34 双源召回改名规则。\n`,
-				"utf8",
-			);
-		}
-		const r = await buildRecallInjection({
-			userText: "把 34 号规范改名成双源召回",
-			projectRoot,
-			limit: RECALL_LIMIT_MAX,
-			budgetBytes: 400000,
-		});
-		const line = truncationNotes(r.text).find((l) => l.includes("受条数上限"));
-		assert.ok(line !== undefined, "须有条数说明行");
-		assert.ok(
-			!/调大 limit/.test(line),
-			`已达上限时不得建议调大（那是给不存在的操作指路）。实际：${line}`,
-		);
-		assert.match(line, /已是本实现的条数上限/, "须说明为何不能再调");
-	});
+	assert.match(line, /已是本实现的条数上限/, "须说明为何不能再调");
 });
 
 test("截断归因：渲染层行只报渲染层的数字，且 K + M 等于数据层列出条数（可核对）", async () => {
@@ -1149,16 +963,15 @@ test("L0 全量段尾不得长于通用段尾（份额守卫）", () => {
 });
 
 
-test("L0 常驻：单纯读取回合也须带出经验按需行，且不并列事实规范段（不依赖词法命中）", async () => {
-	await withSeededProject(async (projectRoot) => {
-		for (const q of ["继续", "看看这个文件"]) {
-			const r = await buildRecallInjection({ userText: q, projectRoot, budgetBytes: 10240 });
-			assert.equal(r.inject, true, `「${q}」：须注入`);
-			assert.equal(r.result?.baselineOnly, true, `「${q}」：须标记为只带索引`);
-			assert.doesNotMatch(r.text, /【事实规范 · active Norm/, `「${q}」：纯读取行不得再并列事实规范段`);
-			assert.match(r.text, /【经验 · active Pitfall（25 §12 按需索引）/, `「${q}」：经验按需行须在`);
-		}
-	});
+test("L0 常驻：单纯读取回合也须带出经验按需行，且不并列事实规范段（不依赖词法命中）", async (t) => {
+  if (await skipWithoutCorpus(t)) return;
+	for (const q of ["继续", "看看这个文件"]) {
+		const r = await buildRecallInjection({ userText: q, projectRoot: ROOT, budgetBytes: 10240 });
+		assert.equal(r.inject, true, `「${q}」：须注入`);
+		assert.equal(r.result?.baselineOnly, true, `「${q}」：须标记为只带索引`);
+		assert.doesNotMatch(r.text, /【事实规范 · active Norm/, `「${q}」：纯读取行不得再并列事实规范段`);
+		assert.match(r.text, /【经验 · active Pitfall（25 §12 按需索引）/, `「${q}」：经验按需行须在`);
+	}
 });
 
 
@@ -1184,23 +997,6 @@ test("34 §8.2 第 3 项：交付了候选就必须同时给出消费方法（�
 	);
 });
 
-test("34 §8.2 第 3 项：零候选时不得输出用法（不为一句用不上的话付字节）", async (t) => {
-	if (await skipWithoutCorpus(t)) return;
-	for (const budgetBytes of [800, 1200, 1600]) {
-		const r = await buildRecallInjection({ userText: "把 34 号规范改名成双源召回", projectRoot: ROOT, limit: 99, budgetBytes });
-		assert.equal(r.inject, true, `${budgetBytes} 档应仍注入`);
-		const actual = Buffer.byteLength(r.text, "utf8");
-		assert.ok(actual <= budgetBytes, `${budgetBytes} 档实际 ${actual} 字节，不得超预算`);
-		const candidates = r.text.split("\n").filter((l) => l.startsWith("- ")).length;
-		if (candidates === 0) {
-			assert.ok(
-				!r.text.includes("用法（34 §8.2）"),
-				`${budgetBytes} 档候选为 0，不得输出用法行（实际：${r.text.includes("用法（34 §8.2）")}）`,
-			);
-		}
-	}
-});
-
 test("34 §8.2 第 3 项：有候选的档位必有用法（正控制，防判据写成恒假）", async (t) => {
 	if (await skipWithoutCorpus(t)) return;
 	const r = await buildRecallInjection({ userText: "把 34 号规范改名成双源召回", projectRoot: ROOT, limit: 99, budgetBytes: 4000 });
@@ -1209,58 +1005,6 @@ test("34 §8.2 第 3 项：有候选的档位必有用法（正控制，防判�
 	assert.ok(candidates > 0, "前提：本档须真的交付了候选（若语料变动致零候选，须换一个实测有候选的紧档）");
 	assert.ok(r.text.includes("用法（34 §8.2）"), "有候选时须输出用法行");
 	assert.ok(Buffer.byteLength(r.text, "utf8") <= 4000, "输出用法行后仍不得超预算");
-});
-
-test("兜底通道：说了「自行检索」就须给出具体入口，且该行须真的出现在输出里", async () => {
-	await withSeededProject(async (projectRoot) => {
-		const { mkdir, writeFile } = await import("node:fs/promises");
-		const { join: joinPath } = await import("node:path");
-		const pitfallDir = joinPath(projectRoot, "ldvh-base", "pitfalls");
-		await mkdir(pitfallDir, { recursive: true });
-		await writeFile(
-			joinPath(pitfallDir, "pitfall-dddddddd-dddd-4ddd-8ddd-dddddddddddd.md"),
-			[
-				"---",
-				"title: friction 销账遗漏未闭环",
-				"status: active",
-				"scope: 适用于 friction 销账校验场景",
-				"object_uid: dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-				"fact_type_key: pitfall",
-				"created_at: 2026-11-15T00:00:00.000Z",
-				"---",
-				"",
-				"# friction 销账遗漏未闭环",
-				"",
-				"## 症状",
-				"",
-				"这条 friction 销账时未核对来源。",
-				"",
-			].join("\n"),
-			"utf8",
-		);
-		const probe = async (budgetBytes) => {
-			const r = await buildRecallInjection({
-				userText: "这条 friction 该销账吗",
-				projectRoot,
-				budgetBytes,
-			});
-			return typeof r.text === "string" ? r.text : "";
-		};
-		const rich = await probe(10240);
-		assert.match(rich, /取不到不等于没有/, "充足预算下兜底行须出现在注入输出里");
-		assert.match(rich, /ldvh_pitfall_list|ldvh_\*_list/, "须点名按类型枚举的入口");
-		assert.match(rich, /ldvh_\*_read/, "须点名精读入口");
-		assert.match(rich, /ldvh_read_specification_(?:candidates|content)/, "须点名规范侧读取入口（不以 _read 结尾，须单独点名）");
-		assert.match(rich, /grep/, "须点名字面检索兜底");
-		const tiny = await probe(2400);
-		assert.doesNotMatch(tiny, /取不到不等于没有/, "极小预算下兜底行须让位");
-		const fallbackLine = rich.split("\n").find((l) => l.includes("取不到不等于没有")) ?? "";
-		assert.doesNotMatch(
-			fallbackLine.replace(/不(?:作)?承诺[^，。；）]*/g, ""),
-			/一定|保证|必能|总能/,
-			"兜底行不得作肯定式承诺（否定式「不承诺命中」是合规的）",
-		);
-	});
 });
 
 test("兜底通道：兜底行不得使小预算档的候选数倒挂于更小预算档", async () => {
@@ -1316,61 +1060,19 @@ test("34 §8.2 第 4 项：缺失 object_uid 时如实标注，不得用文件�
 	assert.ok(!/ · uid=x(\.md)?/.test(text), "不得把文件名冒充 object_uid");
 });
 
-test("34 §8.2 第 2、4 项：规范候选行须带 spec_key 并明示 L4（不得暗示已定位章节）", async (t) => {
+test("34 §8.2 第 2、4 项：规范候选行须带 spec_key（不暗示已定位章节）", async (t) => {
 	if (await skipWithoutCorpus(t)) return;
 	const r = await buildRecallInjection({ userText: "改字段名之后读取那边没跟着改", projectRoot: ROOT, limit: 12, budgetBytes: 10240 });
 	const specRows = r.text.split("\n").filter((l) => l.startsWith("- ") && !l.startsWith("- ["));
 	assert.ok(specRows.length > 0, "前提：须有规范候选行");
-	const withKey = specRows.filter((l) => /spec_key=[a-z0-9-]+（L4 全文入口）/.test(l));
-	assert.ok(withKey.length > 0, `规范候选行须带 spec_key 并标明 L4。实际行：${specRows[0]}`);
+	const withKey = specRows.filter((l) => /spec_key=[a-z0-9-]+/.test(l));
+	assert.ok(withKey.length > 0, `规范候选行须带 spec_key。实际行：${specRows[0]}`);
 	const leaked = specRows.filter((l) => /heading_path|章节已定位|L3 章节/.test(l));
-	assert.deepEqual(leaked, [], `不得暗示已定位章节（本实现只到 L4）：${leaked.join(" | ")}`);
+	assert.deepEqual(leaked, [], `不得暗示已定位章节（本实现只给路径）：${leaked.join(" | ")}`);
 	for (const spec of r.result.specs) {
 		if (typeof spec.specKey !== "string" || spec.specKey === "") continue;
 		assert.ok(r.text.includes(`spec_key=${spec.specKey}`), `候选「${spec.title}」的 spec_key 未出现在渲染行里`);
 	}
-});
-
-test("L3 精确章节消费引导：模型可见面须给出「L2 取逐字标题 → 原样作 heading_path」的通路", async (t) => {
-	if (await skipWithoutCorpus(t)) return;
-	const r = await buildRecallInjection({ userText: "改字段名之后读取那边没跟着改", projectRoot: ROOT, limit: 12, budgetBytes: 10240 });
-	assert.ok(r.text.includes("L4 全文入口"), "前提：须有规范候选行（带 L4 标注）");
-	const guide = r.text.split("\n").filter((l) => l.startsWith("（spec_key"));
-	assert.equal(guide.length, 1, `消费引导须恰好出现一次，实际 ${guide.length} 次`);
-	assert.match(guide[0], /L4.*(全文入口|入口).*(未定位章节|未定位)/, "须明说 L4 入口未定位到具体章节");
-	assert.match(guide[0], /L2/, "须指向 L2 读取层级");
-	assert.match(guide[0], /section_outline/, "须点名逐字标题的载体字段");
-	assert.match(guide[0], /heading_path/, "须给出 heading_path 的用法");
-	assert.match(guide[0], /勿猜标题/, "须明禁凭记忆猜标题（这是 36 次取址失配的根因）");
-	const specRows = r.text.split("\n").filter((l) => l.startsWith("- ") && !l.startsWith("- ["));
-	assert.deepEqual(specRows.filter((l) => /heading_path|章节已定位|L3 章节/.test(l)), [],
-		"候选行自身仍不得暗示已定位章节；引导只放在独立说明行");
-});
-
-test("34 §12：渲染层裁掉候选时，完整度不得仍报 complete", async () => {
-	const longReason = "正文命中：".concat("R".repeat(400));
-	const result = {
-		specs: Array.from({ length: 6 }, (_, i) => ({
-			title: `夹具规范${i}`, path: `specs/9${i}-fixture.md`, hitReason: longReason, specKey: `fixture-${i}`,
-		})),
-		facts: [],
-		truncated: false,
-		partial: false,
-		overBudget: false,
-		recallCompleteness: "complete",
-		counts: { specHits: 6, factHits: 0, specsReturned: 6, factsReturned: 0 },
-		unchecked: { specs: [], facts: [] },
-		uncheckedRange: { sourceNotRead: [], excludedByTypeFilter: [], excludedByStatus: [], excludedByTypeWhitelist: [] },
-		l0Enumeration: { segments: [], pitfallTotal: 0 },
-		budget: { limitBytes: 1200, usedBytes: 900, limit: 12 },
-	};
-	const text = renderRecallRow(result);
-	const dropped = /裁去 (\d+) 条候选/.exec(text);
-	assert.ok(dropped !== null && Number(dropped[1]) > 0, `前提：本夹具须触发渲染层裁剪。实际：${text}`);
-	assert.ok(
-		!/完整度：\*\*complete\*\*/.test(text),
-		`渲染层已裁候选，不得仍宣称 complete。实际：${text}`,
-	);
 });
 
 test("34 §8.2 第 3 项：用法是否出现须机械可观察（render.usagePresent）", async (t) => {

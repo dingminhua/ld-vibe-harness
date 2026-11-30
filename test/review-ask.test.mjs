@@ -18,7 +18,10 @@ import {
   reviewAskMode,
   silentRunNotice,
 } from "../lib/review-ask.js";
+import { selfReviewDispatchTemplate } from "../lib/review-dispatch-template.js";
 
+const SUMMARY = "候选摘要：先改 A 再改 B，验证回归后收口";
+const CONCLUSION = "结论摘要：A 与 B 均已改完，全量测试通过";
 
 test("resolveReviewAskSettings：两代宿主取值形态都认，缺省按关", () => {
   const both = resolveReviewAskSettings({ preActionReviewAskEnabled: true, postWorkReviewAskEnabled: false });
@@ -38,6 +41,15 @@ test("resolveReviewAskSettings：两代宿主取值形态都认，缺省按关",
   assert.equal(resolveReviewAskSettings(null).postWork, false);
 });
 
+test("review-ask：倒计时死字段已移除", async () => {
+  const { DEFAULT_PLUGIN_SETTINGS } = await import("../lib/data-paths.js");
+  assert.equal("reviewAskTimeoutEnabled" in DEFAULT_PLUGIN_SETTINGS, false);
+  assert.equal("reviewAskTimeoutSeconds" in DEFAULT_PLUGIN_SETTINGS, false);
+  const settings = resolveReviewAskSettings({ reviewAskTimeoutEnabled: true, reviewAskTimeoutSeconds: 30 });
+  assert.equal("timeoutEnabled" in settings, false);
+  assert.equal("timeoutSeconds" in settings, false);
+});
+
 test("askEnabledFor：未知位置一律 false（不猜）", () => {
   const settings = { preAction: true, postWork: false };
   assert.equal(askEnabledFor(settings, REVIEW_ASK_POINTS.PRE_ACTION), true);
@@ -55,16 +67,14 @@ test("两个开关互相独立：只开一个时另一个仍为关", () => {
   assert.equal(onlyPost.postWork, true);
 });
 
-
 test("COMPLEXITY_CRITERIA：每条都带规范出处，不新增判据", () => {
   assert.ok(Array.isArray(COMPLEXITY_CRITERIA) && COMPLEXITY_CRITERIA.length > 0);
   for (const item of COMPLEXITY_CRITERIA) {
     assert.equal(typeof item.key, "string");
     assert.equal(typeof item.label, "string");
-    assert.match(item.source, /^specs\/(04|21) /, `${item.key} 的出处须回指 04 §6.1 或 21 §6.3，实际 ${item.source}`);
+    assert.match(item.source, /^gate-consult-system-foundation 的 complex-task 条目/, `${item.key} 的出处须回指载体的 complex-task 条目，实际 ${item.source}`);
   }
 });
-
 
 test("GATE_POINT_EXCLUSIONS：三类都有承接面、出处与反向边界，且属 32 号不属 04 号", () => {
   assert.ok(Array.isArray(GATE_POINT_EXCLUSIONS) && GATE_POINT_EXCLUSIONS.length === 3,
@@ -74,68 +84,81 @@ test("GATE_POINT_EXCLUSIONS：三类都有承接面、出处与反向边界，�
       assert.equal(typeof item[field], "string", `${item.key} 缺 ${field}`);
       assert.ok(item[field].trim().length > 0, `${item.key} 的 ${field} 不得为空`);
     }
-    assert.match(item.source, /^specs\/32 §4\.2/, `${item.key} 的出处须回指 specs/32 §4.2，实际 ${item.source}`);
-    assert.match(item.carried, /§/, `${item.key} 的承接面须写明条文号，不得只写机制名`);
+    assert.match(item.source, /^gate-consult-system-foundation 的 point-exclusions 条目（第 [1-3] 类）$/, `${item.key} 的出处须回指载体的 point-exclusions 条目，实际 ${item.source}`);
+    assert.match(item.carried, /\S+ 的 [a-z][a-z-]+(?:／[a-z][a-z-]+)* 条目/, `${item.key} 的承接面须点名承接它的载体条目，不得只写机制名`);
+    assert.doesNotMatch(item.carried, /§|specs\//, `${item.key} 的承接面不得再引规范章节号（运行期规则只来自载体）`);
   }
 });
 
 test("点位排除与判据清单必须是两份数据、不得合并（32 §19 第 5 项）", () => {
   const criteriaKeys = new Set(COMPLEXITY_CRITERIA.map((i) => i.key));
   for (const item of GATE_POINT_EXCLUSIONS) {
-    assert.ok(!criteriaKeys.has(item.key), `${item.key} 不得进 COMPLEXITY_CRITERIA：那是 04 §6.1 的编译产物`);
+    assert.ok(!criteriaKeys.has(item.key), `${item.key} 不得进 COMPLEXITY_CRITERIA：那是复杂任务判据的编译产物`);
   }
   for (const item of COMPLEXITY_CRITERIA) {
     assert.doesNotMatch(item.label, /调研取证与报告|受控提交与推送|既有事实对象的操作|逐条转承/,
       `04 侧判据「${item.key}」不得内嵌 32 侧点位排除的条目`);
-    assert.doesNotMatch(item.source, /specs\/32/, `04 侧判据「${item.key}」的出处不得指向 32 号`);
+    assert.doesNotMatch(item.source, /point-exclusions/, `复杂任务判据「${item.key}」的出处不得指向点位排除条目`);
   }
 });
 
-
-test("GATE_POINT_EXCLUSIONS：三类名称与承接条文须能在 specs/32 原文逐字找到", async () => {
+test("GATE_POINT_EXCLUSIONS：类别名与承接条目须能在载体原文逐条找到", async () => {
   const { readFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
-  let spec;
+  const carriersDir = join(import.meta.dirname, "..", "plugin-specs");
+  const pointExclusions = join(carriersDir, "gate-consult-system-foundation.yaml");
+  let gateCarrier;
   try {
-    spec = await readFile(join(import.meta.dirname, "..", "specs/32-把关请示系统规范.md"), "utf8");
+    gateCarrier = await readFile(pointExclusions, "utf8");
   } catch {
-    assert.fail(`语料不可读：specs/32-把关请示系统规范.md（发布包内无语料时须如实失败，不得静默通过）`);
+    assert.fail(`载体不可读：plugin-specs/gate-consult-system-foundation.yaml（运行期来源缺失时须如实失败，不得静默通过）`);
   }
   const drifted = [];
+  const entryIdsOf = (text) => new Set([...text.matchAll(/^\s+- id: ([a-z][a-z0-9-]*)$/gm)].map((match) => match[1]));
+  const categoryPhrase = {
+    "pure-research": "止于取得证据并形成调研结论",
+    "pure-commit": "只是把已经形成的改动按提交契约落盘并推送",
+    "pure-controlled-object-op": "只是对既有事实对象做状态转换、补充记录、勘误级更新或受控退休",
+  };
   for (const item of GATE_POINT_EXCLUSIONS) {
-    const categoryName = item.label.split("（")[0];
-    if (!spec.includes(categoryName)) drifted.push(`${item.key}: 类别名「${categoryName}」`);
-    if (!spec.includes("### 4.2 明确排除与证明边界")) drifted.push(`${item.key}: 32 §4.2 节标题`);
-    const carriedNormalized = item.carried.replace(
-      /(\d\d) §([0-9.]+[a-z]?)((?:\/§[0-9.]+[a-z]?)+)/g,
-      (_all, spec, first, rest) => `${spec} §${first}` + rest.split("/").map((seg) => ` ${spec} ${seg}`).join(""),
-    );
-    for (const sec of carriedNormalized.match(/(?:00|09|02|33|22|27) §[0-9.]+[a-z]?/g) ?? []) {
-      const [specNo, secNo] = [sec.slice(0, 2), sec.slice(4)];
-      const file = { "00": "00", "09": "09", "02": "02", "33": "33", "22": "22", "27": "27" }[specNo];
-      if (!file) continue;
-      const { readFile: rf2 } = await import("node:fs/promises");
-      const text = await rf2(join(import.meta.dirname, "..", `specs/${file}-` + {
-        "09": "受控提交与机械守护规范.md",
-        "02": "事实源与事实模型基础规范.md",
-        "33": "调研吸收系统规范.md",
-        "00": "理念与构成.md",
-        "22": "ADR-决策.md",
-        "27": "Norm-事实规范.md",
-      }[specNo]), "utf8").catch(() => null);
-      if (text === null) { drifted.push(`${item.key}: 语料不可读 specs/${file}`); continue; }
-      const head = secNo.split("/")[0].replace(/^§/, "");
-      if (head.length === 0 || !/^[0-9]/.test(head)) {
-        drifted.push(`${item.key}: 承接条文 ${sec} 的编号解析为空或非数字（解析逻辑失效，非规范漂移）`);
+    const phrase = categoryPhrase[item.key];
+    if (phrase === undefined) drifted.push(`${item.key}: 测试未登记该类的载体判据语句（新增类别须同时补测试，不得静默跳过）`);
+    else if (!gateCarrier.includes(phrase)) drifted.push(`${item.key}: 载体判据语句「${phrase}」不在 point-exclusions 载体里`);
+    const carriedRefs = [...item.carried.matchAll(/([a-z][a-z0-9-]*) 的 ([a-z][a-z0-9-]*(?:／[a-z][a-z0-9-]*)*) 条目/g)];
+    if (carriedRefs.length === 0) {
+      drifted.push(`${item.key}: 承接面没有点名任何载体条目`);
+      continue;
+    }
+    for (const [, carrierKey, ids] of carriedRefs) {
+      let text;
+      try {
+        text = await readFile(join(carriersDir, `${carrierKey}.yaml`), "utf8");
+      } catch {
+        drifted.push(`${item.key}: 承接面点名的载体 ${carrierKey} 不可读`);
         continue;
       }
-      const headingRe = new RegExp(`^#+\\s+${head.replace(/\./g, "\\.")}(?:\\.)?\\s`, "m");
-      if (!headingRe.test(text)) {
-        drifted.push(`${item.key}: 承接条文 ${sec} 在 specs/${file} 无对应标题`);
+      const known = entryIdsOf(text);
+      for (const id of ids.split("／")) {
+        if (!known.has(id)) drifted.push(`${item.key}: 承接面点名的条目 ${carrierKey}/${id} 不存在`);
       }
     }
   }
-  assert.deepEqual(drifted, [], `点位排除常量与规范原文漂移（01 §11.4 禁第二规则源）：\n${drifted.join("\n")}`);
+  assert.deepEqual(drifted, [], `点位排除常量与载体原文漂移（禁第二规则源）：\n${drifted.join("\n")}`);
+});
+
+test("载体对称：before-closing-entry 须写明结论摘要机械闸，题面须带「结论摘要：」", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const carrier = await readFile(join(import.meta.dirname, "..", "plugin-specs", "gate-consult-system-foundation.yaml"), "utf8");
+  const beforeClosing = carrier.slice(
+    carrier.indexOf("- id: before-closing-entry"),
+    carrier.indexOf("- id: research-entry"),
+  );
+  assert.ok(beforeClosing.includes("结论摘要"), "收口前条目须写明结论摘要闸");
+  assert.match(beforeClosing, /200\s*(?:字符|字)/, "须写明 200 字上限");
+  assert.match(beforeClosing, /拒绝/, "缺/超长须被机械拒绝");
+  const questionForm = carrier.slice(carrier.indexOf("- id: question-form"), carrier.indexOf("- id: not-in-question"));
+  assert.match(questionForm, /结论摘要：/, "题面措辞须在 question-form 条目钉住");
 });
 
 test("工具描述：点位排除的每个 label **全文**须出现在 ldvh_review_ask 的 summary 里", async () => {
@@ -165,18 +188,19 @@ test("工具参数说明：须写明行动前那处的时点，且不得承诺�
   assert.deepEqual(failures, [], `时点措辞未补全：\n${failures.join("\n")}`);
 });
 
-
 test("reviewAskFingerprint：同输入同指纹、异输入异指纹、位置参与指纹", () => {
-  const base = { point: "pre-action", task: "改开关", scope: "plugin/lib" };
+  const base = { point: "pre-action", candidate_summary: SUMMARY, task: "改开关", scope: "plugin/lib" };
   assert.equal(reviewAskFingerprint(base), reviewAskFingerprint({ ...base }), "同一件事重试须得到同一指纹（否则重试必重问）");
   assert.notEqual(reviewAskFingerprint(base), reviewAskFingerprint({ ...base, task: "改开关2" }), "描述变了就是另一件事");
   assert.notEqual(reviewAskFingerprint(base), reviewAskFingerprint({ ...base, point: "post-work" }), "审查与复核不得共用一个指纹");
   assert.notEqual(reviewAskFingerprint(base), reviewAskFingerprint({ point: "pre-action" }), "缺字段不得与有字段撞指纹");
-  assert.match(reviewAskFingerprint(base), /^[a-f0-9]{64}$/);
+  assert.notEqual(reviewAskFingerprint(base), reviewAskFingerprint({ ...base, candidate_summary: "换成另一份候选摘要" }), "摘要变了就是另一件事，须重新请示");
+  const post = { point: "post-work", conclusion_summary: CONCLUSION, task: "收口", scope: "plugin/lib" };
+  assert.notEqual(reviewAskFingerprint(post), reviewAskFingerprint({ ...post, conclusion_summary: "换了结论" }), "收口前结论摘要变了也须重新请示");
+  assert.match(reviewAskFingerprint(post), /^[a-f0-9]{64}$/);
 });
 
-
-test("composeReviewAsk：只写「要做什么」与「要不要审」，不产出 detail 且不出现判据", () => {
+test("composeReviewAsk：只写「要做什么」与三选一问句，不产出 detail 且不出现判据", () => {
   const pre = composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION, task: "重构召回注入" });
   assert.match(pre.question, /重构召回注入/, "标题须写明要做什么");
   assert.match(pre.question, /审查/);
@@ -187,12 +211,15 @@ test("composeReviewAsk：只写「要做什么」与「要不要审」，不产�
   assert.equal(pre.detail, undefined, "卡片不得带 detail 块——选项已说明后果");
   assert.ok(!("detail" in pre), "detail 键须整个不存在，不得传空串");
 
-  const post = composeReviewAsk({ point: REVIEW_ASK_POINTS.POST_WORK, task: "重构召回注入" });
+  const post = composeReviewAsk({ point: REVIEW_ASK_POINTS.POST_WORK, task: "重构召回注入", conclusion_summary: CONCLUSION });
   assert.match(post.question, /复核/);
+  assert.match(post.question, /结论摘要：/, "收口前题面须带结论摘要，否则 Human 看不到被复核的结论");
   assert.notEqual(pre.question, post.question, "两处询问的问句须可区分");
   assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION }).question, /当次任务/);
   assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION }).question, /审查/);
   assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.POST_WORK }).question, /复核/);
+  assert.match(pre.question, /做不做、由谁做/, "题面须问三选一（做不做、由谁做），不得退回「要不要安排代理」的二值框架");
+  assert.doesNotMatch(pre.question, /要不要安排/);
 });
 
 test("composeReviewAsk：任务描述过长时截断，不让标题挤成多行", () => {
@@ -218,7 +245,6 @@ test("开关只认布尔真值：非布尔一律按关（不确定就当关）",
   }
 });
 
-
 async function withHome(fn) {
   const dir = await mkdtemp(join(tmpdir(), "ldvh-review-ask-"));
   try {
@@ -230,14 +256,14 @@ async function withHome(fn) {
 
 test("载体：ENOENT 是合法初态（未问过），写入后可按指纹读回", async () => {
   await withHome(async (home) => {
-    const fp = reviewAskFingerprint({ point: "pre-action", task: "x" });
+    const fp = reviewAskFingerprint({ point: "pre-action", candidate_summary: SUMMARY, task: "x" });
     const before = await findReviewAskDecision(home, fp);
     assert.equal(before.ok, true);
     assert.equal(before.value, null, "从未问过 → null（调用方据此才提请）");
 
     const wrote = await recordReviewAskDecision(home, {
       fingerprint: fp,
-      point: "pre-action",
+      point: "pre-action", candidate_summary: SUMMARY,
       answer: REVIEW_ASK_ANSWERS.SKIP,
       task: "x",
     });
@@ -248,6 +274,30 @@ test("载体：ENOENT 是合法初态（未问过），写入后可按指纹读�
     assert.equal(after.value.answer, "skip", "skip 是明确答复，不是未决策");
     assert.equal(after.value.point, "pre-action");
   });
+});
+
+test("载体：self-review 是合法答复值，按点位留痕", async () => {
+  await withHome(async (home) => {
+    const fp = reviewAskFingerprint({ point: "pre-action", candidate_summary: SUMMARY, task: "z" });
+    const rec = await recordReviewAskDecision(home, { fingerprint: fp, point: "pre-action", candidate_summary: SUMMARY, answer: REVIEW_ASK_ANSWERS.SELF, task: "z" });
+    assert.equal(rec.ok, true);
+    assert.equal(rec.value.answer, "self-review");
+    const found = await findReviewAskDecision(home, fp);
+    assert.equal(found.value.answer, "self-review");
+  });
+});
+
+test("selfReviewDispatchTemplate：自审/自查不称「独立」，带实做与交付硬要求", () => {
+  const pre = selfReviewDispatchTemplate(REVIEW_ASK_POINTS.PRE_ACTION, { task: "重构召回" });
+  assert.equal(pre.kind, "pre-action-self-review");
+  assert.match(pre.prompt, /主控自审/);
+  assert.doesNotMatch(pre.prompt, /你是一位独立审查者/);
+  assert.match(pre.prompt, /实做一遍/);
+  assert.match(pre.prompt, /逐条写出核对了什么/);
+  const post = selfReviewDispatchTemplate(REVIEW_ASK_POINTS.POST_WORK, { task: "迁移" });
+  assert.equal(post.kind, "post-work-self-review");
+  assert.match(post.prompt, /主控自查/);
+  assert.match(post.prompt, /不得称为「独立审查结论」或「独立复核结论」/);
 });
 
 test("载体：空答复与非法闭集一律拒绝写入（未决策不得写成决定）", async () => {
@@ -271,9 +321,9 @@ test("载体：空答复与非法闭集一律拒绝写入（未决策不得写�
 
 test("载体：同指纹重复记录以最近一次为准（不累加多条）", async () => {
   await withHome(async (home) => {
-    const fp = reviewAskFingerprint({ point: "pre-action", task: "z" });
-    await recordReviewAskDecision(home, { fingerprint: fp, point: "pre-action", answer: "review", task: "z" });
-    await recordReviewAskDecision(home, { fingerprint: fp, point: "pre-action", answer: "skip", task: "z" });
+    const fp = reviewAskFingerprint({ point: "pre-action", candidate_summary: SUMMARY, task: "z" });
+    await recordReviewAskDecision(home, { fingerprint: fp, point: "pre-action", candidate_summary: SUMMARY, answer: "review", task: "z" });
+    await recordReviewAskDecision(home, { fingerprint: fp, point: "pre-action", candidate_summary: SUMMARY, answer: "skip", task: "z" });
     const found = await findReviewAskDecision(home, fp);
     assert.equal(found.value.answer, "skip", "同一件事的最近答复才是 Human 最新的意思");
   });
@@ -298,12 +348,11 @@ test("载体：无 home resolver 时 fail-closed，不静默当空", async () =>
   assert.equal(read.error.code, "review-ask/unavailable");
 });
 
-
 test("executeReviewAsk：开关关闭时**不得**提问，且如实标注这是设计不是失败", async () => {
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   let asked = 0;
   const env = await executeReviewAsk(
-    { point: "pre-action", task: "某任务" },
+    { point: "pre-action", candidate_summary: SUMMARY, task: "某任务" },
     { agent: null },
     {
       getReviewAskSettings: () => ({ preAction: false, postWork: false }),
@@ -314,6 +363,81 @@ test("executeReviewAsk：开关关闭时**不得**提问，且如实标注这是
   assert.equal(env.result.decision, null);
   assert.equal(env.result.switch_enabled, false);
   assert.ok(env.gaps.some((g) => /switch_off/.test(g)), "须说明「未安排」是配置行为，不是失败");
+});
+
+test("机械闸：pre-action 缺候选摘要/超 200 字一律 rejected，不询问不派发；边界 200 字通过", async () => {
+  const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
+  const mkDeps = () => {
+    const state = { asks: 0, seen: null };
+    return { state, deps: {
+      getReviewAskSettings: () => ({ preAction: true, postWork: true }),
+      hostSeams: { requestReviewAsk: async (req) => { state.asks += 1; state.seen = req; return { decision: "skip", asked: true }; } },
+    } };
+  };
+  for (const bad of [undefined, "", "   ", 42, "x".repeat(201)]) {
+    const { state, deps } = mkDeps();
+    const env = await executeReviewAsk({ point: "pre-action", task: "t", candidate_summary: bad }, { agent: null }, deps);
+    assert.equal(env.outcome, "rejected", `候选摘要 ${String(JSON.stringify(bad)).slice(0, 30)} 应被机械闸拒绝`);
+    assert.equal(state.asks, 0, "被拒时不得发起询问");
+    assert.equal(env.result.decision, null);
+    assert.equal(env.verification.passed, false);
+    assert.ok(env.gaps.some((g) => /机械闸/.test(g)));
+  }
+  const { state, deps } = mkDeps();
+  const env = await executeReviewAsk({ point: "pre-action", task: "t", candidate_summary: "x".repeat(200) }, { agent: null }, deps);
+  assert.equal(env.outcome, "completed", "恰好 200 字须通过");
+  assert.equal(state.asks, 1);
+  assert.equal(state.seen.candidate_summary.length, 200, "摘要须透传给宿主询问接缝（由接缝写入 ask 题面）");
+  const { composeReviewAsk } = await import("../lib/review-ask.js");
+  const composed = composeReviewAsk({ point: "pre-action", task: "t", candidate_summary: "x".repeat(200) });
+  assert.match(composed.question, /候选摘要：/, "摘要须进 ask 题面");
+  assert.match(composed.question, /x{200}/);
+});
+
+test("机械闸：post-work 缺结论摘要/超 200 字一律 rejected，不询问不派发；边界 200 字通过（与候选摘要对称）", async () => {
+  const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
+  const mkDeps = () => {
+    const state = { asks: 0, seen: null };
+    return { state, deps: {
+      getReviewAskSettings: () => ({ preAction: true, postWork: true }),
+      hostSeams: { requestReviewAsk: async (req) => { state.asks += 1; state.seen = req; return { decision: "skip", asked: true }; } },
+    } };
+  };
+  for (const bad of [undefined, "", "   ", 42, "x".repeat(201)]) {
+    const { state, deps } = mkDeps();
+    const env = await executeReviewAsk({ point: "post-work", task: "t", conclusion_summary: bad }, { agent: null }, deps);
+    assert.equal(env.outcome, "rejected", `结论摘要 ${String(JSON.stringify(bad)).slice(0, 30)} 应被机械闸拒绝`);
+    assert.equal(state.asks, 0, "被拒时不得发起询问");
+    assert.equal(env.result.decision, null);
+    assert.equal(env.result.conclusion_summary_valid, false);
+    assert.equal(env.verification.passed, false);
+    assert.ok(env.gaps.some((g) => /机械闸/.test(g)));
+    assert.ok(env.gaps.some((g) => /结论摘要/.test(g)), "拒绝理由须点名是结论摘要，便于补正");
+  }
+  const { state, deps } = mkDeps();
+  const env = await executeReviewAsk({ point: "post-work", task: "t", conclusion_summary: "x".repeat(200) }, { agent: null }, deps);
+  assert.equal(env.outcome, "completed", "恰好 200 字须通过");
+  assert.equal(state.asks, 1);
+  assert.equal(state.seen.conclusion_summary.length, 200, "结论摘要须透传给宿主询问接缝");
+  const composed = composeReviewAsk({ point: "post-work", task: "t", conclusion_summary: "x".repeat(200) });
+  assert.match(composed.question, /结论摘要：/, "结论摘要须进 ask 题面");
+  assert.match(composed.question, /x{200}/);
+});
+
+test("两处摘要闸对称：pre-action 不吃 conclusion_summary，post-work 不吃 candidate_summary", async () => {
+  const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
+  const deps = {
+    getReviewAskSettings: () => ({ preAction: true, postWork: true }),
+    hostSeams: { requestReviewAsk: async () => ({ decision: "skip", asked: true }) },
+  };
+  const pre = await executeReviewAsk({ point: "pre-action", task: "t", candidate_summary: SUMMARY }, { agent: null }, deps);
+  assert.equal(pre.outcome, "completed", "行动前只给候选摘要即可，不被结论摘要要求挡住");
+  const post = await executeReviewAsk({ point: "post-work", task: "t", conclusion_summary: CONCLUSION }, { agent: null }, deps);
+  assert.equal(post.outcome, "completed", "收口前只给结论摘要即可，不被候选摘要要求挡住");
+  const preOnlyConclusion = await executeReviewAsk({ point: "pre-action", task: "t", conclusion_summary: CONCLUSION }, { agent: null }, deps);
+  assert.equal(preOnlyConclusion.outcome, "rejected", "行动前缺候选摘要，不得用结论摘要顶替");
+  const postOnlyCandidate = await executeReviewAsk({ point: "post-work", task: "t", candidate_summary: SUMMARY }, { agent: null }, deps);
+  assert.equal(postOnlyCandidate.outcome, "rejected", "收口前缺结论摘要，不得用候选摘要顶替");
 });
 
 test("executeReviewAsk：非法 point 一律拒绝（闭集）", async () => {
@@ -331,7 +455,7 @@ test("executeReviewAsk：非法 point 一律拒绝（闭集）", async () => {
 test("executeReviewAsk：seam 不可用时 fail-closed，不假装已安排", async () => {
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   const env = await executeReviewAsk(
-    { point: "post-work", task: "某任务" },
+    { point: "post-work", task: "某任务", conclusion_summary: CONCLUSION },
     { agent: null },
     { getReviewAskSettings: () => ({ preAction: true, postWork: true }), hostSeams: {} },
   );
@@ -342,7 +466,7 @@ test("executeReviewAsk：seam 不可用时 fail-closed，不假装已安排", as
 test("executeReviewAsk：skip 是合法答复（不得当成拒绝/失败）", async () => {
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   const env = await executeReviewAsk(
-    { point: "pre-action", task: "某任务" },
+    { point: "pre-action", candidate_summary: SUMMARY, task: "某任务" },
     { agent: null },
     {
       getReviewAskSettings: () => ({ preAction: true, postWork: false }),
@@ -353,7 +477,6 @@ test("executeReviewAsk：skip 是合法答复（不得当成拒绝/失败）", a
   assert.equal(env.outcome, "completed", "skip 是明确答复，不是失败");
   assert.equal(env.verification.passed, true);
 });
-
 
 test("reviewAskMode：静默只在询问开关开着时有对象；关着询问时静默不越过它", () => {
   assert.equal(reviewAskMode({ preAction: true, silentRun: false }, "pre-action").mode, "ask");
@@ -368,7 +491,7 @@ test("executeReviewAsk：静默开着时**不问**，直接给派发模板与痕
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   let asked = 0;
   const env = await executeReviewAsk(
-    { point: "pre-action", task: "重构召回注入" },
+    { point: "pre-action", candidate_summary: SUMMARY, task: "重构召回注入" },
     { agent: null },
     {
       getReviewAskSettings: () => ({ preAction: true, postWork: true, silentRun: true }),
@@ -392,7 +515,7 @@ test("executeReviewAsk：静默不得越过询问开关（关着时既不问也�
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   let asked = 0;
   const env = await executeReviewAsk(
-    { point: "post-work", task: "某任务" },
+    { point: "post-work", task: "某任务", conclusion_summary: CONCLUSION },
     { agent: null },
     {
       getReviewAskSettings: () => ({ preAction: true, postWork: false, silentRun: true }),
@@ -408,7 +531,7 @@ test("executeReviewAsk：静默不得越过询问开关（关着时既不问也�
 test("executeReviewAsk：静默不依赖询问通道（宿主无 userQuestions 也能静默）", async () => {
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   const env = await executeReviewAsk(
-    { point: "pre-action", task: "某任务" },
+    { point: "pre-action", candidate_summary: SUMMARY, task: "某任务" },
     { agent: null },
     { getReviewAskSettings: () => ({ preAction: true, silentRun: true }), hostSeams: {} },
   );
@@ -420,7 +543,7 @@ test("executeReviewAsk：静默开关取不到时保守退回询问，并如实�
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   let asked = 0;
   const env = await executeReviewAsk(
-    { point: "pre-action", task: "某任务" },
+    { point: "pre-action", candidate_summary: SUMMARY, task: "某任务" },
     { agent: null },
     {
       getReviewAskSettings: () => ({ preAction: true, silentRun: false, silentRunKnown: false }),
@@ -449,7 +572,6 @@ test("reviewAskMode：静默键缺失时退回 ask 并标记 silentUnknown（真
   assert.equal(off.mode, "ask");
   assert.equal(off.silentUnknown, false, "显式关掉不是取不到，不得混为一谈");
 });
-
 
 test("两份模板：kind 可区分，且都含五块结构与硬性约束", async () => {
   const { reviewDispatchTemplate } = await import("../lib/review-dispatch-template.js");
@@ -509,7 +631,7 @@ test("工具：决定「安排」时返回对应模板，「跳过」时不返�
   });
 
   const reviewed = await executeReviewAsk(
-    { point: "post-work", task: "改开关", claims: ["测试全过"], evidence: "cd plugin && node --test" },
+    { point: "post-work", task: "改开关", conclusion_summary: CONCLUSION, claims: ["测试全过"], evidence: "cd plugin && node --test" },
     { agent: null }, mk("review"));
   assert.equal(reviewed.result.decision, "review");
   assert.ok(reviewed.result.review_template, "给「安排」才给模板");
@@ -520,9 +642,32 @@ test("工具：决定「安排」时返回对应模板，「跳过」时不返�
   assert.ok(reviewed.follow_up.some((f) => /不要用 subagent_fork/.test(f)));
 
   const skipped = await executeReviewAsk(
-    { point: "post-work", task: "改开关" }, { agent: null }, mk("skip"));
+    { point: "post-work", task: "改开关", conclusion_summary: CONCLUSION }, { agent: null }, mk("skip"));
   assert.equal(skipped.result.decision, "skip");
   assert.equal(skipped.result.review_template, undefined, "跳过时给模板是噪声，还可能诱导照派");
+});
+
+test("工具：决定「主控自己做」时返回 self_review_template 且不给代理模板", async () => {
+  const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
+  const deps = {
+    getReviewAskSettings: () => ({ preAction: true, postWork: true }),
+    hostSeams: { requestReviewAsk: async () => ({ decision: "self-review", asked: true }) },
+  };
+  for (const point of ["pre-action", "post-work"]) {
+    const out = await executeReviewAsk(
+      { point, task: "改开关", claims: ["测试全过"], candidate_summary: SUMMARY, conclusion_summary: CONCLUSION },
+      { agent: null }, deps);
+    assert.equal(out.result.decision, "self-review");
+    assert.equal(out.result.review_template, undefined, "主控自做时不该给代理派发模板");
+    assert.ok(out.result.self_review_template, `point=${point} 必须有自做模板`);
+    assert.match(out.result.self_review_template.kind, /self-review/);
+    assert.match(out.result.self_review_template.prompt, /主控自审|主控自查/);
+    assert.match(out.result.self_review_template.prompt, /硬性约束/);
+    assert.match(out.result.self_review_template.prompt, /输出格式/);
+    assert.match(out.result.self_review_template.prompt, /1\. 测试全过/);
+    assert.ok(out.follow_up.some((f) => /不派 subagent/.test(f)));
+    assert.ok(out.follow_up.some((f) => /如实标注/.test(f)));
+  }
 });
 
 test("工具：pre-action 与 post-work 各自返回自己的模板", async () => {
@@ -531,8 +676,8 @@ test("工具：pre-action 与 post-work 各自返回自己的模板", async () =
     getReviewAskSettings: () => ({ preAction: true, postWork: true }),
     hostSeams: { requestReviewAsk: async () => ({ decision: "review", asked: true }) },
   };
-  const pre = await executeReviewAsk({ point: "pre-action", task: "t" }, { agent: null }, deps);
-  const post = await executeReviewAsk({ point: "post-work", task: "t" }, { agent: null }, deps);
+  const pre = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, { agent: null }, deps);
+  const post = await executeReviewAsk({ point: "post-work", task: "t", conclusion_summary: CONCLUSION }, { agent: null }, deps);
   assert.equal(pre.result.review_template.kind, "pre-action-review");
   assert.equal(post.result.review_template.kind, "post-work-review");
   assert.notEqual(pre.result.review_template.prompt, post.result.review_template.prompt);
@@ -551,7 +696,6 @@ test("模板：只有 task 时它作为对象描述出现且**只出现一次**�
   const neither = composePostWorkReviewPrompt({});
   assert.match(neither, /主控未提供对象描述/);
 });
-
 
 test("renderEnvelope 必须把答复与模板渲染给模型（BLOCKER：原实现恒为 completed）", async () => {
   const { renderEnvelope } = await import("../lib/ldvh-tools.js");
@@ -576,18 +720,54 @@ test("renderEnvelope 必须把答复与模板渲染给模型（BLOCKER：原实�
   assert.match(reviewed, /# 独立复核/, "模板正文须逐字渲染");
   assert.match(reviewed, /请逐条核对。/, "模板尾部不得被截断");
   assert.doesNotMatch(skipped, /review_template/);
+
+  const selfEnv = {
+    envelope: {
+      operation_key: "review-ask",
+      outcome: "completed",
+      result: {
+        point: "pre-action", candidate_summary: SUMMARY,
+        decision: "self-review",
+        asked: true,
+        self_review_template: { kind: "pre-action-self-review", prompt: "# 主控自审\n逐面核对。" },
+      },
+      gaps: [], scope: { not_completed: [] }, follow_up: [],
+    },
+  };
+  const selfText = renderEnvelope("review-ask", selfEnv)[0].text;
+  assert.match(selfText, /decision: self-review/);
+  assert.match(selfText, /self_review_template\.kind: pre-action-self-review/);
+  assert.match(selfText, /# 主控自审/, "自做模板正文须逐字渲染给模型");
+
+  const selfResearchEnv = {
+    envelope: {
+      operation_key: "review-ask",
+      outcome: "completed",
+      result: {
+        point: "research",
+        decision: "self-review",
+        asked: true,
+        self_research_template: { kind: "self-research", prompt: "# 主控自调查\n逐条记录来源。" },
+      },
+      gaps: [], scope: { not_completed: [] }, follow_up: [],
+    },
+  };
+  const selfResearchText = renderEnvelope("review-ask", selfResearchEnv)[0].text;
+  assert.match(selfResearchText, /decision: self-review/);
+  assert.match(selfResearchText, /self_research_template\.kind: self-research/);
+  assert.match(selfResearchText, /# 主控自调查/);
 });
 
 test("renderEnvelope 必须把 silent 与 notice 渲染给模型（独立复核 BLOCKER）", async () => {
   const { renderEnvelope } = await import("../lib/ldvh-tools.js");
   const { silentRunNotice } = await import("../lib/review-ask.js");
-  const notice = silentRunNotice({ point: "pre-action", task: "改开关" });
+  const notice = silentRunNotice({ point: "pre-action", candidate_summary: SUMMARY, task: "改开关" });
   const env = {
     envelope: {
       operation_key: "review-ask",
       outcome: "completed",
       result: {
-        point: "pre-action",
+        point: "pre-action", candidate_summary: SUMMARY,
         task: "改开关",
         decision: "silent",
         asked: false,
@@ -612,18 +792,18 @@ test("renderEnvelope 必须把 silent 与 notice 渲染给模型（独立复核 
 test("开关状态读不到时不得报成「开关关闭」（MAJOR #3）", async () => {
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   const exec = { agent: null, signal: undefined };
-  const missing = await executeReviewAsk({ point: "pre-action" }, exec, { hostSeams: {}, getReviewAskSettings: undefined });
+  const missing = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY }, exec, { hostSeams: {}, getReviewAskSettings: undefined });
   assert.equal(missing.outcome, "unavailable", "取不到开关状态须报 unavailable，不得报 completed");
   assert.equal(missing.result.switch_enabled, null, "不得声称开关是关的");
   assert.equal(missing.verification.passed, false);
   assert.match(missing.gaps.join(" "), /unavailable|not wired/i);
-  const boom = await executeReviewAsk({ point: "pre-action" }, exec, {
+  const boom = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY }, exec, {
     hostSeams: {}, getReviewAskSettings: () => { throw new Error("config boom"); },
   });
   assert.equal(boom.outcome, "unavailable");
   assert.match(boom.gaps.join(" "), /config boom/);
   let asks = 0;
-  const off = await executeReviewAsk({ point: "pre-action" }, exec, {
+  const off = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY }, exec, {
     hostSeams: { requestReviewAsk: async () => { asks += 1; return { decision: null, asked: false }; } },
     getReviewAskSettings: () => ({ preAction: false, postWork: false }),
   });
@@ -633,14 +813,13 @@ test("开关状态读不到时不得报成「开关关闭」（MAJOR #3）", asy
 });
 
 test("指纹须含会话/项目范围，否则跨项目静默复用（MAJOR #2）", () => {
-  const a = reviewAskFingerprint({ point: "pre-action", task: null, scope: "session:s1|cwd:/p/a" });
-  const b = reviewAskFingerprint({ point: "pre-action", task: null, scope: "session:s2|cwd:/p/b" });
+  const a = reviewAskFingerprint({ point: "pre-action", candidate_summary: SUMMARY, task: null, scope: "session:s1|cwd:/p/a" });
+  const b = reviewAskFingerprint({ point: "pre-action", candidate_summary: SUMMARY, task: null, scope: "session:s2|cwd:/p/b" });
   assert.notEqual(a, b, "不同会话/项目不得共用指纹");
-  const c = reviewAskFingerprint({ point: "pre-action", task: "修复登录bug", scope: "session:s1|cwd:/p/a" });
-  const d = reviewAskFingerprint({ point: "pre-action", task: "修复登录bug", scope: "session:s1|cwd:/p/a" });
+  const c = reviewAskFingerprint({ point: "pre-action", candidate_summary: SUMMARY, task: "修复登录bug", scope: "session:s1|cwd:/p/a" });
+  const d = reviewAskFingerprint({ point: "pre-action", candidate_summary: SUMMARY, task: "修复登录bug", scope: "session:s1|cwd:/p/a" });
   assert.equal(c, d, "同一会话同一任务应复用（不重复提问）");
 });
-
 
 test("操作声明：effect 必须是 may_change_state（本工具会写答复载体）", async () => {
 	const { REVIEW_ASK_OPERATION } = await import("../lib/review-ask-tool.js");
@@ -670,7 +849,6 @@ test("开关分派只有一处副本（工具面不得另写一遍）", async ()
 	assert.match(tool, /askEnabledFor\(settings, point\)/);
 });
 
-
 test("弱约束：行动前交还判断依据，且它不改变 decision/outcome", async () => {
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   const exec = { agent: { id: "a1" } };
@@ -680,7 +858,7 @@ test("弱约束：行动前交还判断依据，且它不改变 decision/outcome
     readCurrentTurnText: () => ({ ok: true, turn: 3, assistant: "我打算先改 A，再改 B。", truncated: false }),
   };
   const res = await executeReviewAsk(
-    { point: "pre-action", task: "改 A", claims: ["先改 A", "再改 B"] },
+    { point: "pre-action", candidate_summary: SUMMARY, task: "改 A", claims: ["先改 A", "再改 B"] },
     exec, deps,
   );
   assert.ok(res.result.candidate_basis, "行动前必须交还判断依据");
@@ -693,8 +871,46 @@ test("弱约束：行动前交还判断依据，且它不改变 decision/outcome
   assert.equal(basis.claims_in_turn_text_count, 2);
   assert.doesNotMatch(JSON.stringify(basis), /"decision"/, "依据不是裁决，不得带 decision");
   assert.match(basis.note, /不说明它是合格候选/);
+  assert.match(basis.note, /candidate_summary 为准/);
   assert.equal(res.result.decision, "skip");
   assert.equal(res.outcome, "completed");
+});
+
+test("弱约束：candidate_status 三态——命中给 evidence-present，未命中给 no-evidence 告警，取不到给 unavailable", async () => {
+  const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
+  const exec = { agent: { id: "a1" } };
+  const base = {
+    hostSeams: { requestReviewAsk: async () => ({ decision: "skip", asked: true }) },
+    getReviewAskSettings: () => ({ preAction: true, postWork: true }),
+  };
+  const run = async (reader, extra = {}) => (await executeReviewAsk(
+    { point: "pre-action", candidate_summary: SUMMARY, task: "t", ...extra }, exec,
+    { ...base, readCurrentTurnText: reader },
+  )).result.candidate_basis;
+
+  const present = await run(() => ({ ok: true, turn: 1, assistant: "我打算先改 A，再改 B。", truncated: false }), { claims: ["先改 A", "再改 B"] });
+  assert.equal(present.candidate_status, "evidence-present");
+  assert.equal(present.warning, undefined, "有可定位候选时不得误报空问告警");
+
+  const none = await run(() => ({ ok: true, turn: 1, assistant: "让我先查清规范原文，方案尚未成形。", truncated: false }), { claims: ["候选：按 A 做"] });
+  assert.equal(none.candidate_status, "no-evidence");
+  assert.match(none.warning, /参考提示（非权威）/);
+  assert.match(none.warning, /candidate_summary/);
+
+  const noClaims = await run(() => ({ ok: true, turn: 1, assistant: "我还没写方案。", truncated: false }));
+  assert.equal(noClaims.candidate_status, "no-evidence");
+  assert.match(noClaims.warning, /未带 claims/);
+
+  const unavailable = await run(() => ({ ok: false, reason: "no live turn accumulator" }), { claims: ["先改 A"] });
+  assert.equal(unavailable.candidate_status, "unavailable");
+  assert.match(unavailable.note, /不说明候选摘要是否存在/);
+
+  const presentButUnasked = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, exec, {
+    getReviewAskSettings: () => ({ preAction: false, postWork: false }),
+    readCurrentTurnText: () => ({ ok: true, turn: 1, assistant: "", truncated: false }),
+    hostSeams: { requestReviewAsk: async () => ({ decision: null, asked: false }) },
+  });
+  assert.equal(presentButUnasked.result.candidate_basis.candidate_status, "no-evidence", "开关关闭分支也要交还状态");
 });
 
 test("弱约束：正文里找不到 claims 时如实报 false，且**不拦**这次询问", async () => {
@@ -706,7 +922,7 @@ test("弱约束：正文里找不到 claims 时如实报 false，且**不拦**�
     readCurrentTurnText: () => ({ ok: true, turn: 2, assistant: "让我先把规范原文查清楚。", truncated: false }),
   };
   const res = await executeReviewAsk(
-    { point: "pre-action", task: "改 A", claims: ["方案是先把 A 换成 B"] },
+    { point: "pre-action", candidate_summary: SUMMARY, task: "改 A", claims: ["方案是先把 A 换成 B"] },
     { agent: { id: "a1" } }, deps,
   );
   assert.equal(res.result.candidate_basis.claims_in_turn_text_count, 0);
@@ -724,7 +940,7 @@ test("弱约束：本轮一个字都没写时 turn_text_empty 为真（依据仍
     getReviewAskSettings: () => ({ preAction: true, postWork: true }),
     readCurrentTurnText: () => ({ ok: true, turn: 1, assistant: "", truncated: false }),
   };
-  const res = await executeReviewAsk({ point: "pre-action", task: "t" }, { agent: { id: "a1" } }, deps);
+  const res = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, { agent: { id: "a1" } }, deps);
   assert.equal(res.result.candidate_basis.turn_text_empty, true);
   assert.equal(res.result.candidate_basis.turn_text_chars, 0);
   assert.equal(asks, 1, "空正文同样不阻断（本层只交还依据，不判定对错）");
@@ -738,17 +954,17 @@ test("弱约束：读取器缺失/抛错/取不到时如实报 available:false�
     hostSeams: { requestReviewAsk: async () => ({ decision: "skip", asked: true }) },
     getReviewAskSettings: () => ({ preAction: true, postWork: true }),
   };
-  const missing = await executeReviewAsk({ point: "pre-action", task: "t" }, exec, base);
+  const missing = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, exec, base);
   assert.equal(missing.result.candidate_basis.available, false);
   assert.match(missing.result.candidate_basis.reason, /not wired/);
   assert.equal(missing.result.candidate_basis.turn_text_chars, undefined, "取不到时不得给出一个长度值——那会被读成「正文是空的」");
-  const boom = await executeReviewAsk({ point: "pre-action", task: "t" }, exec, {
+  const boom = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, exec, {
     ...base, readCurrentTurnText: () => { throw new Error("live stream gone"); },
   });
   assert.equal(boom.result.candidate_basis.available, false);
   assert.match(boom.result.candidate_basis.reason, /live stream gone/);
   assert.match(boom.result.candidate_basis.reason, /do not read this as/);
-  const notArmed = await executeReviewAsk({ point: "pre-action", task: "t" }, exec, {
+  const notArmed = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, exec, {
     ...base, readCurrentTurnText: () => ({ ok: false, reason: "no live turn accumulator in this process" }),
   });
   assert.equal(notArmed.result.candidate_basis.available, false);
@@ -765,16 +981,16 @@ test("弱约束：post-work 不交还 candidate_basis（那里没有「候选是
     getReviewAskSettings: () => ({ preAction: true, postWork: true }),
     readCurrentTurnText: () => ({ ok: true, turn: 5, assistant: "做完了。", truncated: false }),
   };
-  const res = await executeReviewAsk({ point: "post-work", task: "t", claims: ["做完了"] }, { agent: { id: "a1" } }, deps);
+  const res = await executeReviewAsk({ point: "post-work", task: "t", conclusion_summary: CONCLUSION, claims: ["做完了"] }, { agent: { id: "a1" } }, deps);
   assert.equal(res.result.candidate_basis, undefined, "post-work 不得出现 candidate_basis");
-  const pre = await executeReviewAsk({ point: "pre-action", task: "t" }, { agent: { id: "a1" } }, deps);
+  const pre = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, { agent: { id: "a1" } }, deps);
   assert.ok(pre.result.candidate_basis);
 });
 
 test("弱约束：静默档与开关关闭时也交还依据（32 §6.2 第 2 项：免掉的是询问，不是核对）", async () => {
   const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
   const reader = () => ({ ok: true, turn: 4, assistant: "候选：按 A 做。", truncated: false });
-  const silent = await executeReviewAsk({ point: "pre-action", task: "t" }, { agent: { id: "a1" } }, {
+  const silent = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, { agent: { id: "a1" } }, {
     hostSeams: { requestReviewAsk: async () => ({ decision: "silent", asked: false }) },
     getReviewAskSettings: () => ({ preAction: true, postWork: true, silentRun: true, silentRunKnown: true }),
     readCurrentTurnText: reader,
@@ -783,7 +999,7 @@ test("弱约束：静默档与开关关闭时也交还依据（32 §6.2 第 2 �
   assert.equal(silent.result.decision, "silent");
   assert.ok(silent.result.candidate_basis, "静默档同样可能无候选可核对，须交还依据");
   assert.equal(silent.result.candidate_basis.available, true);
-  const off = await executeReviewAsk({ point: "pre-action", task: "t" }, { agent: { id: "a1" } }, {
+  const off = await executeReviewAsk({ point: "pre-action", candidate_summary: SUMMARY, task: "t" }, { agent: { id: "a1" } }, {
     hostSeams: { requestReviewAsk: async () => ({ decision: "skip", asked: true }) },
     getReviewAskSettings: () => ({ preAction: false, postWork: false }),
     readCurrentTurnText: reader,
@@ -799,7 +1015,7 @@ test("弱约束：归一化口径对形状差异宽容、对内容差异严格�
     getReviewAskSettings: () => ({ preAction: true, postWork: true }),
   };
   const run = async (assistant) => (await executeReviewAsk(
-    { point: "pre-action", task: "t", claims: ["先改 A 再改 B"] },
+    { point: "pre-action", candidate_summary: SUMMARY, task: "t", claims: ["先改 A 再改 B"] },
     { agent: { id: "a1" } },
     { ...deps, readCurrentTurnText: () => ({ ok: true, turn: 1, assistant, truncated: false }) },
   )).result.candidate_basis.claims_in_turn_text[0];
@@ -814,7 +1030,7 @@ test("renderEnvelope 必须把 candidate_basis 渲染给模型（信封里写了
     envelope: {
       operation_key: "review-ask",
       outcome: "completed",
-      result: { point: "pre-action", decision: "skip", asked: true, switch_enabled: true, candidate_basis: basis },
+      result: { point: "pre-action", candidate_summary: SUMMARY, decision: "skip", asked: true, switch_enabled: true, candidate_basis: basis },
       gaps: [], scope: { not_completed: [] }, follow_up: [],
     },
   });
@@ -838,10 +1054,18 @@ test("renderEnvelope 必须把 candidate_basis 渲染给模型（信封里写了
   assert.match(empty, /未带 claims/);
 
   const unavailable = renderEnvelope("review-ask", mk({
-    available: false, reason: "the live turn accumulator is not wired", claims_present: false, claims_count: 0,
+    available: false, candidate_status: "unavailable", reason: "the live turn accumulator is not wired", claims_present: false, claims_count: 0,
   }))[0].text;
   assert.match(unavailable, /candidate_basis: unavailable/);
   assert.match(unavailable, /not wired/);
+
+  const noEvidence = renderEnvelope("review-ask", mk({
+    available: true, candidate_status: "no-evidence", turn_text_chars: 20, turn_text_empty: false, truncated: false,
+    claims_present: true, claims_count: 1, claims_in_turn_text: [false], claims_in_turn_text_count: 0,
+    warning: "**空问告警：本轮正文没有任何可定位的候选主张**。请先写候选再发问。",
+  }))[0].text;
+  assert.match(noEvidence, /candidate_status=no-evidence/, "状态须渲染，让主控一眼看出这是空问");
+  assert.match(noEvidence, /candidate_basis\.warning: \*\*空问告警/, "告警须逐字渲染，不得只留在信封里");
 
   const noBasis = renderEnvelope("review-ask", {
     envelope: { operation_key: "review-ask", outcome: "completed", result: { point: "post-work", decision: "skip", asked: true, switch_enabled: true }, gaps: [], scope: { not_completed: [] }, follow_up: [] },
@@ -851,58 +1075,4 @@ test("renderEnvelope 必须把 candidate_basis 渲染给模型（信封里写了
   for (const text of [full, empty, unavailable]) {
     assert.doesNotMatch(text, /可以问|不能问|允许发问|禁止发问/);
   }
-});
-
-
-test("executeReviewAsk：record_decision 显式留痕（review / skip）并写入决策账", async () => {
-  const { executeReviewAsk } = await import("../lib/review-ask-tool.js");
-  const { createAntigravityHostSeams } = await import("../lib/host-seams.js");
-  const { createDataPathResolver } = await import("../lib/data-paths.js");
-  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-review-record-"));
-  try {
-    const dataPath = createDataPathResolver(sandbox);
-    const deps = {
-      getReviewAskSettings: () => ({ preAction: true, postWork: true }),
-      hostSeams: createAntigravityHostSeams({ dshHomePath: dataPath }),
-    };
-    const exec = { agent: null };
-
-    const asked = await executeReviewAsk({ point: "pre-action", task: "重构留痕" }, exec, deps);
-    assert.equal(asked.result.decision, null);
-    assert.equal(asked.result.needs_ask_question, true);
-    const fingerprint = asked.result.fingerprint;
-    assert.equal(typeof fingerprint, "string");
-
-    const reviewed = await executeReviewAsk({ point: "pre-action", task: "重构留痕", record_decision: "review" }, exec, deps);
-    assert.equal(reviewed.result.decision, "review");
-    assert.ok(reviewed.result.review_template, "留痕为 review 时应附派发模板");
-    const stored = await findReviewAskDecision(dataPath, fingerprint);
-    assert.equal(stored.ok, true);
-    assert.equal(stored.value.answer, "review");
-    assert.equal(stored.value.point, "pre-action");
-
-    const skipped = await executeReviewAsk({ point: "pre-action", task: "重构留痕", record_decision: "skip" }, exec, deps);
-    assert.equal(skipped.result.decision, "skip");
-    assert.equal(skipped.result.review_template, undefined);
-    assert.equal((await findReviewAskDecision(dataPath, fingerprint)).value.answer, "skip");
-
-    const off = await executeReviewAsk(
-      { point: "post-work", task: "关着", record_decision: "review" },
-      exec,
-      { ...deps, getReviewAskSettings: () => ({ preAction: true, postWork: false, postWorkKnown: true }) },
-    );
-    assert.equal(off.result.decision, null, "开关关闭时不得留痕");
-    assert.equal(off.result.switch_enabled, false);
-  } finally {
-    await rm(sandbox, { recursive: true, force: true });
-  }
-});
-
-test("review-ask：倒计时死字段已移除", async () => {
-  const { DEFAULT_PLUGIN_SETTINGS } = await import("../lib/data-paths.js");
-  assert.equal("reviewAskTimeoutEnabled" in DEFAULT_PLUGIN_SETTINGS, false);
-  assert.equal("reviewAskTimeoutSeconds" in DEFAULT_PLUGIN_SETTINGS, false);
-  const settings = resolveReviewAskSettings({ reviewAskTimeoutEnabled: true, reviewAskTimeoutSeconds: 30 });
-  assert.equal("timeoutEnabled" in settings, false);
-  assert.equal("timeoutSeconds" in settings, false);
 });

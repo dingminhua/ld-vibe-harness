@@ -21,7 +21,7 @@ async function initTempGitRepo(rootDir) {
   await execFileAsync("git", ["commit", "-m", "chore: init"], { cwd: rootDir });
 }
 
-test("MCP Server 端到端闭环：36 工具列表、管辖判定、CLI 安装、Goal 读写与 Intent Human Gate", async () => {
+test("MCP Server 端到端闭环：34 工具列表、管辖判定、CLI 安装、Goal 读写与双模式 Human Gate", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-mcp-e2e-"));
   const dataDir = join(sandbox, "plugin-data");
   const projectDir = join(sandbox, "demo-repo");
@@ -47,10 +47,10 @@ test("MCP Server 端到端闭环：36 工具列表、管辖判定、CLI 安装�
     const listRes = await client.listTools();
     const modelTools = listRes.tools.filter((t) => !(t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app"));
     const appOnlyTools = listRes.tools.filter((t) => t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app");
-    assert.equal(modelTools.length, 36, `预期恰好 36 个模型可见工具，实际 ${modelTools.length}`);
+    assert.equal(modelTools.length, 34, `预期恰好 34 个模型可见工具，实际 ${modelTools.length}`);
     assert.deepEqual(appOnlyTools.map((t) => t.name), ["ldvh_app_api_proxy"]);
     const names = new Set(modelTools.map((tool) => tool.name));
-    for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results"]) {
+    for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results", "ldvh_read_specification_candidates", "ldvh_read_specification_content"]) {
       assert.equal(names.has(removed), false, `${removed} 已被清理，不应再出现`);
     }
     assert.ok(names.has("ldvh_open_dashboard"), "缺少 ldvh_open_dashboard");
@@ -115,23 +115,16 @@ test("MCP Server 端到端闭环：36 工具列表、管辖判定、CLI 安装�
     });
     assert.match(afterScope.content.map((c) => c.text).join("\n"), /governed/);
 
-    // 4. 能力发现与规范候选读取正常
+    // 4. 能力发现正常（且已移除废弃的规范工具）
     const caps = await client.callTool({
       name: "ldvh_discover_capabilities",
       arguments: {
         _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
       },
     });
-    assert.match(caps.content.map((c) => c.text).join("\n"), /completed/);
-
-    const specs = await client.callTool({
-      name: "ldvh_read_specification_candidates",
-      arguments: {
-        layer: "L0",
-        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
-      },
-    });
-    assert.match(specs.content.map((c) => c.text).join("\n"), /ldvh-root/);
+    const capsText = caps.content.map((c) => c.text).join("\n");
+    assert.match(capsText, /completed/);
+    assert.doesNotMatch(capsText, /ldvh_read_specification_candidates/);
 
     // 5. Goal 创建与回读闭环
     const goalCreate = await client.callTool({
@@ -266,6 +259,59 @@ test("MCP Server 端到端闭环：36 工具列表、管辖判定、CLI 安装�
       },
     });
     assert.match(intentDenied.content.map((c) => c.text).join("\n"), /rejected/);
+
+    const intentBypassBlocked = await client.callTool({
+      name: "ldvh_intent_write",
+      arguments: {
+        ...intentArgs,
+        human_confirmed: true,
+        _ldvh_context: {
+          cwd: projectDir,
+          conversationId: "conv-1",
+          modelName: "gemini-2.5-pro",
+          humanApprovedViaHook: false,
+        },
+      },
+    });
+    assert.match(intentBypassBlocked.content.map((c) => c.text).join("\n"), /rejected/, "Antigravity Hook 环境下不得以 human_confirmed 绕过 force_ask");
+
+    const nonHookDraft = { ...intentDraft, title: "无Hook宿主显式确认测试" };
+    const nonHookPrecheck = await client.callTool({
+      name: "ldvh_intent_precheck_create",
+      arguments: {
+        dedup_result: dedupResult,
+        frontmatter_draft: nonHookDraft,
+        body_markdown: intentBody,
+      },
+    });
+    const nonHookPrecheckText = nonHookPrecheck.content.map((c) => c.text).join("\n");
+    const nonHookFpMatch = /candidate_fingerprint:\s*([0-9a-f]+)/i.exec(nonHookPrecheckText)
+      ?? /"candidate_fingerprint"\s*:\s*"([0-9a-f]+)"/i.exec(nonHookPrecheckText);
+    assert.ok(nonHookFpMatch !== null, `未从 nonHook precheck 结果取得 candidate_fingerprint:\n${nonHookPrecheckText}`);
+    const nonHookArgs = {
+      action: "create",
+      dedup_result: dedupResult,
+      expected_candidate_fingerprint: nonHookFpMatch[1],
+      frontmatter_draft: nonHookDraft,
+      body_markdown: intentBody,
+    };
+
+    const nonHookDenied = await client.callTool({
+      name: "ldvh_intent_write",
+      arguments: nonHookArgs,
+    });
+    const nonHookDeniedText = nonHookDenied.content.map((c) => c.text).join("\n");
+    assert.match(nonHookDeniedText, /rejected/);
+    assert.doesNotMatch(nonHookDeniedText, /Antigravity PreToolUse/, "无 Hook 宿主报错不得误提 Antigravity");
+
+    const nonHookConfirmed = await client.callTool({
+      name: "ldvh_intent_write",
+      arguments: {
+        ...nonHookArgs,
+        human_confirmed: true,
+      },
+    });
+    assert.match(nonHookConfirmed.content.map((c) => c.text).join("\n"), /completed/);
 
     const intentAllowed = await client.callTool({
       name: "ldvh_intent_write",

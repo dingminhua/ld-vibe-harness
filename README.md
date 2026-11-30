@@ -35,16 +35,16 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验、摩�
 
 ## 支持的宿主
 
-| 宿主 | 接入方式 | MCP 工具 | Hook 自动注入 | 子代理把关 | 内嵌看板 |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅（兼容直连与 `call_mcp_tool`） | ✅ | ✅（本地 + 远程自包含 MCP App） |
-| Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | — | 浏览器 |
-| DSH | `adapters/dsh`（Cordis 插件） | ✅ | — | ✅ | ✅ |
-| Claude Code | `.claude-plugin/plugin.json`（预留） | ✅ | — | — | 浏览器 |
+| 宿主 | 接入方式 | MCP 工具 | Hook 自动注入 | 人工门禁 | 子代理把关 | 内嵌看板 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅（兼容直连与 `call_mcp_tool`） | Hook `force_ask` | ✅ | ✅（本地 + 远程自包含 MCP App） |
+| Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | `human_confirmed` / Web / CLI | — | 浏览器 |
+| DSH | `adapters/dsh`（Cordis 插件） | ✅ | — | 内嵌交互 | ✅ | ✅ |
+| Claude Code | `.claude-plugin/plugin.json`（预留） | ✅ | — | `human_confirmed` / Web / CLI | — | 浏览器 |
 
 “—”表示该宿主暂无等价接口，对应能力退化为按 `skills/` 指引由主控自觉执行；事实源、工具与 Git Gate 不受影响。
 
-三个宿主默认**共享同一个数据目录 `~/.ldvh`**：在 Antigravity 里记下的目标与经验，换到 Codex 或 DSH 照样能召回。需要隔离时设置环境变量 `LDVH_DATA_DIR`。
+四个宿主默认**共享同一个数据目录 `~/.ldvh`**：在 Antigravity 里记下的目标与经验，换到 Codex 或 DSH 照样能召回。需要隔离时设置环境变量 `LDVH_DATA_DIR`。
 
 ## 七个业务系统
 
@@ -111,8 +111,8 @@ node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-r
 
 ## 受控提交与统一署名
 
-- 仓库提供 **36 个模型可见 MCP 工具**（含只读路由自查工具 `ldvh_session_signature`）及 app-only 隧道工具 `ldvh_app_api_proxy`。
-- 在受管辖仓库中，AI 发起任何 `git commit` 均统一先查询 `ldvh_session_signature`，使用中文标题、`关键变更:` 以及 `LDVH-Provider` / `LDVH-Model` trailer 署名；Git Gate 仅在暂存区触及 `ldvh-base/` 或 `specs/` 时强拦，不阻碍人类手工提交与 `git merge`。
+- 仓库提供 **34 个模型可见 MCP 工具**（含只读路由自查工具 `ldvh_session_signature`）及 app-only 隧道工具 `ldvh_app_api_proxy`。
+- 在受管辖仓库中，AI 发起任何 `git commit` 均统一先查询 `ldvh_session_signature`，使用中文标题、`关键变更:` 以及 `LDVH-Provider` / `LDVH-Model` trailer 署名；Git Gate 仅在暂存区触及 `ldvh-base/`、`specs/` 或 `plugin-specs/` 时强拦，不阻碍人类手工提交与 `git merge`。
 - **术语提示**：v2 已将 `Spark → Intent`（`ldvh-base/intents/`）、`SubGoal → Milestone`（`ldvh-base/milestones/`）彻底统一；旧仓迁移指引见看板帮助页「自检与排错」。
 
 ## 目录结构
@@ -122,10 +122,11 @@ plugin.json  mcp_config.json  hooks.json        Antigravity 清单
 .codex-plugin/plugin.json  .mcp.json            Codex 清单（.mcp.json 同时供 Claude Code 使用）
 .claude-plugin/plugin.json                      Claude Code 清单
 lib/ server/ hooks/ cli/                        宿主无关核心：事实源、MCP 服务、Hook 引擎、命令行
-adapters/                                       三宿主薄适配层与安装器
+adapters/                                       多宿主薄适配层与安装器
 skills/ agents/ rules/                          操作指引、子代理与治理锚点
+plugin-specs/                                   随包内置的运行时结构化规范（19 份 YAML）
 web/                                            React 看板与 Express 接口
-specs/                                          规范原文
+specs/                                          开发期完整中文规范原文（不随 npm 包分发）
 ```
 
 更多设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，版本变化见 [CHANGELOG.md](CHANGELOG.md)。

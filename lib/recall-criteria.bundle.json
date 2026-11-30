@@ -1,0 +1,209 @@
+{
+  "version": "recall-criteria/v1",
+  "fingerprint": "e3873eb480dadc84528e78b3e48d27bd0e8c248aec9404ae0e781f7fe6ca489f",
+  "types": {
+    "goal": {
+      "specId": "20",
+      "notApplicable": {
+        "默认候选状态": true,
+        "核心语义字段": true,
+        "类型词别名": true,
+        "关系展开": true
+      },
+      "defaultStatuses": [],
+      "coreFields": [],
+      "typeAliases": [],
+      "relations": []
+    },
+    "milestone": {
+      "specId": "21",
+      "notApplicable": {
+        "默认候选状态": false,
+        "核心语义字段": false,
+        "类型词别名": false,
+        "关系展开": true
+      },
+      "defaultStatuses": [
+        "active"
+      ],
+      "coreFields": [
+        "title",
+        "criterion"
+      ],
+      "typeAliases": [
+        "里程碑"
+      ],
+      "relations": []
+    },
+    "intent": {
+      "specId": "22",
+      "notApplicable": {
+        "默认候选状态": false,
+        "核心语义字段": false,
+        "类型词别名": false,
+        "关系展开": false
+      },
+      "defaultStatuses": [
+        "open"
+      ],
+      "coreFields": [
+        "question",
+        "summary"
+      ],
+      "typeAliases": [
+        "意图"
+      ],
+      "relations": [
+        {
+          "relationKey": "merged-into",
+          "targets": [
+            "intent"
+          ]
+        },
+        {
+          "relationKey": "split-into",
+          "targets": [
+            "intent"
+          ]
+        }
+      ]
+    },
+    "norm": {
+      "specId": "23",
+      "notApplicable": {
+        "默认候选状态": false,
+        "核心语义字段": false,
+        "类型词别名": false,
+        "关系展开": true
+      },
+      "defaultStatuses": [
+        "active"
+      ],
+      "coreFields": [
+        "direction_key",
+        "title"
+      ],
+      "typeAliases": [
+        "事实规范"
+      ],
+      "relations": []
+    },
+    "report": {
+      "specId": "24",
+      "notApplicable": {
+        "默认候选状态": false,
+        "核心语义字段": false,
+        "类型词别名": false,
+        "关系展开": false
+      },
+      "defaultStatuses": [
+        "active"
+      ],
+      "coreFields": [
+        "title",
+        "report_form",
+        "research_question",
+        "research_purpose"
+      ],
+      "typeAliases": [
+        "报告",
+        "调研报告",
+        "总结报告",
+        "审核报告",
+        "行动报告",
+        "参考报告"
+      ],
+      "relations": [
+        {
+          "relationKey": "inspired-by",
+          "targets": [
+            "intent",
+            "norm",
+            "pitfall",
+            "report",
+            "friction",
+            "milestone"
+          ]
+        },
+        {
+          "relationKey": "informs",
+          "targets": [
+            "norm",
+            "pitfall",
+            "report",
+            "friction",
+            "milestone",
+            "intent"
+          ]
+        },
+        {
+          "relationKey": "updates",
+          "targets": [
+            "report"
+          ]
+        }
+      ]
+    },
+    "pitfall": {
+      "specId": "25",
+      "notApplicable": {
+        "默认候选状态": false,
+        "核心语义字段": false,
+        "类型词别名": false,
+        "关系展开": true
+      },
+      "defaultStatuses": [
+        "active"
+      ],
+      "coreFields": [
+        "title",
+        "scope"
+      ],
+      "typeAliases": [
+        "踩坑经验"
+      ],
+      "relations": []
+    },
+    "friction": {
+      "specId": "26",
+      "notApplicable": {
+        "默认候选状态": false,
+        "核心语义字段": false,
+        "类型词别名": false,
+        "关系展开": false
+      },
+      "defaultStatuses": [
+        "open",
+        "accepted"
+      ],
+      "coreFields": [
+        "title",
+        "phenomenon",
+        "attribution"
+      ],
+      "typeAliases": [
+        "摩擦账本",
+        "摩擦"
+      ],
+      "relations": [
+        {
+          "relationKey": "informs",
+          "targets": [
+            "intent",
+            "norm",
+            "pitfall",
+            "report",
+            "friction",
+            "milestone"
+          ]
+        },
+        {
+          "relationKey": "paired-with",
+          "targets": [
+            "pitfall"
+          ]
+        }
+      ]
+    }
+  }
+}

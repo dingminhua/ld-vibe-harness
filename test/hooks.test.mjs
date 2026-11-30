@@ -690,6 +690,18 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
     const found = await findReviewAskDecision(dataPath, fp);
     assert.equal(found.ok, true);
     assert.equal(found.value?.answer, "review");
+
+    // 受管辖项目下 write_file / edit_file 直写 ldvh-base/ 必须被 PreToolUse 拦截
+    const directGoal = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "write_file", args: { Path: join(governedDir, "ldvh-base", "goal.md"), Content: "bad" } },
+    });
+    assert.equal(directGoal.decision, "deny");
+    const directNorm = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "edit_file", args: { Path: join(governedDir, "ldvh-base", "norms", "x.md"), Target: "a", Replacement: "b" } },
+    });
+    assert.equal(directNorm.decision, "deny");
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }

@@ -16,7 +16,7 @@ export const capabilities = Object.freeze({
 });
 
 const FILES = Object.freeze(["plugin.json", "mcp_config.json", "hooks.json", "package.json", "LICENSE"]);
-const MIRRORED_DIRS = Object.freeze(["lib", "server", "hooks", "cli", "adapters", "specs", "rules", "skills", "agents", "assets"]);
+const MIRRORED_DIRS = Object.freeze(["lib", "server", "hooks", "cli", "adapters", "plugin-specs", "rules", "skills", "agents", "assets"]);
 const WEB_MIRRORED = Object.freeze(["api", "api-js", "shared", "shared-js", "src", "public", "scripts", "dist"]);
 const WEB_FILES = Object.freeze([
   "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.app.json",

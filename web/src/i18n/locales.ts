@@ -1396,7 +1396,7 @@ export const UI_LOCALES = {
     'help.systems.intentRecord.mechanism': '通过 ldvh_intent_write 受控创建与推进，创建与终态（implemented / discarded）必走人工门禁。',
     'help.systems.intentRecord.limit': '记下 Intent 不等于立刻批准实现，未决项须先收敛再动手。',
     'help.systems.dualRecall.title': '双源召回',
-    'help.systems.dualRecall.duty': '每次动手前从规范源（specs/）与事实源（ldvh-base/）找回相关候选。',
+    'help.systems.dualRecall.duty': '每次动手前从运行时规范源（plugin-specs/）与事实源（ldvh-base/）找回相关候选。',
     'help.systems.dualRecall.mechanism': 'Antigravity 下由 PreInvocation Hook 自动按预算注入，并向用户回显命中数量；纯查询句保持克制不泛滥注入。',
     'help.systems.dualRecall.limit': '命中不等于适用，未命中也不证明无相关；模型仍须逐条核对。',
     'help.systems.workOrder.title': '把关请示',
@@ -1437,7 +1437,7 @@ export const UI_LOCALES = {
     'help.guards.gate.5': '创建或废弃 Norm（create / retired）',
 
     'help.guards.commitTitle': '受控提交与统一署名（温和方案）',
-    'help.guards.commitBody': '在受管辖仓库中，AI 发起任何 git commit 前统一先调用 ldvh_session_signature 查询权威路由并附带签名 trailer；而 Git Gate 仅在暂存区触及 ldvh-base/ 或 specs/ 时强制拦截，不阻碍人类手工提交与 git merge。',
+    'help.guards.commitBody': '在受管辖仓库中，AI 发起任何 git commit 前统一先调用 ldvh_session_signature 查询权威路由并附带签名 trailer；而 Git Gate 仅在暂存区触及 ldvh-base/、specs/ 或 plugin-specs/ 时强制拦截，不阻碍人类手工提交与 git merge。',
     'help.guards.commitExample': 'feat(web): 重构看板帮助页面并修复懒加载 Hook 适配\n\n关键变更:\n- 补全 call_mcp_tool / mcp_tool 解包与 _ldvh_context 注入\n- 重构帮助页为 5 章节现代操作手册\n\nLDVH-Provider: antigravity\nLDVH-Model: <从 ldvh_session_signature 读取的真实模型>',
 
     'help.guards.trustTitle': '声明的三层可信度与必停情形',
@@ -1472,7 +1472,7 @@ export const UI_LOCALES = {
     'help.entries.focus.title': '聚焦（Focus）',
     'help.entries.focus.body': '项目与分支两级视角：总目标、里程碑进度、待决定事项、Intent 健康度与近期动态。',
     'help.entries.directory.title': '目录（Directory）',
-    'help.entries.directory.body': '直接浏览并阅读当前仓库的规范源（specs/）与事实源（ldvh-base/）原文。',
+    'help.entries.directory.body': '直接浏览并阅读当前仓库的规范文件（plugin-specs/ / specs/）与事实源（ldvh-base/）原文。',
     'help.entries.changes.title': '变更（Changes）',
     'help.entries.changes.body': '查看工作区与暂存区尚未提交的文件改动，核对 AI 本轮修改范围。',
     'help.entries.commits.title': '提交（Commits）',
@@ -1528,7 +1528,7 @@ export const UI_LOCALES = {
     'help.verify.faq4.q': '修改了源码或帮助页后如何部署到本机 Antigravity？',
     'help.verify.faq4.a': '先在 web/ 执行 pnpm run build:dsh 构建最新静态资源与预编译 API，再在仓库根执行 node cli/ldvh.mjs host setup --host antigravity --apply，最后在插件页刷新 MCP 服务即可。',
 
-    'help.disclaimer': '本手册为操作指引，不构成规则源：规则以规范源（specs/）为准，项目状态以事实源（ldvh-base/）为准。',
+    'help.disclaimer': '本手册为操作指引，不构成规则源：规则以运行时规范（plugin-specs/，完整设计稿见仓库 specs/）为准，项目状态以事实源（ldvh-base/）为准。',
 
   },
   en: {
@@ -2182,7 +2182,7 @@ export const UI_LOCALES = {
     'help.systems.intentRecord.mechanism': 'Managed via ldvh_intent_write; creation and terminal states (implemented / discarded) require Human Gate.',
     'help.systems.intentRecord.limit': 'Recording an Intent does not approve implementation before open questions settle.',
     'help.systems.dualRecall.title': 'Dual-Source Recall',
-    'help.systems.dualRecall.duty': 'Fetch relevant candidates from specs/ and ldvh-base/ before every action.',
+    'help.systems.dualRecall.duty': 'Fetch relevant candidates from bundled plugin-specs/ and ldvh-base/ before every action.',
     'help.systems.dualRecall.mechanism': 'In Antigravity, PreInvocation injects within budget and shows an inline count; pure queries stay quiet.',
     'help.systems.dualRecall.limit': 'A hit does not prove applicability, and a miss does not prove irrelevance.',
     'help.systems.workOrder.title': 'Gate Consultation',
@@ -2223,7 +2223,7 @@ export const UI_LOCALES = {
     'help.guards.gate.5': 'Create or retire a Norm (create / retired)',
 
     'help.guards.commitTitle': 'Controlled Commits & Unified Signing',
-    'help.guards.commitBody': 'In governed repos, AI-initiated git commits query ldvh_session_signature and include provider/model trailers. Git Gate only blocks commits touching ldvh-base/ or specs/, leaving human commits and git merge unhindered.',
+    'help.guards.commitBody': 'In governed repos, AI-initiated git commits query ldvh_session_signature and include provider/model trailers. Git Gate only blocks commits touching ldvh-base/, specs/, or plugin-specs/, leaving human commits and git merge unhindered.',
     'help.guards.commitExample': 'feat(web): redesign Help page and fix lazy MCP hook adaptation\n\n关键变更:\n- Unwrap call_mcp_tool / mcp_tool and inject _ldvh_context\n- Redesign Help page into 5 practical chapters\n\nLDVH-Provider: antigravity\nLDVH-Model: <authoritative model from ldvh_session_signature>',
 
     'help.guards.trustTitle': 'Three Claim Layers & Mandatory Stop Conditions',
@@ -2258,7 +2258,7 @@ export const UI_LOCALES = {
     'help.entries.focus.title': 'Focus',
     'help.entries.focus.body': 'Project & branch view: Goal, Milestone progress, open decisions, Intent health, and recent activity.',
     'help.entries.directory.title': 'Directory',
-    'help.entries.directory.body': 'Browse and read raw specification files (specs/) and fact files (ldvh-base/).',
+    'help.entries.directory.body': 'Browse and read raw specification files (plugin-specs/ / specs/) and fact files (ldvh-base/).',
     'help.entries.changes.title': 'Changes',
     'help.entries.changes.body': 'Inspect uncommitted working-tree and staged diffs to verify what AI modified.',
     'help.entries.commits.title': 'Commits',
@@ -2314,7 +2314,7 @@ export const UI_LOCALES = {
     'help.verify.faq4.q': 'How do I deploy local changes after editing web or core files?',
     'help.verify.faq4.a': 'Run pnpm run build:dsh inside web/, then node cli/ldvh.mjs host setup --host antigravity --apply at repo root, and refresh the MCP server.',
 
-    'help.disclaimer': 'Usage handbook only — not a source of rules. Specifications (specs/) govern rules and ldvh-base/ governs project facts.',
+    'help.disclaimer': 'Usage handbook only — not a source of rules. Bundled specifications (plugin-specs/, full design docs in repo specs/) govern rules and ldvh-base/ governs project facts.',
 
   },
 } as const;

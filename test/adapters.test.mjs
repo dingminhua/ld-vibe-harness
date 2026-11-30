@@ -212,3 +212,79 @@ test("CLI：host list 与 host inspect 退出码 0 并输出合法 JSON", async 
     (error) => error.code === 2,
   );
 });
+
+test("发布契约守卫：files 含 plugin-specs 不含 specs/ldvh-base，且根 dependencies 覆盖 web/api 运行依赖", async () => {
+  const pkg = await readJson("package.json");
+  assert.ok(Array.isArray(pkg.files), "package.json 缺少 files 白名单");
+  assert.ok(pkg.files.includes("plugin-specs"), "files 白名单应包含 plugin-specs");
+  assert.equal(pkg.files.includes("specs"), false, "specs 仅为开发需求文档，不得进入发布包");
+  assert.equal(pkg.files.includes("ldvh-base"), false, "ldvh-base 不得进入发布包");
+
+  for (const dep of ["express", "cors", "compression", "dotenv", "js-yaml", "yaml", "@modelcontextprotocol/sdk"]) {
+    assert.ok(pkg.dependencies?.[dep], `根 package.json dependencies 缺少 Web/MCP 运行时依赖：${dep}`);
+  }
+});
+
+test("DSH 适配器：/ldvh/api/plugin-settings GET/POST 路由读写正常", async () => {
+  const { apply } = await import("../adapters/dsh/index.js");
+  const { Readable } = await import("node:stream");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-dsh-settings-"));
+  const prev = process.env.LDVH_DATA_DIR;
+  process.env.LDVH_DATA_DIR = sandbox;
+  const routes = [];
+  const disposers = [];
+  const ctx = {
+    get: () => undefined,
+    logger: { info() {}, warn() {} },
+    tools: { register: () => () => {} },
+    inject(names, cb) {
+      if (Array.isArray(names) && names.includes("webServer")) {
+        cb({
+          get: () => undefined,
+          logger: { info() {}, warn() {} },
+          effect(fn) { disposers.push(fn()); },
+          webServer: {
+            register(entry) { routes.push(entry); return () => {}; },
+          },
+        });
+      }
+      return () => {};
+    },
+    effect(fn) { disposers.push(fn()); },
+  };
+  try {
+    apply(ctx, {});
+    const apiRoute = routes.find((r) => r.path === "/ldvh/api");
+    assert.ok(apiRoute, "未注册 /ldvh/api 路由");
+    const invoke = async (method, body) => {
+      const req = Readable.from(body ? [Buffer.from(JSON.stringify(body), "utf8")] : []);
+      req.method = method;
+      req.url = "/ldvh/api/plugin-settings";
+      req.headers = {};
+      let status = 0;
+      let raw = "";
+      const res = {
+        set statusCode(v) { status = v; },
+        get statusCode() { return status; },
+        setHeader() {},
+        end(chunk) { raw = String(chunk ?? ""); },
+      };
+      await apiRoute.handler(req, res);
+      return { status, body: JSON.parse(raw) };
+    };
+    const getRes = await invoke("GET");
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.body.ok, true);
+    const postRes = await invoke("POST", { injectionBudgetTier: 30, preActionReviewAskEnabled: true });
+    assert.equal(postRes.status, 200);
+    assert.equal(postRes.body.settings.injectionBudgetTier, 30);
+    assert.equal(postRes.body.settings.preActionReviewAskEnabled, true);
+  } finally {
+    for (const d of disposers) {
+      try { if (typeof d === "function") d(); } catch { /* ignore */ }
+    }
+    if (prev === undefined) delete process.env.LDVH_DATA_DIR;
+    else process.env.LDVH_DATA_DIR = prev;
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

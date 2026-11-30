@@ -1,0 +1,313 @@
+{
+  "version": "operation-declarations/v1",
+  "fingerprint": "fb3b2ae6972945b2190d1f2f66a5eba274e4466f788a0f9d13fdcd617589efba",
+  "generated_from": "specs/",
+  "declarations": {
+    "collect-subagent-results": {
+      "operation_key": "collect-subagent-results",
+      "summary": "收集当前父会话下子代理的状态与生命周期记录（不代其写入事实源）",
+      "effect": "read",
+      "arguments_contract": "check-auxiliary-mechanism-foundation::9. 协同、接管与交还",
+      "result_contract": "check-auxiliary-mechanism-foundation::10. 验证与证据边界",
+      "source": "check-auxiliary-mechanism-foundation",
+      "source_path": "specs/04-检查与辅助机制规范.md"
+    },
+    "discover-ldvh-capabilities": {
+      "operation_key": "discover-ldvh-capabilities",
+      "summary": "枚举 LDVH 公开操作及其声明、实现与当次可调用状态",
+      "effect": "read",
+      "arguments_contract": "helper-service-contract::6. 公开操作声明与能力发现/6.2 能力发现",
+      "result_contract": "helper-service-contract::8. 最小共同响应语义",
+      "source": "helper-service-contract",
+      "source_path": "specs/05-LDVH CLI 确定性服务规范.md"
+    },
+    "friction-list-objects": {
+      "operation_key": "friction-list-objects",
+      "summary": "枚举 Friction 事实对象的账本投影（标题、现象、状态、归因与发生次数）",
+      "effect": "read",
+      "arguments_contract": "friction-fact-type::13. 受控操作",
+      "result_contract": "friction-fact-type::15. 验证与证据边界",
+      "source": "friction-fact-type",
+      "source_path": "specs/26-Friction-摩擦账本.md"
+    },
+    "friction-read-object": {
+      "operation_key": "friction-read-object",
+      "summary": "按 object_uid 精确读取一个 Friction 事实对象的身份块、正文与文件指纹",
+      "effect": "read",
+      "arguments_contract": "friction-fact-type::13. 受控操作",
+      "result_contract": "friction-fact-type::15. 验证与证据边界",
+      "source": "friction-fact-type",
+      "source_path": "specs/26-Friction-摩擦账本.md"
+    },
+    "friction-write-object": {
+      "operation_key": "friction-write-object",
+      "summary": "对 Friction 事实对象执行受控创建、销账与 CAS 更新（含写后回读）",
+      "effect": "may_change_state",
+      "arguments_contract": "friction-fact-type::13. 受控操作",
+      "result_contract": "friction-fact-type::15. 验证与证据边界",
+      "source": "friction-fact-type",
+      "source_path": "specs/26-Friction-摩擦账本.md"
+    },
+    "goal-read-object": {
+      "operation_key": "goal-read-object",
+      "summary": "按 object_uid 精确读取一个 Goal 事实对象的身份块、正文与文件指纹",
+      "effect": "read",
+      "arguments_contract": "goal-fact-type::13. 受控操作",
+      "result_contract": "goal-fact-type::15. 验证与证据边界",
+      "source": "goal-fact-type",
+      "source_path": "specs/20-Goal-项目目标.md"
+    },
+    "goal-write-object": {
+      "operation_key": "goal-write-object",
+      "summary": "对 Goal 事实对象执行受控创建与 CAS 更新（含 change_log 与写后回读）",
+      "effect": "may_change_state",
+      "arguments_contract": "goal-fact-type::13. 受控操作",
+      "result_contract": "goal-fact-type::15. 验证与证据边界",
+      "source": "goal-fact-type",
+      "source_path": "specs/20-Goal-项目目标.md"
+    },
+    "inspect-loaded-modules": {
+      "operation_key": "inspect-loaded-modules",
+      "summary": "报告磁盘上的模块相对宿主进程的新旧程度（只作参照，不阻断任何写入）",
+      "effect": "read",
+      "arguments_contract": "source-of-truth-traceability::5. 受控提交契约",
+      "result_contract": "source-of-truth-traceability::7. 验证与证据边界",
+      "source": "source-of-truth-traceability",
+      "source_path": "specs/09-受控提交与机械守护规范.md"
+    },
+    "intent-list-objects": {
+      "operation_key": "intent-list-objects",
+      "summary": "枚举 Intent 事实对象的 F0/F1 投影（标题、问题、状态、归属与档位）",
+      "effect": "read",
+      "arguments_contract": "intent-fact-type::13. 受控操作",
+      "result_contract": "intent-fact-type::15. 验证与证据边界",
+      "source": "intent-fact-type",
+      "source_path": "specs/22-Intent-意图.md"
+    },
+    "intent-precheck-create": {
+      "operation_key": "intent-precheck-create",
+      "summary": "只读机械预检一份 Intent 创建候选，跑与受控创建相同的求值器",
+      "effect": "read",
+      "arguments_contract": "intent-fact-type::13. 受控操作",
+      "result_contract": "intent-fact-type::15. 验证与证据边界",
+      "source": "intent-fact-type",
+      "source_path": "specs/22-Intent-意图.md"
+    },
+    "intent-read-object": {
+      "operation_key": "intent-read-object",
+      "summary": "按 object_uid 精确读取一个 Intent 事实对象的身份块、正文与文件指纹",
+      "effect": "read",
+      "arguments_contract": "intent-fact-type::13. 受控操作",
+      "result_contract": "intent-fact-type::15. 验证与证据边界",
+      "source": "intent-fact-type",
+      "source_path": "specs/22-Intent-意图.md"
+    },
+    "intent-write-object": {
+      "operation_key": "intent-write-object",
+      "summary": "对 Intent 事实对象执行受控创建与 CAS 更新（含 change_log 与写后回读）",
+      "effect": "may_change_state",
+      "arguments_contract": "intent-fact-type::13. 受控操作",
+      "result_contract": "intent-fact-type::15. 验证与证据边界",
+      "source": "intent-fact-type",
+      "source_path": "specs/22-Intent-意图.md"
+    },
+    "milestone-list-objects": {
+      "operation_key": "milestone-list-objects",
+      "summary": "枚举 Milestone 事实对象的 F0/F1 投影（顺序、标题、状态与达成条件）",
+      "effect": "read",
+      "arguments_contract": "milestone-fact-type::13. 受控操作",
+      "result_contract": "milestone-fact-type::15. 验证与证据边界",
+      "source": "milestone-fact-type",
+      "source_path": "specs/21-Milestone-里程碑.md"
+    },
+    "milestone-precheck-create": {
+      "operation_key": "milestone-precheck-create",
+      "summary": "只读机械预检一份 Milestone 创建候选，跑与受控创建相同的校验器",
+      "effect": "read",
+      "arguments_contract": "milestone-fact-type::13. 受控操作",
+      "result_contract": "milestone-fact-type::15. 验证与证据边界",
+      "source": "milestone-fact-type",
+      "source_path": "specs/21-Milestone-里程碑.md"
+    },
+    "milestone-read-object": {
+      "operation_key": "milestone-read-object",
+      "summary": "按 object_uid 精确读取一个 Milestone 事实对象的身份块、正文与文件指纹",
+      "effect": "read",
+      "arguments_contract": "milestone-fact-type::13. 受控操作",
+      "result_contract": "milestone-fact-type::15. 验证与证据边界",
+      "source": "milestone-fact-type",
+      "source_path": "specs/21-Milestone-里程碑.md"
+    },
+    "milestone-write-object": {
+      "operation_key": "milestone-write-object",
+      "summary": "对 Milestone 事实对象执行受控创建与 CAS 更新（含 change_log 与写后回读）",
+      "effect": "may_change_state",
+      "arguments_contract": "milestone-fact-type::13. 受控操作",
+      "result_contract": "milestone-fact-type::15. 验证与证据边界",
+      "source": "milestone-fact-type",
+      "source_path": "specs/21-Milestone-里程碑.md"
+    },
+    "norm-list-objects": {
+      "operation_key": "norm-list-objects",
+      "summary": "枚举 Norm 事实对象的 F1 目录（方向键、定位句与查阅时机）",
+      "effect": "read",
+      "arguments_contract": "norm-fact-type::11. 受控操作",
+      "result_contract": "norm-fact-type::14. 验证与证据边界",
+      "source": "norm-fact-type",
+      "source_path": "specs/23-Norm-事实规范.md"
+    },
+    "norm-read-object": {
+      "operation_key": "norm-read-object",
+      "summary": "按 object_uid 精确读取一个 Norm 事实对象的身份块、正文与文件指纹",
+      "effect": "read",
+      "arguments_contract": "norm-fact-type::11. 受控操作",
+      "result_contract": "norm-fact-type::14. 验证与证据边界",
+      "source": "norm-fact-type",
+      "source_path": "specs/23-Norm-事实规范.md"
+    },
+    "norm-write-object": {
+      "operation_key": "norm-write-object",
+      "summary": "对 Norm 事实对象执行受控创建与 CAS 更新（含 Human Gate 确认与写后回读）",
+      "effect": "may_change_state",
+      "arguments_contract": "norm-fact-type::11. 受控操作",
+      "result_contract": "norm-fact-type::14. 验证与证据边界",
+      "source": "norm-fact-type",
+      "source_path": "specs/23-Norm-事实规范.md"
+    },
+    "pitfall-arm-delegate": {
+      "operation_key": "pitfall-arm-delegate",
+      "summary": "为下一个派生的子代理授予一次经验记录通道（用途、期限与边界）",
+      "effect": "may_change_state",
+      "arguments_contract": "pitfall-fact-type::13. 受控操作",
+      "result_contract": "pitfall-fact-type::15. 验证与证据边界",
+      "source": "pitfall-fact-type",
+      "source_path": "specs/25-Pitfall-踩坑经验.md"
+    },
+    "pitfall-list-objects": {
+      "operation_key": "pitfall-list-objects",
+      "summary": "枚举 Pitfall 事实对象的 F1 投影（标题、适用范围、状态与触发信号）",
+      "effect": "read",
+      "arguments_contract": "pitfall-fact-type::13. 受控操作",
+      "result_contract": "pitfall-fact-type::15. 验证与证据边界",
+      "source": "pitfall-fact-type",
+      "source_path": "specs/25-Pitfall-踩坑经验.md"
+    },
+    "pitfall-read-object": {
+      "operation_key": "pitfall-read-object",
+      "summary": "按 object_uid 精确读取一个 Pitfall 事实对象的身份块、正文与文件指纹",
+      "effect": "read",
+      "arguments_contract": "pitfall-fact-type::13. 受控操作",
+      "result_contract": "pitfall-fact-type::15. 验证与证据边界",
+      "source": "pitfall-fact-type",
+      "source_path": "specs/25-Pitfall-踩坑经验.md"
+    },
+    "pitfall-write-object": {
+      "operation_key": "pitfall-write-object",
+      "summary": "对 Pitfall 事实对象执行受控创建与 CAS 更新（含 change_log 与写后回读）",
+      "effect": "may_change_state",
+      "arguments_contract": "pitfall-fact-type::13. 受控操作",
+      "result_contract": "pitfall-fact-type::15. 验证与证据边界",
+      "source": "pitfall-fact-type",
+      "source_path": "specs/25-Pitfall-踩坑经验.md"
+    },
+    "precheck-git-commit": {
+      "operation_key": "precheck-git-commit",
+      "summary": "对受控提交候选执行只读机械预检，不声明提交已获授权",
+      "effect": "read",
+      "arguments_contract": "source-of-truth-traceability::5. 受控提交契约/5.3 precheck-git-commit 输入契约",
+      "result_contract": "source-of-truth-traceability::5. 受控提交契约/5.4 precheck-git-commit 结果契约",
+      "source": "source-of-truth-traceability",
+      "source_path": "specs/09-受控提交与机械守护规范.md"
+    },
+    "probe-host-automation": {
+      "operation_key": "probe-host-automation",
+      "summary": "探测宿主自动化能力（调度与会话创建）是否可用；默认只读，write=true 时会创建一次会话与一条调度",
+      "effect": "may_change_state",
+      "arguments_contract": "dsh-environment-integration::5. DSH 插件身份与接入/5.1 宿主自动化探测契约",
+      "result_contract": "dsh-environment-integration::5. DSH 插件身份与接入/5.1 宿主自动化探测契约",
+      "source": "dsh-environment-integration",
+      "source_path": "specs/10-DSH 环境接入与插件发布规范.md"
+    },
+    "register-governed-project": {
+      "operation_key": "register-governed-project",
+      "summary": "把一个 Git 项目登记为 LDVH 管辖项目（AI 入口）",
+      "effect": "may_change_state",
+      "arguments_contract": "work-object-governance-scope::5. 管辖登记制度/5.4 登记入口",
+      "result_contract": "work-object-governance-scope::8. 验证与证据边界",
+      "source": "work-object-governance-scope",
+      "source_path": "specs/08-管辖范围规范.md"
+    },
+    "report-list-objects": {
+      "operation_key": "report-list-objects",
+      "summary": "枚举 Report 事实对象的 F0/F1 投影（标题、研究问题与停止理由）",
+      "effect": "read",
+      "arguments_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
+      "result_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
+      "source": "report-fact-type",
+      "source_path": "specs/24-Report-报告.md"
+    },
+    "report-read-object": {
+      "operation_key": "report-read-object",
+      "summary": "按 object_uid 精确读取一个 Report 事实对象的身份块、正文与文件指纹",
+      "effect": "read",
+      "arguments_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
+      "result_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
+      "source": "report-fact-type",
+      "source_path": "specs/24-Report-报告.md"
+    },
+    "report-session-machine": {
+      "operation_key": "report-session-machine",
+      "summary": "驱动调研会话状态机：澄清问题、提交证据轮次、引用与收敛核对、定稿证据包（33 号 §7–§10）",
+      "effect": "read",
+      "arguments_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
+      "result_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
+      "source": "report-fact-type",
+      "source_path": "specs/24-Report-报告.md"
+    },
+    "report-write-object": {
+      "operation_key": "report-write-object",
+      "summary": "对 Report 事实对象执行受控创建、勘误与 CAS 更新（含写后回读）",
+      "effect": "may_change_state",
+      "arguments_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
+      "result_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
+      "source": "report-fact-type",
+      "source_path": "specs/24-Report-报告.md"
+    },
+    "research-consult": {
+      "operation_key": "research-consult",
+      "summary": "第三处：先查内部事实源，未命中才向 Human 请示是否联网调查，并交还读数与答复",
+      "effect": "read",
+      "arguments_contract": "gate-consult-system-foundation::7. 输入与前置条件",
+      "result_contract": "gate-consult-system-foundation::9. 答复的效力与留痕",
+      "source": "gate-consult-system-foundation",
+      "source_path": "specs/32-把关请示系统规范.md"
+    },
+    "resolve-governance-scope": {
+      "operation_key": "resolve-governance-scope",
+      "summary": "解析当前会话工作目录的管辖状态（governed/not_governed/unavailable）",
+      "effect": "read",
+      "arguments_contract": "helper-service-contract::6. 公开操作声明与能力发现/6.2 能力发现",
+      "result_contract": "helper-service-contract::8. 最小共同响应语义",
+      "source": "helper-service-contract",
+      "source_path": "specs/05-LDVH CLI 确定性服务规范.md"
+    },
+    "review-ask": {
+      "operation_key": "review-ask",
+      "summary": "在行动前与收口前两处向 Human 请示是否安排一次核对，并交还答复与留痕",
+      "effect": "may_change_state",
+      "arguments_contract": "gate-consult-system-foundation::7. 输入与前置条件",
+      "result_contract": "gate-consult-system-foundation::9. 答复的效力与留痕",
+      "source": "gate-consult-system-foundation",
+      "source_path": "specs/32-把关请示系统规范.md"
+    },
+    "unregister-governed-project": {
+      "operation_key": "unregister-governed-project",
+      "summary": "取消一个已登记项目的管辖登记（AI 入口）",
+      "effect": "may_change_state",
+      "arguments_contract": "work-object-governance-scope::5. 管辖登记制度/5.7 取消登记",
+      "result_contract": "work-object-governance-scope::8. 验证与证据边界",
+      "source": "work-object-governance-scope",
+      "source_path": "specs/08-管辖范围规范.md"
+    }
+  }
+}
