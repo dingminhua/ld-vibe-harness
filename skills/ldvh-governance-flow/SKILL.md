@@ -31,19 +31,18 @@ description: LDVH 的把关与积累协作流程：行动前请示是否安排�
 
 ## 二、积累经验（Pitfall）
 
-触发信号：解决了一个非显而易见的坑、踩到工具/环境的雷、被复核代理指出了根因。
+触发信号：解决了一个非显而易见的坑、踩到工具/环境的雷、被复核代理指出了根因。**主控不自行查重、不亲自落笔**：
 
-1. 先用 `ldvh_pitfall_list` 查重。
-2. 在主线工作交付之后，调用 `ldvh_pitfall_arm_delegate` 授权下一个子代理（单次、15 分钟窗口）。
-3. 后台派发 `ldvh-experience-recorder`，把失败机制材料交给它：症状、触发条件、根因、解决、规避、验证、影响范围。子代理只能创建，不能改动或废弃既有经验。
+1. 在主线工作交付之后，调用 `ldvh_pitfall_arm_delegate` 授权下一个子代理（单次、15 分钟窗口）。
+2. 后台派发 `ldvh-experience-recorder`，把失败机制材料交给它：症状、触发条件、根因、解决、规避、验证、影响范围。由代理自行查重并直接 `ldvh_pitfall_write(action="create")` 落盘（子代理只能创建，不能改动或废弃既有经验），派完即撒手。
 
 ## 三、发现摩擦（Friction）
 
-触发信号：规则与实现互相打架、某个脚本反复出错、某个门禁老误拦、同一件事反复返工。
+触发信号：规则与实现互相打架、某个脚本反复出错、某个门禁老误拦、同一件事反复返工。**主控只转发有界材料（原话＋定位），不占用主控上下文**：
 
-- 用 `ldvh_friction_record_observation` 记一条观察（`phenomenon` 写“观察到什么”而不是结论，`evidence` 逐字引证，`group` 要保证同一障碍两次得到同一个 key）。
-- 同一 `group` 累计到阈值（3）自动晋升为待修的 Friction 账目；已有 open 账目时传 `target_uid` 做补充计数。
-- 观察不是事实对象，也不会改变账目状态；要关闭账目走 `ldvh_friction_write`。
+- 后台派发 `ldvh-friction-recorder`，把阻碍原话与定位交给它；派完即撒手。
+- 由代理自行查重并调用 `ldvh_friction_record_observation` 写入临时观察缓冲（严禁代理直接调用 `ldvh_friction_write`）；同一 `group` 累计 >= 3 次时，工具内部会自动以**代理会话签名**晋升为待修 Friction 账目（已有 open 账目时由代理传 `target_uid` 做补充计数）。
+- 仅在无子代理接口的宿主（如 Codex / Claude Code）才退化为由主控直接调用 `ldvh_friction_record_observation`；要关闭账目走 `ldvh_friction_write`。
 
 ## 纪律
 

@@ -663,6 +663,12 @@ export function createHookEngine(options = {}) {
             reason: "子代理不得调用 ldvh_pitfall_arm_delegate（25 §13 仅主控会话可授权）",
           };
         }
+        if (ldvhName === "ldvh_friction_write") {
+          return {
+            decision: "deny",
+            reason: "子代理禁止直接调用 ldvh_friction_write，请改用 ldvh_friction_record_observation 写入观察缓冲（同源满 3 次由工具以代理签名自动晋升）",
+          };
+        }
         if (ldvhName === "ldvh_pitfall_write") {
           if (toolArgs.action !== "create") {
             return {
@@ -826,6 +832,13 @@ export function createHookEngine(options = {}) {
     }
 
     if (rawName === "invoke_subagent") {
+      const subagentType = String(args.TypeName ?? args.typeName ?? args.type ?? "");
+      if (subagentType === "ldvh-experience-recorder") {
+        entry.calledExperienceAction = true;
+      }
+      if (subagentType === "ldvh-friction-recorder") {
+        entry.calledFrictionAction = true;
+      }
       const childId = typeof args.conversationId === "string" && args.conversationId.length > 0
         ? args.conversationId
         : extractSubagentIdFromTranscript(await readJsonLinesTail(transcriptPath));
@@ -971,12 +984,12 @@ export function createHookEngine(options = {}) {
     }
     if (captureSwitches.experienceEnabled && entry.hadFailureThenEdit && !entry.calledExperienceAction) {
       reminders.push(
-        "本回合经历了报错/拦截并随后修改了文件，请完成当场经验自查：若有可回指的失败机制，请调用 `ldvh_pitfall_arm_delegate` 授权并派发 `ldvh-experience-recorder` 沉淀 Pitfall；若无则简述跳过原因。",
+        "本回合经历了报错/拦截并随后修改了文件，请完成当场经验自查：主控不自行查重或落笔，若有可回指的失败机制材料，请调用 `ldvh_pitfall_arm_delegate` 授权并后台派发 `ldvh-experience-recorder`（派完即撒手）；若无则简述跳过原因。",
       );
     }
     if (captureSwitches.frictionEnabled && entry.errorSignals >= 2 && !entry.calledFrictionAction) {
       reminders.push(
-        `本回合出现了 ${entry.errorSignals} 次工具失败或拦截信号，请检查是否存在重复卡点或规则冲突；若有可回指材料，请调用 \`ldvh_friction_record_observation\` 记录观察（满 3 次自动晋升），若无则简述跳过。`,
+        `本回合出现了 ${entry.errorSignals} 次工具失败或拦截信号，请检查是否存在重复卡点或规则冲突；主控不亲自落笔，若有可回指材料，请后台派发 \`ldvh-friction-recorder\` 写入观察缓冲（满 3 次由工具以代理签名自动晋升），若无则简述跳过。`,
       );
     }
 

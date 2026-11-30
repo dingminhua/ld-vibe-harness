@@ -91,6 +91,7 @@ test("hooks.json 合法且全部脚本与子代理文件真实存在", async () 
     "ldvh-post-work-reviewer.md",
     "ldvh-researcher.md",
     "ldvh-experience-recorder.md",
+    "ldvh-friction-recorder.md",
   ]) {
     await access(join(REPO_ROOT, "agents", agentFile));
   }
@@ -734,23 +735,37 @@ test("Stop Hook 收口护栏：多文件改动/踩坑修复/多次报错各触�
     assert.equal(firstStop.decision, "continue");
     assert.match(firstStop.reason, /post-work/);
     assert.match(firstStop.reason, /ldvh_pitfall_arm_delegate/);
-    assert.match(firstStop.reason, /ldvh_friction_record_observation/);
+    assert.match(firstStop.reason, /ldvh-friction-recorder/);
 
     // 3) 同回合再次 Stop（stopGuardTriggered=true）或 continuationActive=true 必须直接放行防死循环
     assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
     assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, continuationActive: true, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
 
-    // 4) 新回合重置信号，若已调用 post-work / 经验 / 摩擦动作则直接放行
+    // 4) 新回合重置信号，主控通过 invoke_subagent 转发经验/摩擦代理即视为已履行，Stop 直接放行
     await engine.handlePreInvocation({ conversationId: conv, cwd: governedDir, lastUserInput: "第二回合", invocationNum: 1 });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "boom", toolCall: { name: "run_command", args: {} } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "boom2", toolCall: { name: "run_command", args: {} } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "edit_file", args: { Path: join(governedDir, "README.md") } } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "write_file", args: { Path: join(governedDir, "b.js") } } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_review_ask", Arguments: { point: "post-work" } } } });
-    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_pitfall_arm_delegate", Arguments: {} } } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-experience-recorder", conversationId: "c-exp" } } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-friction-recorder", conversationId: "c-fri" } } });
     assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
 
-    // 5) 子代理会话永不触发 Stop continue
+    // 5) 子代理会话永不触发 Stop continue；PreToolUse 严禁子代理直接调 ldvh_friction_write，允许 ldvh_friction_record_observation
     engine.state.subagents.set("c-sub", { parentId: conv, scopeState: "governed" });
+    const subFrictionWrite = await engine.handlePreToolUse({
+      conversationId: "c-sub",
+      cwd: governedDir,
+      toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_friction_write", Arguments: { action: "create" } } },
+    });
+    assert.equal(subFrictionWrite.decision, "deny");
+    const subObs = await engine.handlePreToolUse({
+      conversationId: "c-sub",
+      cwd: governedDir,
+      toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_friction_record_observation", Arguments: { phenomenon: "x", evidence: "y", group: "g" } } },
+    });
+    assert.equal(subObs.decision, "allow");
     await engine.handlePostToolUse({ conversationId: "c-sub", cwd: governedDir, error: "err1", toolCall: { name: "run_command", args: {} } });
     await engine.handlePostToolUse({ conversationId: "c-sub", cwd: governedDir, error: "err2", toolCall: { name: "run_command", args: {} } });
     assert.deepEqual(await engine.handleStop({ conversationId: "c-sub", cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });

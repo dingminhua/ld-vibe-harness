@@ -1413,7 +1413,7 @@ export const UI_LOCALES = {
     'help.systems.experience.limit': '经验条目不自动上升为强制 Norm；需要全局约束时应另行起草 Norm。',
     'help.systems.friction.title': '摩擦销账',
     'help.systems.friction.duty': '把反复出现的系统性阻碍与流程卡点记账并推动销账。',
-    'help.systems.friction.mechanism': '先用 ldvh_friction_record_observation 记轻量观察，同类累计达到阈值后自动晋升为待修 Friction。',
+    'help.systems.friction.mechanism': '主控只转发阻碍材料并后台派发 ldvh-friction-recorder，由代理查重后调用 ldvh_friction_record_observation 写入临时缓冲；同类累计满 3 次由工具以代理签名自动晋升为待修 Friction。',
     'help.systems.friction.limit': '晋升为 Friction 仅代表问题已立账，何时排期修复由你拍板。',
 
     'help.panel.guards.title': '防线与署名：四层防线、人工门禁与可信判断',
@@ -2199,7 +2199,7 @@ export const UI_LOCALES = {
     'help.systems.experience.limit': 'A Pitfall is advisory experience, not a mandatory Norm.',
     'help.systems.friction.title': 'Friction Settlement',
     'help.systems.friction.duty': 'Track recurring systemic obstacles until they are addressed.',
-    'help.systems.friction.mechanism': 'ldvh_friction_record_observation buffers observations and auto-promotes to Friction at threshold.',
+    'help.systems.friction.mechanism': 'Main agent forwards obstacle evidence to ldvh-friction-recorder, which deduplicates and calls ldvh_friction_record_observation; at threshold (>=3) the tool auto-promotes to Friction with the subagent signature.',
     'help.systems.friction.limit': 'Promotion books the debt; scheduling the fix remains your decision.',
 
     'help.panel.guards.title': 'Guards & Signing: Four Defenses, Human Gates, and Trust',

@@ -12,7 +12,7 @@
 - **可观测事件账**：`~/.ldvh/ldvh/gate-events.jsonl`（环形保留最近 500 条），记录 `SessionStart`、`PreInvocation`、Hook 拦截与 MCP 工具调用，诊断页直接读取。
 - **把关与积累协同**：`ldvh_review_ask` 新增 `record_decision` 显式留痕；召回命中附用户可见回显；经验积累与摩擦发现开关状态随会话注入。
 - **全新 Web 看板体验**：监听 `0.0.0.0:3299` 支持本机与局域网访问；提供预编译后端产物（`web/api-js`、`web/shared-js`）、聚焦页项目/分支两级条、跨平台原生目录选择框、全新 5 章节帮助手册（`/help`）以及单文件自包含 MCP App（支持远程 `antigravity.google.com` 直接访问）。
-- **通用中文 Skills 与子代理**：`ldvh-onboarding`、`ldvh-controlled-commit`、`ldvh-governance-flow` 及 4 个独立子代理（`ldvh-pre-action-reviewer`、`ldvh-post-work-reviewer`、`ldvh-researcher`、`ldvh-experience-recorder`）。
+- **通用中文 Skills 与子代理**：`ldvh-onboarding`、`ldvh-controlled-commit`、`ldvh-governance-flow` 及 5 个独立子代理（`ldvh-pre-action-reviewer`、`ldvh-post-work-reviewer`、`ldvh-researcher`、`ldvh-experience-recorder`、`ldvh-friction-recorder`）。
 - **发布基建**：`package.json` `files` 白名单与 `prepack`、`scripts/check-pii.mjs` 隐私扫描门禁、`docs/PRIVACY.md`、`RELEASING.md` 与 GitHub Actions 双平台 CI（`.github/workflows/ci.yml`）。
 
 ### 变更

@@ -411,7 +411,7 @@ test("MCP 服务每次工具调用都落事件账，且摩擦观察带会话上�
     env: { ...process.env, PLUGIN_ROOT: REPO_ROOT, LDVH_DATA_DIR: dataDir, LDVH_DEFAULT_CWD: projectDir },
   });
   const client = new Client({ name: "ldvh-friction-test-client", version: "1.0.0" });
-  const context = { cwd: projectDir, conversationId: "friction-conv", modelName: "gemini-2.5-pro", isSubagent: true };
+  const context = { cwd: projectDir, conversationId: "friction-conv", providerName: "antigravity", modelName: "subagent-friction-model", isSubagent: true };
   try {
     await client.connect(transport);
     const scope = await client.callTool({ name: "ldvh_resolve_governance_scope", arguments: { _ldvh_context: context } });
@@ -441,6 +441,14 @@ test("MCP 服务每次工具调用都落事件账，且摩擦观察带会话上�
     }
     assert.match(texts[2], /promotion: \{[^}]*"skipped":false/, `第 3 次应进入晋升流程：\n${texts[2]}`);
     assert.doesNotMatch(texts[2], /"failed":true/, `晋升不应因会话签名缺失而失败：\n${texts[2]}`);
+
+    const { readdir, readFile } = await import("node:fs/promises");
+    const frictionDir = join(projectDir, "ldvh-base", "frictions");
+    const frictionFiles = (await readdir(frictionDir)).filter((f) => f.startsWith("friction-") && f.endsWith(".md"));
+    assert.equal(frictionFiles.length, 1, `第 3 次观察后应自动晋升生成 1 份 Friction 账目，实际：${frictionFiles.join(",")}`);
+    const frictionContent = await readFile(join(frictionDir, frictionFiles[0]), "utf8");
+    assert.match(frictionContent, /provider:\s*antigravity/, "自动晋升生成的 Friction 账目 change_log 必须使用子代理 provider");
+    assert.match(frictionContent, /model:\s*subagent-friction-model/, "自动晋升生成的 Friction 账目 change_log 必须使用子代理 model");
 
     const events = await readGateEvents(dataPath);
     assert.ok(events.length >= 4, `每次工具调用都应落账，实际 ${events.length} 条`);
