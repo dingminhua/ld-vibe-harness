@@ -9,6 +9,7 @@ import {
   unregisterProject,
   uninstallHook,
 } from "../lib/governed-projects.js";
+import { repairGovernedProjectHooks } from "../lib/hook-repair.js";
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters } from "../adapters/_contract.js";
 
@@ -37,7 +38,7 @@ function usage() {
   process.stderr.write(
     [
       "用法:",
-      "  ldvh governed-project <list|inspect|install|uninstall-hook|register|unregister> [--project ABSOLUTE_GIT_ROOT] [--id PROJECT_ID] [--human-confirmed]",
+      "  ldvh governed-project <list|inspect|install|uninstall-hook|repair-hooks|register|unregister> [--project ABSOLUTE_GIT_ROOT] [--id PROJECT_ID] [--human-confirmed]",
       "  ldvh host list",
       "  ldvh host inspect --host <antigravity|codex|dsh> [--target PATH]",
       "  ldvh host setup --host <antigravity|codex|dsh> [--apply] [--target PATH]",
@@ -94,9 +95,22 @@ async function main(argv) {
     return 2;
   }
   const command = argv[1];
+  const inspectOptions = { expectedRunnerPath: runnerPath, expectedWorkspaceRoot: packageRoot };
   let result;
   if (command === "list") {
-    result = await readGovernedProjects(dataPath);
+    result = await readGovernedProjects(dataPath, inspectOptions);
+  } else if (command === "repair-hooks") {
+    const project = valueAfter(argv, "--project");
+    if (argv.includes("--project") && project === void 0) {
+      usage();
+      return 2;
+    }
+    result = await repairGovernedProjectHooks({
+      dshHomePath: dataPath,
+      runnerPath,
+      workspaceRoot: packageRoot,
+      projectRoot: project,
+    });
   } else {
     const project = valueAfter(argv, "--project");
     if (project === void 0) {
@@ -104,7 +118,7 @@ async function main(argv) {
       return 2;
     }
     if (command === "inspect") {
-      result = await inspectCandidate(project);
+      result = await inspectCandidate(project, inspectOptions);
     } else if (command === "install") {
       const id = valueAfter(argv, "--id");
       if (id === void 0) {

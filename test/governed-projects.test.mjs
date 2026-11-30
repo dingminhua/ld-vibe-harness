@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { lstat, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { parse as parseYaml } from "yaml";
 import {
 	ensureRegistrationCarrier,
@@ -15,8 +17,11 @@ import {
 	uninstallHook,
 	unregisterProject,
 } from "../lib/governed-projects.js";
-import { realpath } from "node:fs/promises";
-import { git, initRepo, runnerPath, withTemp } from "./helpers.mjs";
+import { parseHookPaths, renderHook } from "../lib/hook-manager.js";
+import { repairGovernedProjectHooks, repairHooksOnStartup } from "../lib/hook-repair.js";
+import { git, initRepo, pluginRoot, runnerPath, withTemp } from "./helpers.mjs";
+
+const execFileAsync = promisify(execFile);
 
 const FACT_DIRECTORIES = ["intents", "pitfalls", "reports", "frictions", "norms"];
 
@@ -562,5 +567,130 @@ test("unregisterProject rejects an id/path that is not registered", async () => 
 			await assert.rejects(ensureRegistrationCarrier(dsh));
 			const after = await readFile(carrierPath, "utf8");
 			assert.equal(after, garbage, "non-parsable carrier must stay byte-for-byte unchanged");
+		});
+	});
+
+	test("repairHooksOnStartup 自动升级旧版及异路径钩子并跳过第三方冲突钩子", async () => {
+		await withTemp("ldvh-gp-repair.", async (base) => {
+			const home = join(base, "home");
+			const dsh = dshHome(home);
+			const oldWorkspace = join(base, "old-plugin");
+			await mkdir(join(oldWorkspace, "lib"), { recursive: true });
+			const oldRunner = join(oldWorkspace, "lib", "git-gate-runner.js");
+			await writeFile(oldRunner, "// old runner\n", "utf8");
+
+			const repoLegacy = await initRepo(join(base, "repo-legacy"));
+			const repoRelocate = await initRepo(join(base, "repo-relocate"));
+			const repoConflict = await initRepo(join(base, "repo-conflict"));
+			for (const repo of [repoLegacy, repoRelocate, repoConflict]) {
+				await initializeFactSource(repo);
+			}
+			await registerProject(dsh, { id: "legacy", path: repoLegacy });
+			await registerProject(dsh, { id: "relocate", path: repoRelocate });
+			await registerProject(dsh, { id: "conflict", path: repoConflict });
+
+			await writeFile(
+				join(repoLegacy, ".git", "hooks", "commit-msg"),
+				renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, bundleVersion: "1.0.0-dev.3", hookName: "commit-msg" }),
+				{ mode: 0o755 },
+			);
+			await writeFile(
+				join(repoLegacy, ".git", "hooks", "pre-commit"),
+				renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, bundleVersion: "1.0.0-dev.3", hookName: "pre-commit" }),
+				{ mode: 0o755 },
+			);
+			await writeFile(
+				join(repoRelocate, ".git", "hooks", "commit-msg"),
+				renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, bundleVersion: HOOK_BUNDLE_VERSION, hookName: "commit-msg" }),
+				{ mode: 0o755 },
+			);
+			await writeFile(
+				join(repoRelocate, ".git", "hooks", "pre-commit"),
+				renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, bundleVersion: HOOK_BUNDLE_VERSION, hookName: "pre-commit" }),
+				{ mode: 0o755 },
+			);
+			const thirdParty = "#!/bin/sh\necho third-party\nexit 0\n";
+			await writeFile(join(repoConflict, ".git", "hooks", "commit-msg"), thirdParty, { mode: 0o755 });
+
+			const summary = await repairHooksOnStartup({ dshHomePath: dsh, runnerPath, workspaceRoot: pluginRoot });
+			assert.equal(summary.checked, 3);
+			assert.equal(summary.failed.length, 0);
+			assert.equal(summary.repaired.length, 2);
+			assert.equal(summary.skipped.length, 1);
+			assert.equal(summary.skipped[0].state, "conflict");
+
+			for (const repo of [repoLegacy, repoRelocate]) {
+				const parsed = parseHookPaths(await readFile(join(repo, ".git", "hooks", "commit-msg"), "utf8"));
+				assert.equal(parsed.runnerPath, runnerPath);
+				assert.equal(parsed.workspaceRoot, pluginRoot);
+			}
+			assert.equal(await readFile(join(repoConflict, ".git", "hooks", "commit-msg"), "utf8"), thirdParty);
+		});
+	});
+
+	test("repairGovernedProjectHooks 与 CLI repair-hooks 支持全量/单项目修复并对未登记项目 fail-closed", async () => {
+		await withTemp("ldvh-gp-cli.", async (base) => {
+			const home = join(base, "home");
+			const dsh = dshHome(home);
+			const oldWorkspace = join(base, "old-plugin");
+			await mkdir(join(oldWorkspace, "lib"), { recursive: true });
+			const oldRunner = join(oldWorkspace, "lib", "git-gate-runner.js");
+			await writeFile(oldRunner, "// old runner\n", "utf8");
+
+			const repoA = await initRepo(join(base, "repo-a"));
+			const repoB = await initRepo(join(base, "repo-b"));
+			const unregistered = await initRepo(join(base, "unregistered"));
+			await initializeFactSource(repoA);
+			await initializeFactSource(repoB);
+			await registerProject(dsh, { id: "repo-a", path: repoA });
+			await registerProject(dsh, { id: "repo-b", path: repoB });
+
+			for (const repo of [repoA, repoB]) {
+				await writeFile(
+					join(repo, ".git", "hooks", "commit-msg"),
+					renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, bundleVersion: "1.0.0-dev.3", hookName: "commit-msg" }),
+					{ mode: 0o755 },
+				);
+				await writeFile(
+					join(repo, ".git", "hooks", "pre-commit"),
+					renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, bundleVersion: "1.0.0-dev.3", hookName: "pre-commit" }),
+					{ mode: 0o755 },
+				);
+			}
+
+			// 1. 指定未登记项目应 fail-closed 拒绝，且不写入钩子
+			const refused = await repairGovernedProjectHooks({
+				dshHomePath: dsh,
+				runnerPath,
+				workspaceRoot: pluginRoot,
+				projectRoot: unregistered,
+			});
+			assert.equal(refused.ok, false);
+			assert.equal(refused.error.code, "not_registered");
+			await assert.rejects(readFile(join(unregistered, ".git", "hooks", "commit-msg")), (e) => e?.code === "ENOENT");
+
+			// 2. 通过 CLI 仅修复 repoA
+			const cliSingle = await execFileAsync(
+				process.execPath,
+				[join(pluginRoot, "cli", "ldvh.mjs"), "governed-project", "repair-hooks", "--project", repoA],
+				{ env: { ...process.env, LDVH_DATA_DIR: home } },
+			);
+			const parsedSingle = JSON.parse(cliSingle.stdout);
+			assert.equal(parsedSingle.ok, true);
+			assert.equal(parsedSingle.value.repaired.length, 1);
+			assert.equal(parseHookPaths(await readFile(join(repoA, ".git", "hooks", "commit-msg"), "utf8")).runnerPath, runnerPath);
+			assert.equal(parseHookPaths(await readFile(join(repoB, ".git", "hooks", "commit-msg"), "utf8")).runnerPath, oldRunner);
+
+			// 3. 通过 CLI 全量修复剩余已登记项目（repoB）
+			const cliAll = await execFileAsync(
+				process.execPath,
+				[join(pluginRoot, "cli", "ldvh.mjs"), "governed-project", "repair-hooks"],
+				{ env: { ...process.env, LDVH_DATA_DIR: home } },
+			);
+			const parsedAll = JSON.parse(cliAll.stdout);
+			assert.equal(parsedAll.ok, true);
+			assert.equal(parsedAll.value.checked, 2);
+			assert.equal(parsedAll.value.repaired.length, 1);
+			assert.equal(parseHookPaths(await readFile(join(repoB, ".git", "hooks", "commit-msg"), "utf8")).runnerPath, runnerPath);
 		});
 	});

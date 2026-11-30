@@ -474,3 +474,66 @@ test("parseHookPaths 能提取 runnerPath 与 workspaceRoot，路径失效时 in
 		assert.match(inspected.detail, /runner no longer exists/);
 	});
 });
+
+test("旧版 1.0.0-dev.3 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至 2.0.0", async () => {
+	assert.equal(HOOK_BUNDLE_VERSION, "2.0.0");
+	await withTemp("ldvh-hm-legacy.", async (base) => {
+		const root = await initRepo(base);
+		const legacyCommitMsg = renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "1.0.0-dev.3", hookName: "commit-msg" });
+		const legacyPreCommit = renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "1.0.0-dev.3", hookName: "pre-commit" });
+		await writeFile(join(root, ".git", "hooks", "commit-msg"), legacyCommitMsg, { mode: 0o755 });
+		await writeFile(join(root, ".git", "hooks", "pre-commit"), legacyPreCommit, { mode: 0o755 });
+
+		const inspected = await inspectHook(root);
+		assert.equal(inspected.state, "outdated");
+		assert.equal(inspected.hookBundleVersion, "1.0.0-dev.3");
+		assert.equal(inspected.expectedHookBundleVersion, "2.0.0");
+
+		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: base });
+		assert.equal(install.ok, true, install.error?.message);
+		assert.equal(install.value.state, "managed");
+		assert.equal(install.value.hookBundleVersion, "2.0.0");
+		assert.equal(install.value.rewritten, 2);
+	});
+});
+
+test("同版本钩子指向其它仍存在的插件路径时，传入目标路径应判为 outdated 并重写", async () => {
+	await withTemp("ldvh-hm-relocate.", async (base) => {
+		const root = await initRepo(base);
+		const oldWorkspace = join(base, "old-plugin");
+		await mkdir(join(oldWorkspace, "lib"), { recursive: true });
+		const oldRunner = join(oldWorkspace, "lib", "git-gate-runner.js");
+		await writeFile(oldRunner, "// old runner\n", "utf8");
+
+		await writeFile(
+			join(root, ".git", "hooks", "commit-msg"),
+			renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, hookName: "commit-msg" }),
+			{ mode: 0o755 },
+		);
+		await writeFile(
+			join(root, ".git", "hooks", "pre-commit"),
+			renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, hookName: "pre-commit" }),
+			{ mode: 0o755 },
+		);
+
+		const compatInspect = await inspectHook(root);
+		assert.equal(compatInspect.state, "managed", "未传 expectedRunnerPath 时应保持向后兼容");
+
+		const strictInspect = await inspectHook(root, { expectedRunnerPath: runnerPath, expectedWorkspaceRoot: pluginRoot });
+		assert.equal(strictInspect.state, "outdated");
+		assert.match(strictInspect.detail, /different installation/);
+
+		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: pluginRoot });
+		assert.equal(install.ok, true, install.error?.message);
+		assert.equal(install.value.rewritten, 2);
+		assert.equal(install.value.state, "managed");
+
+		const parsed = parseHookPaths(await readFile(join(root, ".git", "hooks", "commit-msg"), "utf8"));
+		assert.equal(parsed.runnerPath, runnerPath);
+		assert.equal(parsed.workspaceRoot, pluginRoot);
+
+		const idempotent = await installHook({ projectRoot: root, runnerPath, workspaceRoot: pluginRoot });
+		assert.equal(idempotent.ok, true, idempotent.error?.message);
+		assert.equal(idempotent.value.rewritten, 0);
+	});
+});
