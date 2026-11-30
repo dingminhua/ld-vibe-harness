@@ -1,6 +1,6 @@
 import http from "node:http";
-import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, statSync } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { networkInterfaces } from "node:os";
@@ -30,6 +30,31 @@ const BOOLEAN_SETTING_KEYS = new Set([
 
 function defaultRepoRoot() {
   return dirname(dirname(fileURLToPath(import.meta.url)));
+}
+
+const FINGERPRINT_FILES = [
+  "package.json",
+  "hooks/hook-engine.js",
+  "hooks/_client.mjs",
+  "server/local-daemon.js",
+  "lib/capture-notice.js",
+];
+
+/**
+ * 计算当前插件运行目录的代码指纹，用于 Hook 客户端识别陈旧 daemon 并自动淘汰。
+ */
+export function computePluginCodeFingerprint(repoRoot = defaultRepoRoot()) {
+  const hash = createHash("sha256");
+  for (const rel of FINGERPRINT_FILES) {
+    const abs = join(repoRoot, rel);
+    try {
+      const info = statSync(abs);
+      hash.update(`${rel}:${info.size}:${Math.trunc(info.mtimeMs)}\n`);
+    } catch {
+      hash.update(`${rel}:missing\n`);
+    }
+  }
+  return hash.digest("hex").slice(0, 16);
 }
 
 function sendJson(res, statusCode, body) {
@@ -337,6 +362,14 @@ export async function startLocalDaemon({
       return;
     }
 
+    if (pathname === "/admin/shutdown" && req.method === "POST") {
+      sendJson(res, 200, { ok: true, shuttingDown: true });
+      setImmediate(() => {
+        void close();
+      });
+      return;
+    }
+
     if (req.method !== "POST") {
       sendJson(res, 405, { ok: false, error: "method_not_allowed" });
       return;
@@ -406,6 +439,8 @@ export async function startLocalDaemon({
     token,
     webUrl,
     lanUrls,
+    repoRoot,
+    codeFingerprint: computePluginCodeFingerprint(repoRoot),
     startedAt: new Date().toISOString(),
   };
 

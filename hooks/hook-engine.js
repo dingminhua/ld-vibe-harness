@@ -22,6 +22,7 @@ import { createExperienceArming } from "../lib/experience-arming.js";
 import { recordRun } from "../lib/idle-runlog.js";
 import { writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
+import { buildCaptureNotice, resolveCaptureSwitches } from "../lib/capture-notice.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const RUNNER_PATH = join(REPO_ROOT, "lib", "git-gate-runner.js");
@@ -208,14 +209,8 @@ function buildReviewSwitchHint(settings) {
 }
 
 function buildAssistSwitchHint(settings) {
-  const lines = [];
-  if (settings?.experienceAccumulationEnabled !== false) {
-    lines.push("经验积累已开启：解决了非显而易见的坑后，可经 ldvh_pitfall_arm_delegate 授权并后台派发 ldvh-experience-recorder 沉淀 Pitfall。");
-  }
-  if (settings?.frictionDiscoveryEnabled !== false) {
-    lines.push("摩擦发现已开启：遇到规则冲突、工具卡点或重复返工时，可用 ldvh_friction_record_observation 记一条观察（同类累计到阈值自动入账）。");
-  }
-  return lines.length === 0 ? "" : `【LDVH 协助开关】${lines.join("")}`;
+  const switches = resolveCaptureSwitches(settings);
+  return buildCaptureNotice(switches);
 }
 
 function describeRecall(recall) {
@@ -313,10 +308,31 @@ export function createHookEngine(options = {}) {
     const key = conversationId || "default";
     let entry = state.turnCache.get(key);
     if (!entry) {
-      entry = { lastUserInput: null, lastScopeState: null, injectedInputs: new Set() };
+      entry = {
+        lastUserInput: null,
+        lastScopeState: null,
+        injectedInputs: new Set(),
+        editedFiles: new Set(),
+        errorSignals: 0,
+        hadFailureThenEdit: false,
+        calledPostWorkAsk: false,
+        calledExperienceAction: false,
+        calledFrictionAction: false,
+        stopGuardTriggered: false,
+      };
       state.turnCache.set(key, entry);
     }
     return entry;
+  }
+
+  function resetTurnSignals(entry) {
+    entry.editedFiles = new Set();
+    entry.errorSignals = 0;
+    entry.hadFailureThenEdit = false;
+    entry.calledPostWorkAsk = false;
+    entry.calledExperienceAction = false;
+    entry.calledFrictionAction = false;
+    entry.stopGuardTriggered = false;
   }
 
   async function handleSessionStart(payload = {}) {
@@ -364,8 +380,7 @@ export function createHookEngine(options = {}) {
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: combined,
-            metadata: { user_markdown: label },
+            systemMessage: `${label}\n\n${combined}`,
           },
         },
       ],
@@ -402,6 +417,7 @@ export function createHookEngine(options = {}) {
       };
     }
     entry.lastUserInput = lastUserInput;
+    resetTurnSignals(entry);
 
     const settings = await readPluginSettings(dataPath).catch(() => ({}));
     const budgetInfo = resolveInjectionBudget(settings.injectionBudgetTier);
@@ -444,6 +460,9 @@ export function createHookEngine(options = {}) {
     if (assistHint) blocks.push(assistHint);
 
     if (blocks.length === 0) return {};
+    if (recallNote) {
+      blocks.unshift(recallNote);
+    }
     try {
       await appendGateEvent(dataPath, {
         tool: "hook:pre_invocation",
@@ -461,7 +480,6 @@ export function createHookEngine(options = {}) {
       injectSteps: [{
         systemMessage: {
           systemMessage: blocks.join("\n\n"),
-          ...(recallNote ? { metadata: { user_markdown: recallNote } } : {}),
         },
       }],
     };
@@ -469,6 +487,10 @@ export function createHookEngine(options = {}) {
 
   async function handlePreToolUse(payload = {}) {
     const result = await handlePreToolUseCore(payload);
+    if (result?.decision === "deny") {
+      const entry = getTurnEntry(payload?.conversationId || "default");
+      entry.errorSignals += 1;
+    }
     if (result?.decision === "deny" || result?.decision === "force_ask") {
       const unwrapped = unwrapLdvhToolCall(payload?.toolCall?.name, payload?.toolCall?.args);
       await appendGateEvent(dataPath, {
@@ -649,14 +671,26 @@ export function createHookEngine(options = {}) {
     const cwd = resolveCwd(payload);
     const conversationId = payload.conversationId || "default";
     const transcriptPath = typeof payload.transcriptPath === "string" ? payload.transcriptPath : null;
+    const entry = getTurnEntry(conversationId);
 
+    if (typeof payload.error === "string" && payload.error.trim().length > 0) {
+      entry.errorSignals += 1;
+      return {};
+    }
     if (payload.error) {
+      entry.errorSignals += 1;
       return {};
     }
 
     if (rawName === "read_file" || rawName === "write_file" || rawName === "edit_file") {
       const targetPath = args.Path ?? args.path;
       if (typeof targetPath === "string" && targetPath.trim().length > 0) {
+        if (rawName === "write_file" || rawName === "edit_file") {
+          entry.editedFiles.add(normalizePathKey(targetPath, cwd));
+          if (entry.errorSignals > 0) {
+            entry.hadFailureThenEdit = true;
+          }
+        }
         try {
           const info = await stat(resolve(cwd || process.cwd(), targetPath));
           let convMap = state.observedFiles.get(conversationId);
@@ -700,8 +734,17 @@ export function createHookEngine(options = {}) {
     }
 
     const unwrapped = unwrapLdvhToolCall(rawName, args);
+    if (unwrapped?.ldvhName === "ldvh_pitfall_arm_delegate" || unwrapped?.ldvhName === "ldvh_pitfall_write") {
+      entry.calledExperienceAction = true;
+    }
+    if (unwrapped?.ldvhName === "ldvh_friction_record_observation") {
+      entry.calledFrictionAction = true;
+    }
     if (unwrapped && (unwrapped.ldvhName === "ldvh_review_ask" || unwrapped.ldvhName === "ldvh_research_consult")) {
       const { ldvhName, toolArgs } = unwrapped;
+      if (ldvhName === "ldvh_review_ask" && toolArgs.point === REVIEW_ASK_POINTS.POST_WORK) {
+        entry.calledPostWorkAsk = true;
+      }
       const point = ldvhName === "ldvh_research_consult"
         ? REVIEW_ASK_POINTS.RESEARCH
         : (toolArgs.point === REVIEW_ASK_POINTS.POST_WORK ? REVIEW_ASK_POINTS.POST_WORK : REVIEW_ASK_POINTS.PRE_ACTION);
@@ -751,8 +794,9 @@ export function createHookEngine(options = {}) {
   async function handleStop(payload = {}) {
     const cwd = resolveCwd(payload);
     const conversationId = payload.conversationId || "default";
+    let scope = { state: "not_governed", project: null };
     try {
-      const scope = await resolveGovernanceScope(dataPath, cwd);
+      scope = await resolveGovernanceScope(dataPath, cwd);
       if (scope.state === "governed") {
         await recordRun(dataPath, {
           stage: "antigravity/stop",
@@ -765,7 +809,59 @@ export function createHookEngine(options = {}) {
     } catch {
       // 日志记录失败不阻断结束
     }
-    return { decision: "allow" };
+
+    if (scope.state !== "governed") return { decision: "allow" };
+    if (state.subagents.has(conversationId)) return { decision: "allow" };
+    if (payload.continuationActive === true) return { decision: "allow" };
+    if (payload.terminationReason && payload.terminationReason !== "NO_TOOL_CALL") {
+      return { decision: "allow" };
+    }
+
+    const entry = getTurnEntry(conversationId);
+    if (entry.stopGuardTriggered === true) return { decision: "allow" };
+    if (entry.editedFiles.size === 0 && entry.errorSignals === 0) {
+      return { decision: "allow" };
+    }
+
+    const settings = await readPluginSettings(dataPath).catch(() => ({}));
+    const reviewSettings = resolveReviewAskSettings(settings);
+    const captureSwitches = resolveCaptureSwitches(settings);
+    const reminders = [];
+
+    if (reviewSettings.postWork && entry.editedFiles.size >= 2 && !entry.calledPostWorkAsk) {
+      reminders.push(
+        `本回合修改了 ${entry.editedFiles.size} 个文件且已开启「收口前复核」开关，请先调用 \`ldvh_review_ask(point="post-work", conclusion_summary=...)\` 请示或派发复核，再向用户做最终交付。`,
+      );
+    }
+    if (captureSwitches.experienceEnabled && entry.hadFailureThenEdit && !entry.calledExperienceAction) {
+      reminders.push(
+        "本回合经历了报错/拦截并随后修改了文件，请完成当场经验自查：若有可回指的失败机制，请调用 `ldvh_pitfall_arm_delegate` 授权并派发 `ldvh-experience-recorder` 沉淀 Pitfall；若无则简述跳过原因。",
+      );
+    }
+    if (captureSwitches.frictionEnabled && entry.errorSignals >= 2 && !entry.calledFrictionAction) {
+      reminders.push(
+        `本回合出现了 ${entry.errorSignals} 次工具失败或拦截信号，请检查是否存在重复卡点或规则冲突；若有可回指材料，请调用 \`ldvh_friction_record_observation\` 记录观察（满 3 次自动晋升），若无则简述跳过。`,
+      );
+    }
+
+    if (reminders.length === 0) return { decision: "allow" };
+
+    entry.stopGuardTriggered = true;
+    const reason = `【LDVH 收口前护栏（本回合仅触发一次）】\n${reminders.map((item, idx) => `${idx + 1}. ${item}`).join("\n")}`;
+    try {
+      await appendGateEvent(dataPath, {
+        tool: "hook:stop",
+        status: "completed",
+        codes: ["continue"],
+        detail: reminders.join(" | "),
+        sessionId: conversationId,
+        cwd,
+        source: "hook",
+      });
+    } catch {
+      // 观测记账失败不阻断继续
+    }
+    return { decision: "continue", reason };
   }
 
   return {

@@ -105,7 +105,7 @@ test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清�
     assert.equal(before.upToDate, false);
     assert.equal(before.obsoleteFiles.length, 3);
 
-    const applied = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true });
+    const applied = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true, restartDaemon: false });
     assert.equal(applied.ok, true, JSON.stringify(applied.error ?? applied.state));
     assert.equal(applied.state.realDirectory, true);
     assert.equal(applied.state.upToDate, true);
@@ -118,7 +118,7 @@ test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清�
       assert.ok(await lstat(join(target, rel)).then(() => true, () => false), `缺少 ${rel}`);
     }
 
-    const again = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true });
+    const again = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true, restartDaemon: false });
     assert.equal(again.ok, true, "重复安装应幂等");
     assert.equal(again.links.nodeModules.linked, false);
   } finally {

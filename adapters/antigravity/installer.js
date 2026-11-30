@@ -1,6 +1,7 @@
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { createDataPathResolver } from "../../lib/data-paths.js";
 import { copyFileTo, linkDependencyDir, mirrorDir, pathKind, readJsonIfExists } from "../_fs.js";
 
 export const host = "antigravity";
@@ -63,7 +64,44 @@ function plan() {
   };
 }
 
-export async function install({ repoRoot, targetDir = defaultTargetDir(), apply = false } = {}) {
+async function shutdownStaleDaemon(dataDir) {
+  const dataPath = createDataPathResolver(dataDir);
+  const runtimeFile = dataPath("ldvh", "runtime.json");
+  let runtime;
+  try {
+    runtime = JSON.parse(await readFile(runtimeFile, "utf8"));
+  } catch {
+    return { attempted: false, restarted: false, reason: "no_runtime_file" };
+  }
+  if (!runtime || typeof runtime.port !== "number" || typeof runtime.token !== "string") {
+    return { attempted: false, restarted: false, reason: "invalid_runtime_file" };
+  }
+  const hostAddr = typeof runtime.host === "string" && runtime.host.length > 0 ? runtime.host : "127.0.0.1";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1500);
+  try {
+    const res = await fetch(`http://${hostAddr}:${runtime.port}/admin/shutdown`, {
+      method: "POST",
+      headers: { "x-ldvh-token": runtime.token },
+      signal: controller.signal,
+    });
+    if (res.ok) {
+      return { attempted: true, restarted: true, reason: "graceful_shutdown", pid: runtime.pid ?? null };
+    }
+    return {
+      attempted: true,
+      restarted: false,
+      reason: res.status === 404 ? "legacy_daemon_no_shutdown_endpoint" : `http_${res.status}`,
+      pid: runtime.pid ?? null,
+    };
+  } catch {
+    return { attempted: true, restarted: false, reason: "daemon_unreachable", pid: runtime.pid ?? null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function install({ repoRoot, targetDir = defaultTargetDir(), apply = false, dataDir, restartDaemon = true } = {}) {
   const root = resolve(repoRoot);
   const target = resolve(targetDir);
   const steps = plan();
@@ -97,8 +135,9 @@ export async function install({ repoRoot, targetDir = defaultTargetDir(), apply 
     nodeModules: await linkDependencyDir(join(root, "node_modules"), join(target, "node_modules")),
     webNodeModules: await linkDependencyDir(join(root, "web", "node_modules"), join(target, "web", "node_modules")),
   };
+  const daemon = restartDaemon ? await shutdownStaleDaemon(dataDir) : { attempted: false, restarted: false, reason: "skipped" };
   const after = await inspect({ repoRoot: root, targetDir: target });
-  return { ok: after.realDirectory && after.upToDate, host, applied: true, targetDir: target, removed, links, state: after };
+  return { ok: after.realDirectory && after.upToDate, host, applied: true, targetDir: target, removed, links, daemon, state: after };
 }
 
 export function describeSetup({ repoRoot } = {}) {

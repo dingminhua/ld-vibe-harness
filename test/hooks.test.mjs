@@ -141,7 +141,8 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
     );
     assert.ok(Array.isArray(coldGov.injectSteps) && coldGov.injectSteps.length === 1);
     assert.match(coldGov.injectSteps[0].systemMessage.systemMessage, /governed/);
-    assert.match(coldGov.injectSteps[0].systemMessage.metadata.user_markdown, /LDVH 已接管/);
+    assert.match(coldGov.injectSteps[0].systemMessage.systemMessage, /LDVH 已接管/);
+    assert.equal(coldGov.injectSteps[0].systemMessage.metadata, undefined, "不得携带 metadata.user_markdown 以防宿主丢弃注入");
 
     // 2) 启动常驻 local-daemon：校验 runtime.json 与未授权 401 拒绝
     const engine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT, runnerPath: RUNNER_PATH });
@@ -535,10 +536,11 @@ test("PreInvocation：召回命中附一行可见回显，并带两积累协助�
     });
     const step = res.injectSteps?.[0]?.systemMessage;
     assert.ok(step, "应注入系统消息");
-    assert.match(step.metadata?.user_markdown ?? "", /LDVH 自主召回|LDVH 常驻索引/);
-    assert.match(step.systemMessage, /【LDVH 协助开关】/);
-    assert.match(step.systemMessage, /经验积累已开启/);
-    assert.match(step.systemMessage, /摩擦发现已开启/);
+    assert.equal(step.metadata, undefined, "PreInvocation 不得携带 metadata.user_markdown 以防宿主静默丢弃");
+    assert.match(step.systemMessage, /LDVH 自主召回|LDVH 常驻索引/);
+    assert.match(step.systemMessage, /【经验与摩擦 · 当场判据】/);
+    assert.match(step.systemMessage, /ldvh_pitfall_arm_delegate/);
+    assert.match(step.systemMessage, /ldvh_friction_record_observation/);
 
     await writePluginSettings(dataPath, { experienceAccumulationEnabled: false, frictionDiscoveryEnabled: false });
     const off = await engine.handlePreInvocation({
@@ -547,7 +549,7 @@ test("PreInvocation：召回命中附一行可见回显，并带两积累协助�
       lastUserInput: "修改合成方向规范甲",
       invocationNum: 1,
     });
-    assert.doesNotMatch(off.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", /【LDVH 协助开关】/);
+    assert.doesNotMatch(off.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", /【经验与摩擦 · 当场判据】/);
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }
@@ -703,6 +705,82 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
     });
     assert.equal(directNorm.decision, "deny");
   } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Stop Hook 收口护栏：多文件改动/踩坑修复/多次报错各触发一次 continue，并严格防死循环", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-stop-guard-");
+  try {
+    await writePluginSettings(dataPath, {
+      postWorkReviewAskEnabled: true,
+      experienceAccumulationEnabled: true,
+      frictionDiscoveryEnabled: true,
+    });
+
+    // 1) 纯问答（无文件修改且无报错）直接放行
+    await engine.handlePreInvocation({ conversationId: "c-qa", cwd: governedDir, lastUserInput: "纯问答", invocationNum: 1 });
+    assert.deepEqual(await engine.handleStop({ conversationId: "c-qa", cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
+
+    // 2) 修改 2 个文件 + 经历报错后修复 + 累计 2 次错误，未调用对应工具 -> 触发一次 continue
+    const conv = "c-work";
+    await engine.handlePreInvocation({ conversationId: conv, cwd: governedDir, lastUserInput: "修复两个文件", invocationNum: 1 });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "exit 1", toolCall: { name: "run_command", args: { CommandLine: "npm test" } } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "exit 1", toolCall: { name: "run_command", args: { CommandLine: "npm test" } } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "edit_file", args: { Path: join(governedDir, "README.md") } } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "write_file", args: { Path: join(governedDir, "a.js") } } });
+
+    const firstStop = await engine.handleStop({ conversationId: conv, cwd: governedDir, terminationReason: "NO_TOOL_CALL" });
+    assert.equal(firstStop.decision, "continue");
+    assert.match(firstStop.reason, /post-work/);
+    assert.match(firstStop.reason, /ldvh_pitfall_arm_delegate/);
+    assert.match(firstStop.reason, /ldvh_friction_record_observation/);
+
+    // 3) 同回合再次 Stop（stopGuardTriggered=true）或 continuationActive=true 必须直接放行防死循环
+    assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
+    assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, continuationActive: true, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
+
+    // 4) 新回合重置信号，若已调用 post-work / 经验 / 摩擦动作则直接放行
+    await engine.handlePreInvocation({ conversationId: conv, cwd: governedDir, lastUserInput: "第二回合", invocationNum: 1 });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "boom", toolCall: { name: "run_command", args: {} } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "edit_file", args: { Path: join(governedDir, "README.md") } } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "write_file", args: { Path: join(governedDir, "b.js") } } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_review_ask", Arguments: { point: "post-work" } } } });
+    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_pitfall_arm_delegate", Arguments: {} } } });
+    assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
+
+    // 5) 子代理会话永不触发 Stop continue
+    engine.state.subagents.set("c-sub", { parentId: conv, scopeState: "governed" });
+    await engine.handlePostToolUse({ conversationId: "c-sub", cwd: governedDir, error: "err1", toolCall: { name: "run_command", args: {} } });
+    await engine.handlePostToolUse({ conversationId: "c-sub", cwd: governedDir, error: "err2", toolCall: { name: "run_command", args: {} } });
+    assert.deepEqual(await engine.handleStop({ conversationId: "c-sub", cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("local-daemon 指纹淘汰与 /admin/shutdown：指纹不一致时自动关闭旧 daemon 并回退冷启动", async () => {
+  const { sandbox, dataDir, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-daemon-fp-");
+  const daemon = await startLocalDaemon({ dataPath, hookEngine: engine });
+  try {
+    const unauth = await fetch(`http://127.0.0.1:${daemon.port}/admin/shutdown`, { method: "POST" });
+    assert.equal(unauth.status, 401);
+
+    const runtime = JSON.parse(await readFile(daemon.runtimeFile, "utf8"));
+    assert.equal(typeof runtime.codeFingerprint, "string");
+    assert.ok(runtime.codeFingerprint.length >= 8);
+
+    // 篡改 runtime.json 为陈旧指纹，模拟旧版本 daemon 驻留
+    await writeFile(daemon.runtimeFile, JSON.stringify({ ...runtime, codeFingerprint: "stale-old-fp" }, null, 2), "utf8");
+    const res = await runHookScript(
+      "hooks/pre-invocation.mjs",
+      { conversationId: "conv-stale", cwd: governedDir, lastUserInput: "测试指纹淘汰" },
+      { LDVH_DATA_DIR: dataDir },
+    );
+    assert.ok(Array.isArray(res.injectSteps) && res.injectSteps.length === 1);
+    assert.equal(res.injectSteps[0].systemMessage.metadata, undefined);
+  } finally {
+    await daemon.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
