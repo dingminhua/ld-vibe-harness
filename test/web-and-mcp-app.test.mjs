@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -192,7 +192,7 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
     assert.equal(unregisterOk.ok, true);
   } finally {
     await daemon.close();
-    await rm(sandbox, { recursive: true, force: true });
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
 
@@ -341,7 +341,7 @@ test("阶段3：Express 业务 API 懒启动与反代冒烟测试", async () => 
     assert.ok(exprJson.projects.some((p) => p.id === "proxy-demo"), "Express 后端未读取到已登记项目");
   } finally {
     await daemon.close();
-    await rm(sandbox, { recursive: true, force: true });
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
 
@@ -384,7 +384,7 @@ test("事件账直读：Hook 与 MCP 事件进入 gate-events.jsonl 后，诊断
     assert.equal(report.recentFailures[0].tool, "ldvh_intent_write");
   } finally {
     await daemon.close();
-    await rm(sandbox, { recursive: true, force: true });
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
 
@@ -547,6 +547,113 @@ test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域�
     assert.equal(cogBody.exitCode, "governance_unavailable");
   } finally {
     await daemon.close();
-    await rm(sandbox, { recursive: true, force: true });
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test("阶段3：/admin/reload-web 热重载后真实 Express 反代可自动懒拉起（非 503）且不关停看板", async () => {
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-reload-web-")));
+  const dataDir = join(sandbox, "plugin-data");
+  await mkdir(dataDir, { recursive: true });
+  const dataPath = createDataPathResolver(dataDir);
+  const { ensureRegistrationCarrier } = await import("../lib/governed-projects.js");
+  await ensureRegistrationCarrier(dataPath);
+  const hookEngine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT });
+  const daemon = await startLocalDaemon({ dataPath, hookEngine, port: 0 });
+  const base = `http://127.0.0.1:${daemon.port}`;
+  try {
+    const unauth = await fetch(`${base}/admin/reload-web`, { method: "POST" });
+    assert.equal(unauth.status, 401);
+
+    const beforeApi = await fetch(`${base}/ldvh/api/settings/governed-projects`);
+    assert.equal(beforeApi.status, 200);
+    const healthBefore = await (await fetch(`${base}/ldvh/api/health`)).json();
+    assert.equal(healthBefore.webApiRunning, true);
+
+    const reloadRes = await fetch(`${base}/admin/reload-web`, {
+      method: "POST",
+      headers: { "x-ldvh-token": daemon.token },
+    });
+    assert.equal(reloadRes.status, 200);
+    const reloadBody = await reloadRes.json();
+    assert.equal(reloadBody.ok, true);
+    assert.equal(reloadBody.reloaded, true);
+    assert.equal(daemon.isClosed(), false);
+    await readFile(daemon.runtimeFile, "utf8");
+
+    const afterApi = await fetch(`${base}/ldvh/api/settings/governed-projects`);
+    assert.equal(afterApi.status, 200, "热重载后再次访问真实 Express 反代接口应自动懒拉起（非 503）");
+  } finally {
+    await daemon.close();
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test("阶段3：MCP Server 内嵌看板遭 /admin/shutdown 后并发代理自动自愈，退出时无泄漏清理", async () => {
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-mcp-heal-")));
+  const dataDir = join(sandbox, "plugin-data");
+  await mkdir(dataDir, { recursive: true });
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [join(REPO_ROOT, "server", "mcp-server.js")],
+    env: { ...process.env, LDVH_DATA_DIR: dataDir, LDVH_DAEMON_PORT: "0" },
+  });
+  const client = new Client({ name: "ldvh-heal-test", version: "1.0.0" });
+  let rebuiltPort = null;
+  const runtimeFile = join(dataDir, "ldvh", "runtime.json");
+
+  try {
+    await client.connect(transport);
+    const runtimeBefore = JSON.parse(await readFile(runtimeFile, "utf8"));
+    const oldPort = runtimeBefore.port;
+
+    const shutdownRes = await fetch(`http://127.0.0.1:${oldPort}/admin/shutdown`, {
+      method: "POST",
+      headers: { "x-ldvh-token": runtimeBefore.token },
+    });
+    assert.equal(shutdownRes.status, 200);
+    for (let i = 0; i < 40; i += 1) {
+      const alive = await fetch(`http://127.0.0.1:${oldPort}/health`).then(() => true, () => false);
+      if (!alive) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    // 并发发起 3 路 ldvh_app_api_proxy 请求，验证单飞自愈恢复且不互相覆盖
+    const results = await Promise.all([
+      client.callTool({ name: "ldvh_app_api_proxy", arguments: { method: "GET", path: "/ldvh/api/health" } }),
+      client.callTool({ name: "ldvh_app_api_proxy", arguments: { method: "GET", path: "/ldvh/api/plugin-settings" } }),
+      client.callTool({ name: "ldvh_app_api_proxy", arguments: { method: "GET", path: "/ldvh/api/health" } }),
+    ]);
+    for (const r of results) {
+      assert.equal(r.isError, false, `自愈后代理请求应成功: ${JSON.stringify(r.content)}`);
+      assert.equal(r.structuredContent?.status, 200);
+    }
+
+    const dash = await client.callTool({ name: "ldvh_open_dashboard", arguments: {} });
+    assert.equal(dash.isError, false);
+    const rebuiltUrl = new URL(dash.structuredContent?.webUrl);
+    rebuiltPort = Number(rebuiltUrl.port);
+    assert.ok(Number.isInteger(rebuiltPort) && rebuiltPort > 0);
+
+    const resRead = await client.readResource({ uri: "ui://ldvh/app.html" });
+    assert.match(resRead.contents[0].text, new RegExp(`127\\.0\\.0\\.1:${rebuiltPort}`));
+
+    const runtimeAfter = JSON.parse(await readFile(runtimeFile, "utf8"));
+    assert.equal(runtimeAfter.port, rebuiltPort);
+  } finally {
+    try { await client.close(); } catch { /* ignore */ }
+    if (rebuiltPort !== null) {
+      for (let i = 0; i < 40; i += 1) {
+        const alive = await fetch(`http://127.0.0.1:${rebuiltPort}/health`).then(() => true, () => false);
+        if (!alive) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const stillAlive = await fetch(`http://127.0.0.1:${rebuiltPort}/health`).then(() => true, () => false);
+      assert.equal(stillAlive, false, "MCP 客户端关闭后重建出的新端口必须停止监听");
+    }
+    const runtimeExists = await readFile(runtimeFile, "utf8").then(() => true, () => false);
+    assert.equal(runtimeExists, false, "MCP 客户端关闭后 runtime.json 必须已清理");
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

@@ -14,7 +14,7 @@ import { collectLdvhTools } from "./tool-registry.js";
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { createHookEngine, createHookSharedState } from "../hooks/hook-engine.js";
-import { startLocalDaemon } from "./local-daemon.js";
+import { computePluginCodeFingerprint, startLocalDaemon } from "./local-daemon.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import {
   buildDashboardUrl,
@@ -74,6 +74,42 @@ const DASHBOARD_TOOL_DEFINITION = Object.freeze({
 const APP_API_PROXY_TOOL_NAME = "ldvh_app_api_proxy";
 const APP_API_PROXY_ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const APP_API_PROXY_MAX_BYTES = 4 * 1024 * 1024;
+const RETRYABLE_CONNECT_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "EADDRNOTAVAIL"]);
+
+function extractErrorCodes(error, visited = new Set()) {
+  const codes = [];
+  if (!error || typeof error !== "object" || visited.has(error)) return codes;
+  visited.add(error);
+  if (typeof error.code === "string" && error.code.length > 0) codes.push(error.code);
+  if (error.cause) codes.push(...extractErrorCodes(error.cause, visited));
+  if (Array.isArray(error.errors)) {
+    for (const sub of error.errors) codes.push(...extractErrorCodes(sub, visited));
+  }
+  return codes;
+}
+
+function isConnectionNotEstablishedError(error) {
+  return extractErrorCodes(error).some((code) => RETRYABLE_CONNECT_CODES.has(code));
+}
+
+function formatProxyErrorDetail(error, targetUrlText) {
+  const parts = [];
+  const msg = String(error?.message ?? error);
+  if (msg) parts.push(msg);
+  const codes = [...new Set(extractErrorCodes(error))];
+  if (codes.length > 0) parts.push(`code=${codes.join(",")}`);
+  const cause = error?.cause;
+  if (cause) {
+    if (Array.isArray(cause.errors) && cause.errors.length > 0) {
+      const subMsgs = cause.errors.map((e) => [e?.code, e?.message].filter(Boolean).join(": ")).filter(Boolean);
+      if (subMsgs.length > 0) parts.push(`cause=[${subMsgs.join("; ")}]`);
+    } else if (typeof cause.message === "string" && cause.message.length > 0 && cause.message !== msg) {
+      parts.push(`cause=${cause.message}`);
+    }
+  }
+  if (targetUrlText) parts.push(`target=${targetUrlText}`);
+  return parts.join(" | ");
+}
 
 const APP_API_PROXY_TOOL_DEFINITION = Object.freeze({
   name: APP_API_PROXY_TOOL_NAME,
@@ -238,20 +274,77 @@ export async function createLdvhMcpServer(options = {}) {
     state: hookState,
   });
 
+  const resolvedRepoRoot = options.repoRoot ?? REPO_ROOT;
+  const bootCodeFingerprint = computePluginCodeFingerprint(resolvedRepoRoot);
+  const envPort = Number.parseInt(process.env.LDVH_DAEMON_PORT ?? "", 10);
+  const preferredPort = options.daemonPort ?? (Number.isInteger(envPort) && envPort > 0 ? envPort : 3299);
   let daemon = null;
+  let daemonStartPromise = null;
+  let shuttingDown = false;
+
+  async function ensureDaemon({ replaceIfSame = null } = {}) {
+    if (options.enableDaemon !== true || shuttingDown) return null;
+    if (daemon && daemon.isClosed?.() !== true && (replaceIfSame === null || daemon !== replaceIfSame)) {
+      return daemon;
+    }
+    if (daemonStartPromise) {
+      return daemonStartPromise;
+    }
+    const previous = daemon;
+    daemonStartPromise = (async () => {
+      try {
+        await previous?.close?.();
+      } catch {
+        // ignore
+      }
+      if (shuttingDown) return null;
+      const started = await startLocalDaemon({
+        dataPath: registry.dataPath,
+        hookEngine,
+        host: options.daemonHost ?? process.env.LDVH_BIND_HOST ?? "0.0.0.0",
+        port: preferredPort,
+        fallbackRandomPort: options.daemonPort === undefined,
+        repoRoot: resolvedRepoRoot,
+        workspaceRoot: registry.workspaceRoot,
+        enableWeb: options.enableWeb !== false,
+        codeFingerprint: bootCodeFingerprint,
+      });
+      if (shuttingDown) {
+        try {
+          await started.close();
+        } catch {
+          // ignore
+        }
+        return null;
+      }
+      daemon = started;
+      return daemon;
+    })();
+    try {
+      return await daemonStartPromise;
+    } finally {
+      daemonStartPromise = null;
+    }
+  }
+
+  async function closeDaemon() {
+    shuttingDown = true;
+    if (daemonStartPromise) {
+      try {
+        await daemonStartPromise;
+      } catch {
+        // ignore
+      }
+    }
+    const target = daemon;
+    daemon = null;
+    if (target) {
+      await target.close();
+    }
+  }
+
   if (options.enableDaemon === true) {
-    const envPort = Number.parseInt(process.env.LDVH_DAEMON_PORT ?? "", 10);
-    const preferredPort = options.daemonPort ?? (Number.isInteger(envPort) && envPort > 0 ? envPort : 3299);
-    daemon = await startLocalDaemon({
-      dataPath: registry.dataPath,
-      hookEngine,
-      host: options.daemonHost ?? process.env.LDVH_BIND_HOST ?? "0.0.0.0",
-      port: preferredPort,
-      fallbackRandomPort: options.daemonPort === undefined,
-      repoRoot: options.repoRoot ?? REPO_ROOT,
-      workspaceRoot: registry.workspaceRoot,
-      enableWeb: options.enableWeb !== false,
-    });
+    await ensureDaemon();
   }
 
   const server = new Server(
@@ -274,12 +367,21 @@ export async function createLdvhMcpServer(options = {}) {
     const toolName = request?.params?.name;
 
     if (toolName === DASHBOARD_TOOL_NAME) {
+      let activeDaemon = daemon;
+      try {
+        activeDaemon = await ensureDaemon();
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `启动或恢复 LDVH 本地治理看板失败: ${String(error?.message ?? error)}` }],
+        };
+      }
       const { cleanArgs } = buildExecFromArguments(request?.params?.arguments);
       const page = typeof cleanArgs.page === "string" ? cleanArgs.page : undefined;
       const projectId = typeof cleanArgs.projectId === "string" ? cleanArgs.projectId : undefined;
-      const baseWebUrl = daemon?.webUrl ?? null;
+      const baseWebUrl = activeDaemon?.webUrl ?? null;
       const targetUrl = buildDashboardUrl(baseWebUrl, { page, projectId });
-      const targetLanUrls = (daemon?.lanUrls ?? [])
+      const targetLanUrls = (activeDaemon?.lanUrls ?? [])
         .map((baseLanUrl) => buildDashboardUrl(baseLanUrl, { page, projectId }))
         .filter((u) => typeof u === "string" && u.length > 0);
       const lines = [];
@@ -297,7 +399,7 @@ export async function createLdvhMcpServer(options = {}) {
           ok: Boolean(targetUrl),
           webUrl: targetUrl,
           lanUrls: targetLanUrls,
-          listenHost: daemon?.listenHost ?? null,
+          listenHost: activeDaemon?.listenHost ?? null,
           page: page ?? null,
           projectId: projectId ?? null,
         },
@@ -306,7 +408,16 @@ export async function createLdvhMcpServer(options = {}) {
     }
 
     if (toolName === APP_API_PROXY_TOOL_NAME) {
-      if (!daemon?.webUrl) {
+      let activeDaemon = daemon;
+      try {
+        activeDaemon = await ensureDaemon();
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `代理请求本地看板失败（自愈启动失败）: ${formatProxyErrorDetail(error)}` }],
+        };
+      }
+      if (!activeDaemon?.webUrl) {
         return {
           isError: true,
           content: [{ type: "text", text: "LDVH 本地 Web 服务未启用，无法代理 API 请求。" }],
@@ -335,45 +446,60 @@ export async function createLdvhMcpServer(options = {}) {
           content: [{ type: "text", text: `非法代理路径（必须为安全的 /ldvh/api 相对路径）: ${rawPath}` }],
         };
       }
-      const daemonOrigin = new URL(daemon.webUrl).origin;
-      let targetUrl;
-      try {
-        targetUrl = new URL(rawPath, daemonOrigin);
-      } catch {
-        return {
-          isError: true,
-          content: [{ type: "text", text: `无法解析代理路径: ${rawPath}` }],
-        };
-      }
-      if (
-        targetUrl.origin !== daemonOrigin
-        || (targetUrl.pathname !== "/ldvh/api" && !targetUrl.pathname.startsWith("/ldvh/api/"))
-      ) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: `代理目标越界被拒绝: ${targetUrl.toString()}` }],
-        };
-      }
-      const forwardHeaders = {
-        origin: daemonOrigin,
-        referer: `${daemonOrigin}/ldvh/`,
-      };
+      const hasBody = rawMethod !== "GET" && rawMethod !== "HEAD" && typeof args.body === "string";
+      const extraHeaders = {};
       if (args.headers && typeof args.headers === "object") {
         for (const [k, v] of Object.entries(args.headers)) {
           const lower = String(k).toLowerCase();
           if ((lower === "content-type" || lower === "accept") && typeof v === "string") {
-            forwardHeaders[lower] = v;
+            extraHeaders[lower] = v;
           }
         }
       }
-      const hasBody = rawMethod !== "GET" && rawMethod !== "HEAD" && typeof args.body === "string";
-      try {
-        const upstream = await fetch(targetUrl.toString(), {
+
+      let lastTargetUrl = null;
+      const executeProxyRequest = async (targetDaemon) => {
+        const daemonOrigin = new URL(targetDaemon.webUrl).origin;
+        let targetUrl;
+        try {
+          targetUrl = new URL(rawPath, daemonOrigin);
+        } catch {
+          return { invalidPath: true, targetUrlText: null };
+        }
+        if (
+          targetUrl.origin !== daemonOrigin
+          || (targetUrl.pathname !== "/ldvh/api" && !targetUrl.pathname.startsWith("/ldvh/api/"))
+        ) {
+          return { outOfScope: true, targetUrlText: targetUrl.toString() };
+        }
+        lastTargetUrl = targetUrl.toString();
+        const forwardHeaders = {
+          origin: daemonOrigin,
+          referer: `${daemonOrigin}/ldvh/`,
+          ...extraHeaders,
+        };
+        const upstream = await fetch(lastTargetUrl, {
           method: rawMethod,
           headers: forwardHeaders,
           body: hasBody ? args.body : undefined,
         });
         const buf = Buffer.from(await upstream.arrayBuffer());
+        return { upstream, buf };
+      };
+
+      const renderUpstreamResult = ({ invalidPath, outOfScope, targetUrlText, upstream, buf }) => {
+        if (invalidPath) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: `无法解析代理路径: ${rawPath}` }],
+          };
+        }
+        if (outOfScope) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: `代理目标越界被拒绝: ${targetUrlText}` }],
+          };
+        }
         if (buf.byteLength > APP_API_PROXY_MAX_BYTES) {
           return {
             isError: true,
@@ -395,10 +521,31 @@ export async function createLdvhMcpServer(options = {}) {
           },
           content: [{ type: "text", text: JSON.stringify({ status: upstream.status, contentType }) }],
         };
+      };
+
+      try {
+        const outcome = await executeProxyRequest(activeDaemon);
+        return renderUpstreamResult(outcome);
       } catch (error) {
+        const shouldRetry = !shuttingDown
+          && (activeDaemon.isClosed?.() === true || isConnectionNotEstablishedError(error));
+        if (shouldRetry) {
+          try {
+            const rebuilt = await ensureDaemon({ replaceIfSame: activeDaemon });
+            if (rebuilt?.webUrl) {
+              const retried = await executeProxyRequest(rebuilt);
+              return renderUpstreamResult(retried);
+            }
+          } catch (retryError) {
+            return {
+              isError: true,
+              content: [{ type: "text", text: `代理请求本地看板失败: ${formatProxyErrorDetail(retryError, lastTargetUrl)}` }],
+            };
+          }
+        }
         return {
           isError: true,
-          content: [{ type: "text", text: `代理请求本地看板失败: ${String(error?.message ?? error)}` }],
+          content: [{ type: "text", text: `代理请求本地看板失败: ${formatProxyErrorDetail(error, lastTargetUrl)}` }],
         };
       }
     }
@@ -463,7 +610,8 @@ export async function createLdvhMcpServer(options = {}) {
     if (uri !== LDVH_APP_RESOURCE_URI) {
       throw new Error(`未知的资源 URI: ${String(uri ?? "")}`);
     }
-    const baseWebUrl = daemon?.webUrl ?? null;
+    const activeDaemon = await ensureDaemon().catch(() => daemon);
+    const baseWebUrl = activeDaemon?.webUrl ?? null;
     const daemonOrigin = baseWebUrl ? new URL(baseWebUrl).origin : null;
     const distDir = join(options.repoRoot ?? REPO_ROOT, "web", "dist");
     const html = buildLdvhMcpAppHtml({ webUrl: baseWebUrl, origin: daemonOrigin, distDir });
@@ -483,22 +631,30 @@ export async function createLdvhMcpServer(options = {}) {
     };
   });
 
-  return { server, registry, hookEngine, daemon };
+  return {
+    server,
+    registry,
+    hookEngine,
+    get daemon() {
+      return daemon;
+    },
+    closeDaemon,
+  };
 }
 
 async function main() {
   const enableDaemon = process.env.LDVH_DISABLE_DAEMON !== "1";
-  const { server, registry, daemon } = await createLdvhMcpServer({ enableDaemon });
+  const instance = await createLdvhMcpServer({ enableDaemon });
   const transport = new StdioServerTransport();
   let shuttingDown = false;
   const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    try { await server.close(); } catch { /* ignore */ }
-    try { await daemon?.close(); } catch { /* ignore */ }
-    try { registry.dispose(); } catch { /* ignore */ }
+    try { await instance.server.close(); } catch { /* ignore */ }
+    try { await instance.closeDaemon(); } catch { /* ignore */ }
+    try { instance.registry.dispose(); } catch { /* ignore */ }
   };
-  await server.connect(transport);
+  await instance.server.connect(transport);
   process.stdin.once("end", () => { void shutdown(); });
   process.once("SIGINT", () => { void shutdown(); });
   process.once("SIGTERM", () => { void shutdown(); });

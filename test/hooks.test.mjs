@@ -821,12 +821,14 @@ test("Stop Hook 收口护栏：多文件改动/踩坑修复/多次报错各触�
   }
 });
 
-test("local-daemon 指纹淘汰与 /admin/shutdown：指纹不一致时自动关闭旧 daemon 并回退冷启动", async () => {
+test("local-daemon 指纹淘汰与 /admin/shutdown：指纹不一致时仅回退冷启动且不杀看板，鉴权 /admin/shutdown 仍正常关闭", async () => {
   const { sandbox, dataDir, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-daemon-fp-");
   const daemon = await startLocalDaemon({ dataPath, hookEngine: engine });
   try {
-    const unauth = await fetch(`http://127.0.0.1:${daemon.port}/admin/shutdown`, { method: "POST" });
-    assert.equal(unauth.status, 401);
+    const unauthShutdown = await fetch(`http://127.0.0.1:${daemon.port}/admin/shutdown`, { method: "POST" });
+    assert.equal(unauthShutdown.status, 401);
+    const unauthReload = await fetch(`http://127.0.0.1:${daemon.port}/admin/reload-web`, { method: "POST" });
+    assert.equal(unauthReload.status, 401);
 
     const runtime = JSON.parse(await readFile(daemon.runtimeFile, "utf8"));
     assert.equal(typeof runtime.codeFingerprint, "string");
@@ -841,6 +843,23 @@ test("local-daemon 指纹淘汰与 /admin/shutdown：指纹不一致时自动关
     );
     assert.ok(Array.isArray(res.injectSteps) && res.injectSteps.length === 1);
     assert.equal(res.injectSteps[0].systemMessage.metadata, undefined);
+
+    // 核心断言：指纹不一致时仅退回冷启动，绝不杀掉正在服务的看板端口与 runtime.json
+    assert.equal(daemon.isClosed(), false);
+    const health = await fetch(`http://127.0.0.1:${daemon.port}/health`);
+    assert.equal(health.status, 200);
+    await readFile(daemon.runtimeFile, "utf8");
+
+    // 显式鉴权调用 /admin/shutdown 仍可优雅关闭
+    const shutdownRes = await fetch(`http://127.0.0.1:${daemon.port}/admin/shutdown`, {
+      method: "POST",
+      headers: { "x-ldvh-token": daemon.token },
+    });
+    assert.equal(shutdownRes.status, 200);
+    for (let i = 0; i < 40 && !daemon.isClosed(); i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(daemon.isClosed(), true);
   } finally {
     await daemon.close();
     await rm(sandbox, { recursive: true, force: true });

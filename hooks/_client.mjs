@@ -37,18 +37,7 @@ async function tryCallDaemon(dataPath, route, payload) {
   const host = typeof runtime.host === "string" && runtime.host.length > 0 ? runtime.host : "127.0.0.1";
   const localFingerprint = computePluginCodeFingerprint(REPO_ROOT);
   if (runtime.codeFingerprint !== localFingerprint) {
-    try {
-      const shutdownController = new AbortController();
-      const shutdownTimer = setTimeout(() => shutdownController.abort(), 800);
-      await fetch(`http://${host}:${runtime.port}/admin/shutdown`, {
-        method: "POST",
-        headers: { "x-ldvh-token": runtime.token },
-        signal: shutdownController.signal,
-      }).catch(() => {});
-      clearTimeout(shutdownTimer);
-    } catch {
-      // 忽略关闭旧 daemon 时的连接错误
-    }
+    // 仅退回本地冷启动执行新版 Hook，不关停内嵌在 mcp-server 内的看板 HTTP 服务
     return null;
   }
   const controller = new AbortController();

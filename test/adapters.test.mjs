@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { execFile } from "node:child_process";
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,6 +8,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters, validateAdapterContract } from "../adapters/_contract.js";
+import { createDataPathResolver } from "../lib/data-paths.js";
+import { createHookEngine } from "../hooks/hook-engine.js";
+import { startLocalDaemon } from "../server/local-daemon.js";
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -286,5 +290,73 @@ test("DSH 适配器：/ldvh/api/plugin-settings GET/POST 路由读写正常", as
     if (prev === undefined) delete process.env.LDVH_DATA_DIR;
     else process.env.LDVH_DATA_DIR = prev;
     await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Antigravity 安装器：restartDaemon=true 时热重载运行中看板 Web API 且不关停看板", async () => {
+  const adapter = getHostAdapter("antigravity");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-ag-reload-"));
+  const target = join(sandbox, "plugins", "ldvh");
+  const dataDir = join(sandbox, "data");
+  await mkdir(dataDir, { recursive: true });
+  const dataPath = createDataPathResolver(dataDir);
+  const { ensureRegistrationCarrier } = await import("../lib/governed-projects.js");
+  await ensureRegistrationCarrier(dataPath);
+  const hookEngine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT });
+  const daemon = await startLocalDaemon({ dataPath, hookEngine, port: 0 });
+  const base = `http://127.0.0.1:${daemon.port}`;
+  try {
+    const beforeApi = await fetch(`${base}/ldvh/api/settings/governed-projects`);
+    assert.equal(beforeApi.status, 200);
+
+    const applied = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true, dataDir, restartDaemon: true });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.daemon.attempted, true);
+    assert.equal(applied.daemon.reloaded, true);
+    assert.equal(applied.daemon.reason, "web_reloaded");
+    assert.equal(daemon.isClosed(), false, "同步插件时绝不得关停运行中的看板服务");
+
+    const afterApi = await fetch(`${base}/ldvh/api/settings/governed-projects`);
+    assert.equal(afterApi.status, 200, "热重载后真实 Express 接口必须仍然可用");
+  } finally {
+    await daemon.close();
+    await rm(join(target, "node_modules"), { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+    await rm(join(target, "web", "node_modules"), { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test("Antigravity 安装器：面对不支持 /admin/reload-web 的旧版 daemon（404）绝不回退调用 /admin/shutdown", async () => {
+  const adapter = getHostAdapter("antigravity");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-ag-legacy-"));
+  const target = join(sandbox, "plugins", "ldvh");
+  const dataDir = join(sandbox, "data");
+  await mkdir(join(dataDir, "ldvh"), { recursive: true });
+
+  const requests = [];
+  const legacyServer = http.createServer((req, res) => {
+    requests.push(`${req.method} ${req.url}`);
+    res.statusCode = 404;
+    res.end("not found");
+  });
+  await new Promise((resolveListen) => legacyServer.listen(0, "127.0.0.1", resolveListen));
+  try {
+    const port = legacyServer.address().port;
+    await writeFile(
+      join(dataDir, "ldvh", "runtime.json"),
+      JSON.stringify({ pid: process.pid, host: "127.0.0.1", port, token: "legacy-token" }),
+      "utf8",
+    );
+    const applied = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true, dataDir, restartDaemon: true });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.daemon.attempted, true);
+    assert.equal(applied.daemon.reloaded, false);
+    assert.equal(applied.daemon.reason, "legacy_daemon_no_reload_endpoint");
+    assert.deepEqual(requests, ["POST /admin/reload-web"], "404 时严禁回退调用 /admin/shutdown");
+  } finally {
+    await new Promise((resolveClose) => legacyServer.close(resolveClose));
+    await rm(join(target, "node_modules"), { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+    await rm(join(target, "web", "node_modules"), { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

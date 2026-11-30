@@ -1,6 +1,6 @@
 import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { networkInterfaces } from "node:os";
@@ -59,8 +59,10 @@ export function computePluginCodeFingerprint(repoRoot = defaultRepoRoot()) {
   for (const rel of FINGERPRINT_FILES) {
     const abs = join(repoRoot, rel);
     try {
-      const info = statSync(abs);
-      hash.update(`${rel}:${info.size}:${Math.trunc(info.mtimeMs)}\n`);
+      const content = readFileSync(abs);
+      hash.update(`${rel}:${content.length}:`);
+      hash.update(content);
+      hash.update("\n");
     } catch {
       hash.update(`${rel}:missing\n`);
     }
@@ -201,6 +203,7 @@ export async function startLocalDaemon({
   workspaceRoot = repoRoot,
   enableWeb = true,
   webWatchSource = false,
+  codeFingerprint,
 } = {}) {
   if (!hookEngine) {
     throw new Error("startLocalDaemon requires a hookEngine instance");
@@ -213,6 +216,9 @@ export async function startLocalDaemon({
   const resolvedWorkspaceRoot = resolve(workspaceRoot);
   const webRoot = join(resolvedRepoRoot, "web");
   const distDir = join(webRoot, "dist");
+  const resolvedCodeFingerprint = typeof codeFingerprint === "string" && codeFingerprint.length > 0
+    ? codeFingerprint
+    : computePluginCodeFingerprint(repoRoot);
 
   let actualPort = port;
   let webApiProcess = null;
@@ -220,15 +226,9 @@ export async function startLocalDaemon({
   let spaHandler = null;
   let governanceHandler = null;
 
-  if (enableWeb) {
-    spaHandler = createSpaHandler(distDir);
-    governanceHandler = createGovernanceHandler({
-      dshHomePath: dataPath,
-      runnerPath: join(resolvedRepoRoot, "lib", "git-gate-runner.js"),
-      workspaceRoot: resolvedWorkspaceRoot,
-    });
+  function createWebApiPair() {
     const baseDataDir = dataPath();
-    webApiProcess = createWebApiProcess({
+    const proc = createWebApiProcess({
       webRoot,
       port: () => allocateLoopbackPort("127.0.0.1"),
       command: resolveWebApiCommand(webRoot),
@@ -242,7 +242,20 @@ export async function startLocalDaemon({
         LDVH_WORKSPACE_ROOT: resolvedWorkspaceRoot,
       },
     });
-    proxyHandler = createProxyHandler(webApiProcess);
+    const handler = createProxyHandler(proc);
+    return { proc, handler };
+  }
+
+  if (enableWeb) {
+    spaHandler = createSpaHandler(distDir);
+    governanceHandler = createGovernanceHandler({
+      dshHomePath: dataPath,
+      runnerPath: join(resolvedRepoRoot, "lib", "git-gate-runner.js"),
+      workspaceRoot: resolvedWorkspaceRoot,
+    });
+    const pair = createWebApiPair();
+    webApiProcess = pair.proc;
+    proxyHandler = pair.handler;
   }
 
   const currentWebUrl = () => (enableWeb ? `http://${loopbackHost}:${actualPort}/ldvh/` : null);
@@ -373,6 +386,12 @@ export async function startLocalDaemon({
       return;
     }
 
+    if (pathname === "/admin/reload-web" && req.method === "POST") {
+      const reloaded = reloadWebApi();
+      sendJson(res, 200, { ok: true, reloaded, webEnabled: Boolean(enableWeb) });
+      return;
+    }
+
     if (pathname === "/admin/shutdown" && req.method === "POST") {
       sendJson(res, 200, { ok: true, shuttingDown: true });
       setImmediate(() => {
@@ -451,7 +470,7 @@ export async function startLocalDaemon({
     webUrl,
     lanUrls,
     repoRoot,
-    codeFingerprint: computePluginCodeFingerprint(repoRoot),
+    codeFingerprint: resolvedCodeFingerprint,
     startedAt: new Date().toISOString(),
   };
 
@@ -461,26 +480,59 @@ export async function startLocalDaemon({
   });
 
   let closed = false;
-  async function close() {
-    if (closed) return;
+  let closePromise = null;
+  server.on("close", () => {
     closed = true;
+  });
+
+  function isClosed() {
+    return closed || !server.listening;
+  }
+
+  function reloadWebApi() {
+    if (!enableWeb || closed) return false;
+    const oldProc = webApiProcess;
+    const nextPair = createWebApiPair();
+    webApiProcess = nextPair.proc;
+    proxyHandler = nextPair.handler;
     try {
-      webApiProcess?.dispose();
+      oldProc?.dispose();
     } catch {
       // ignore
     }
-    await new Promise((resolveClose) => {
-      server.close(() => resolveClose());
-    });
-    try {
-      const currentRaw = await readFile(runtimeFile, "utf8");
-      const current = JSON.parse(currentRaw);
-      if (current?.pid === process.pid && current?.token === token) {
-        await unlink(runtimeFile);
+    return true;
+  }
+
+  function close() {
+    if (closePromise) return closePromise;
+    closed = true;
+    closePromise = (async () => {
+      try {
+        webApiProcess?.dispose();
+      } catch {
+        // ignore
       }
-    } catch {
-      // 文件已被删除或不可读时忽略
-    }
+      if (server.listening) {
+        try {
+          server.closeIdleConnections?.();
+        } catch {
+          // ignore
+        }
+        await new Promise((resolveClose) => {
+          server.close(() => resolveClose());
+        });
+      }
+      try {
+        const currentRaw = await readFile(runtimeFile, "utf8");
+        const current = JSON.parse(currentRaw);
+        if (current?.pid === process.pid && current?.token === token) {
+          await unlink(runtimeFile);
+        }
+      } catch {
+        // 文件已被删除或不可读时忽略
+      }
+    })();
+    return closePromise;
   }
 
   return {
@@ -491,6 +543,8 @@ export async function startLocalDaemon({
     webUrl,
     lanUrls,
     runtimeFile,
+    isClosed,
+    reloadWebApi,
     close,
   };
 }

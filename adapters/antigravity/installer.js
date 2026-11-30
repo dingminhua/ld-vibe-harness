@@ -64,38 +64,56 @@ function plan() {
   };
 }
 
-async function shutdownStaleDaemon(dataDir) {
+async function reloadRunningDaemonWeb(dataDir) {
   const dataPath = createDataPathResolver(dataDir);
   const runtimeFile = dataPath("ldvh", "runtime.json");
   let runtime;
   try {
     runtime = JSON.parse(await readFile(runtimeFile, "utf8"));
   } catch {
-    return { attempted: false, restarted: false, reason: "no_runtime_file" };
+    return { attempted: false, reloaded: false, restarted: false, reason: "no_runtime_file" };
   }
   if (!runtime || typeof runtime.port !== "number" || typeof runtime.token !== "string") {
-    return { attempted: false, restarted: false, reason: "invalid_runtime_file" };
+    return { attempted: false, reloaded: false, restarted: false, reason: "invalid_runtime_file" };
   }
   const hostAddr = typeof runtime.host === "string" && runtime.host.length > 0 ? runtime.host : "127.0.0.1";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1500);
   try {
-    const res = await fetch(`http://${hostAddr}:${runtime.port}/admin/shutdown`, {
+    const res = await fetch(`http://${hostAddr}:${runtime.port}/admin/reload-web`, {
       method: "POST",
       headers: { "x-ldvh-token": runtime.token },
       signal: controller.signal,
     });
     if (res.ok) {
-      return { attempted: true, restarted: true, reason: "graceful_shutdown", pid: runtime.pid ?? null };
+      return {
+        attempted: true,
+        reloaded: true,
+        restarted: false,
+        reason: "web_reloaded",
+        pid: runtime.pid ?? null,
+        note: "已热重载看板 Web API 子进程；若改动了 server/lib/hooks，请在 Antigravity 插件管理页刷新 MCP 服务",
+      };
+    }
+    if (res.status === 404) {
+      return {
+        attempted: true,
+        reloaded: false,
+        restarted: false,
+        reason: "legacy_daemon_no_reload_endpoint",
+        pid: runtime.pid ?? null,
+        note: "运行中的旧版 daemon 不支持热重载端点，未关停看板；请在 Antigravity 插件管理页刷新 MCP 服务",
+      };
     }
     return {
       attempted: true,
+      reloaded: false,
       restarted: false,
-      reason: res.status === 404 ? "legacy_daemon_no_shutdown_endpoint" : `http_${res.status}`,
+      reason: `http_${res.status}`,
       pid: runtime.pid ?? null,
     };
   } catch {
-    return { attempted: true, restarted: false, reason: "daemon_unreachable", pid: runtime.pid ?? null };
+    return { attempted: true, reloaded: false, restarted: false, reason: "daemon_unreachable", pid: runtime.pid ?? null };
   } finally {
     clearTimeout(timer);
   }
@@ -135,7 +153,7 @@ export async function install({ repoRoot, targetDir = defaultTargetDir(), apply 
     nodeModules: await linkDependencyDir(join(root, "node_modules"), join(target, "node_modules")),
     webNodeModules: await linkDependencyDir(join(root, "web", "node_modules"), join(target, "web", "node_modules")),
   };
-  const daemon = restartDaemon ? await shutdownStaleDaemon(dataDir) : { attempted: false, restarted: false, reason: "skipped" };
+  const daemon = restartDaemon ? await reloadRunningDaemonWeb(dataDir) : { attempted: false, reloaded: false, restarted: false, reason: "skipped" };
   const after = await inspect({ repoRoot: root, targetDir: target });
   return { ok: after.realDirectory && after.upToDate, host, applied: true, targetDir: target, removed, links, daemon, state: after };
 }
