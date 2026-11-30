@@ -1,9 +1,9 @@
-# 运行时机制：火花记录的要求清单。
+# 运行时机制：意图记录的要求清单。
 
 ldvh_spec:
   spec_key: intent-record-system-foundation
   spec_kind: spec
-  title: 火花记录
+  title: 意图记录
   canonical_path: plugin-specs/intent-record-system-foundation.yaml
   positioning: 管一条方向线的出生与登记：什么值得留下来、怎么登记、怎么分流
   scope: 有一个还想不清的问题要留下、或要判断某条方向线是否值得保留时，查阅本文件
