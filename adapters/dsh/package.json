@@ -1,6 +1,6 @@
 {
   "name": "ldvh-dsh-adapter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "LDVH 的 DSH Cordis 适配层：把仓库内七类结构化事实源工具、受控写入守卫与本地 Web 看板接入 DSH，并与 Antigravity / Codex 共享 ~/.ldvh 数据目录。",
   "private": true,
   "license": "MIT",
