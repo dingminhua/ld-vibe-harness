@@ -1,6 +1,6 @@
 ---
 name: ldvh-governance-flow
-description: LDVH 的把关与积累协作流程：行动前请示是否安排代理审核方案、收口前请示是否安排代理复核结果、遇到不掌握的外部信息先内查再请示联网调查；以及把踩坑沉淀为经验、把重复卡点记为摩擦。处理复杂任务、需要独立审核/复核、需要联网调查、或想沉淀经验与摩擦时使用。
+description: LDVH 的把关与积累协作流程：行动前请示是否安排代理审核方案、收口前请示是否安排代理复核结果、主控自查遇复杂难题且内部未查过时主动请示是否联网调查（获准后主控亲自调研；Human 主动要求调研时不重复请示）；以及把踩坑沉淀为经验、把重复卡点记为摩擦。处理复杂任务、需要独立审核/复核、需要联网调查、或想沉淀经验与摩擦时使用。
 ---
 
 # LDVH 把关与积累
@@ -9,25 +9,24 @@ description: LDVH 的把关与积累协作流程：行动前请示是否安排�
 
 ## 一、把关请示（三处）
 
-只有对应开关打开才发起；三处都是**征询**，不是门禁：答复不是行动放行的前提，也不使行动暂停，未取得答复就按原路径继续并如实说明。
+AI 主动提请仅在对应开关打开时发起（Human 主动要求联网调查时免请示，不受第三处开关限制，仍先查内部避免重复）；三处请示都是**征询**，不是门禁：答复不是行动放行的前提，也不使行动暂停，未取得答复就按原路径继续并如实说明。
 
 | 时点 | 工具 | 问的是 |
 | :--- | :--- | :--- |
 | 方案已成形、尚未产生副作用 | `ldvh_review_ask`，`point=pre-action`（须带 `candidate_summary`，1–200 字） | 是否安排独立代理审核这个方案 |
 | 工作做完、尚未形成完成声明 | `ldvh_review_ask`，`point=post-work`（须带 `conclusion_summary`，1–200 字） | 是否安排独立代理复核已做的工作 |
-| 遇到自己不掌握的外部信息 | `ldvh_research_consult` 或 `ldvh_review_ask(point="research")` | 是否联网调查（先查内部，未命中才请示） |
+| 主控自查遇复杂问题、内部未查过且联网更有帮助（或 Human 主动要求调研） | `ldvh_research_consult` 或 `ldvh_review_ask(point="research")`（Human 主动要求时传 `human_requested=true`） | AI 主动发起时请示「联网调查／不调查」（先查内部，无可用结论或带 `internal_gap` 才请示）；Human 主动要求时先内查后免请示直接由主控调研 |
 
 **什么算“复杂任务”**：建立或修改结构性事物、存在多个可选路径的选型、方向可能与既定决策冲突。纯调研取证、纯受控提交、对既有事实对象的受控操作不必问。
 
 **怎么问**：
-1. 调用工具。返回 `decision`：`review`（代理审核/复核）/ `self-review`（主控自审/自查）/ `skip`（直接推进）/ `silent`（静默执行，已给派发模板）/ `null`（未取得答复）。
-2. 若工具要求你向 Human 提问，用宿主的 `ask_question` 原样传入工具返回的 `question` 与三选一 `options`（行动前：`代理审核` / `主控自审` / `直接推进`，收口前：`代理复核` / `主控自查` / `直接推进`；不自行改写题面，不带 `detail`），Human 作答后，用 `record_decision=review|self-review|skip` 再调一次 `ldvh_review_ask` 显式留痕。
-3. 决定安排时，按返回的 `review_template` 派**零上下文**独立子代理：
+1. 调用工具。前两处返回 `decision`：`review`（代理审核/复核）/ `self-review`（主控自审/自查）/ `skip`（直接推进）/ `silent`（静默执行，已给派发模板）/ `null`（未取得答复）；第三处返回 `decision`：`research`（同意联网调查，或 Human 主动要求 `human_requested=true` 免请示直接进入）/ `skip`（不调查）/ `null`（未取得答复、开关关闭或内部强命中）。
+2. 若工具要求你向 Human 提问，用宿主的 `ask_question` 原样传入工具返回的 `question` 与 `options`（行动前三选一：`代理审核` / `主控自审` / `直接推进`；收口前三选一：`代理复核` / `主控自查` / `直接推进`；第三处联网调查二选一：`联网调查` / `不调查`；不自行改写题面，不带 `detail`），Human 作答后，前两处用 `record_decision=review|self-review|skip`、第三处用 `record_decision=research|skip` 再调一次工具显式留痕。
+3. 前两处决定安排独立代理时，按返回的 `review_template` 派**零上下文**独立子代理（不要用会继承全部上下文的 fork 方式，否则独立性不成立）：
    - 方案审核：`ldvh-pre-action-reviewer`
    - 结果复核：`ldvh-post-work-reviewer`
-   - 联网调查：`ldvh-researcher`
-   不要用会继承全部上下文的 fork 方式，否则独立性不成立。
-4. 拿到结论后先自己核一遍再采纳；`silent` 时在交付说明里原样引用 `result.notice`。
+4. 第三处获准（`decision="research"`）或 Human 主动要求调研时，由**主控亲自执行完整调研工序**（按返回的 `research_template` 检索取证、整理三态证据与逐字引证、收敛判定，并按需走完 `ldvh_report_session` / `ldvh_report_write` 落盘与后续方案衔接），以保证主线工序完整；`ldvh-researcher` 仅作为主控按需拆分的局部有界辅助取证代理，不强制外包。
+5. 前两处拿到代理结论后先自己核一遍再采纳；`silent` 时在交付说明里原样引用 `result.notice`。
 
 ## 二、积累经验（Pitfall）
 
