@@ -156,7 +156,7 @@ DSH 结构化问询入口为 `ctx.userQuestions.ask(request)`（validation + sco
 
 ### 5.1 宿主自动化探测契约
 
-`probe-host-automation` 用于诊断宿主自动化接缝是否可用：**无必填输入**；`write` 为可选开关，缺省只读。只读时返回 `schedule.create`／`sessionController.create`／会话标题读取三项各自的可用性判定与原因；`write=true` 时**真实创建**一个会话与一条调度，并返回其精确清理参数（0.2.2-rc.1 无 `schedule.delete`，清理用 `edit({action:'delete'})`）。因该开关会产生副作用，其 effect 为 `may_change_state`，不得声明为只读；只读是**缺省形态**，不是该操作的全部语义。本操作只作诊断，LDVH 不再依赖周期任务做摩擦发现（36 §7.6）。
+`probe-host-automation` 用于诊断宿主自动化接缝是否可用：**无必填输入**；`write` 为可选开关，缺省只读。只读时返回 `schedule.create`／`sessionController.create`／会话标题读取三项各自的可用性判定与原因；`write=true` 时**真实创建**一个会话与一条调度，并返回其精确清理参数（0.2.2-rc.1 无 `schedule.delete`，清理用 `edit({action:'delete'})`）。因该开关会产生副作用，其 effect 为 `may_change_state`，不得声明为只读；只读是**缺省形态**，不是该操作的全部语义。本操作只作诊断。
 
 ## 6. 机械守护部署
 

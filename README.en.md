@@ -29,9 +29,9 @@
 Two chronic problems with AI coding:
 
 - **Vibe drift** — over a long session, or a new one, the AI forgets the project's goals, agreed rules and open ideas, and starts coding on a hunch.
-- **Coding out of control** — the AI writes and declares "done" itself; yesterday's pitfalls get stepped on again; recurring blockers go unrecorded; key conventions get changed in passing.
+- **Coding out of control** — the AI writes and declares "done" itself; yesterday's pitfalls and tooling snags get stepped on again; key conventions get changed in passing.
 
-LDVH puts a harness on the AI. Goals, ideas, norms, lessons and frictions become **structured facts**, recalled automatically before each action. High-risk writes need a human's explicit approval, and a Git Gate checks commits mechanically.
+LDVH puts a harness on the AI. Goals, ideas, norms, and lessons become **structured facts**, recalled automatically before each action. High-risk writes need a human's explicit approval, and a Git Gate checks commits mechanically.
 
 ## Supported hosts
 
@@ -46,9 +46,9 @@ LDVH puts a harness on the AI. Goals, ideas, norms, lessons and frictions become
 
 All hosts share one data directory, **`~/.ldvh`** by default, so a goal recorded in Antigravity is recalled in Codex or DSH too. Set `LDVH_DATA_DIR` to isolate.
 
-## Seven business systems
+## Six business systems
 
-Goal planning · Intent capture · Dual-source recall · Gate consultation (pre-action review, post-work review, internal lookup before asking to search the web) · Research absorption · Experience accumulation · Friction write-off.
+Goal planning · Intent capture · Dual-source recall · Gate consultation (pre-action review, post-work review, internal lookup before asking to search the web) · Research absorption · Experience accumulation.
 
 Four lines of defence: self-check → mechanical verification (controlled writes, read-back, Git Gate) → optional agent review → optional agent re-check.
 
@@ -73,10 +73,10 @@ Without `--apply`, `host setup` is a dry run.
 ## Web dashboard
 
 - **Local, LAN & Remote**: The daemon listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`. The Antigravity MCP App (`ui://ldvh/app.html`) is bundled as a self-contained single HTML file tunneling API calls via `ldvh_app_api_proxy`, so it works cleanly even on remote `antigravity.google.com`.
-- **Pages**: Focus (project/branch switcher), 7 fact-type views, Directory, Changes, Commits, Diagnostics (`~/.ldvh/ldvh/gate-events.jsonl` & friction counters), Settings (native OS folder picker & review/assist toggles), and a redesigned 5-chapter Help guide (`/help`).
+- **Pages**: Focus (project/branch switcher), 6 fact-type views, Directory, Changes, Commits, Diagnostics (`~/.ldvh/ldvh/gate-events.jsonl`), Settings (native OS folder picker & review/assist toggles), and a redesigned 5-chapter Help guide (`/help`).
 - **Prebuilt API**: `pnpm run build:dsh` outputs precompiled `web/api-js` and `web/shared-js` for instant startup.
 
-| Focus Overview (Goal / Milestones / Recent Activity) | Structured Facts Board (7 Fact Types) |
+| Focus Overview (Goal / Milestones / Recent Activity) | Structured Facts Board (6 Fact Types) |
 | :---: | :---: |
 | ![Focus Overview](docs/screenshots/01-focus.png) | ![Structured Facts Board](docs/screenshots/02-facts.png) |
 | **Diagnostics & Gate Events** | **5-Chapter Interactive Help Guide** |
@@ -84,7 +84,7 @@ Without `--apply`, `host setup` is a dry run.
 
 ## Controlled commits & unified signing
 
-- Exposes **34 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`. Runtime recall uses bundled `plugin-specs/*.yaml` (`specs/` stays in the git repo only and is excluded from the npm tarball).
+- Exposes **30 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`. Runtime recall uses bundled `plugin-specs/*.yaml` (`specs/` stays in the git repo only and is excluded from the npm tarball).
 - In governed repos, AI-initiated commits query `ldvh_session_signature` and attach `LDVH-Provider` / `LDVH-Model` trailers, while Git Gate only enforces strict checks when `ldvh-base/`, `specs/`, or `plugin-specs/` are staged (leaving manual human commits and `git merge` unhindered).
 - **Terminology**: v2 standardized `Intent` (replacing `Spark`) and `Milestone` (replacing `SubGoal`); see the Help page's Verify & FAQ chapter for legacy repo migration steps.
 
