@@ -29,9 +29,9 @@
 AI 编程的两个老问题：
 
 - **Vibe 漂移**：会话一长或换会话，AI 就忘了项目目标、既定规矩与未决想法，开始凭感觉改代码。
-- **Coding 失控**：AI 自己写、自己说“改好了”；踩过的坑下周重踩；反复卡壳的毛病没人记账；关键约定被顺手改掉也没人拦。
+- **Coding 失控**：AI 自己写、自己说“改好了”；踩过的坑和工具卡点下周重踩；关键约定被顺手改掉也没人拦。
 
-LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验、摩擦沉淀成**结构化事实**，每轮动手前自动召回，高风险写入必须人工点头，提交前由 Git Gate 机械把关。
+LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验沉淀成**结构化事实**，每轮动手前自动召回，高风险写入必须人工点头，提交前由 Git Gate 机械把关。
 
 ## 支持的宿主
 
@@ -46,7 +46,7 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验、摩�
 
 四个宿主默认**共享同一个数据目录 `~/.ldvh`**：在 Antigravity 里记下的目标与经验，换到 Codex 或 DSH 照样能召回。需要隔离时设置环境变量 `LDVH_DATA_DIR`。
 
-## 七个业务系统
+## 六个业务系统
 
 | 价值 | 业务系统 | 作用 |
 | :--- | :--- | :--- |
@@ -55,8 +55,7 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验、摩�
 | 对齐 Vibe | 双源召回 | 每轮动手前从规范源与事实源召回相关候选 |
 | 协调 Coding | 把关请示 | 行动前审方案、收口前复核结果、遇复杂外部难题先内查再请示是否联网（人主动提出不重复请示） |
 | 协调 Coding | 调研吸收 | 主控先内查再联网取证，输出三态证据与逐字引证并按需沉淀报告 |
-| 协调 Coding | 经验积累 | 踩坑沉淀为 Pitfall，由后台代理异步记录 |
-| 协调 Coding | 摩擦销账 | 系统性阻碍先进缓冲，累计到阈值自动晋升为待修 Friction |
+| 协调 Coding | 经验积累 | 踩坑与反复卡点规避沉淀为 Pitfall，由后台代理异步记录 |
 
 四层防线：主控自查 → 机械校验（受控写入、回读、Git Gate）→ 可选代理审核 → 可选代理复核。登记/取消管辖、Intent/Norm 创建与终态等高风险写入始终走人工门禁。
 
@@ -100,10 +99,10 @@ node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-r
 ## Web 看板
 
 - **多端访问**：本地守护服务默认监听 `0.0.0.0:3299`（端口冲突自动顺延），本机与局域网设备均可访问 `http://127.0.0.1:3299/ldvh/`。Antigravity 面板内的 MCP App（`ui://ldvh/app.html`）采用单文件自包含打包并通过 `ldvh_app_api_proxy` 隧道代理请求，在远程 `antigravity.google.com` 同样全功能直连可用。
-- **核心页面**：聚焦（项目/分支两级视角）、七类事实对象看板、目录、变更、提交、诊断（直读 `~/.ldvh/ldvh/gate-events.jsonl` 与摩擦观察进度）、设置（支持跨平台系统原生目录选择框与把关/积累开关）以及全新 5 章节帮助手册（`/help`）。
+- **核心页面**：聚焦（项目/分支两级视角）、六类事实对象看板、目录、变更、提交、诊断（直读 `~/.ldvh/ldvh/gate-events.jsonl`）、设置（支持跨平台系统原生目录选择框与把关/积累开关）以及全新 5 章节帮助手册（`/help`）。
 - **预编译直跑**：前端构建产物包含 `web/api-js` 与 `web/shared-js` 预编译后端，免实时转译启动。
 
-| 聚焦总览（Goal / Milestone / 事实概览） | 结构化事实看板（七类对象管理） |
+| 聚焦总览（Goal / Milestone / 事实概览） | 结构化事实看板（六类对象管理） |
 | :---: | :---: |
 | ![聚焦总览](docs/screenshots/01-focus.png) | ![结构化事实看板](docs/screenshots/02-facts.png) |
 | **诊断与事件账（Hook / Gate Events）** | **五章节交互式帮助手册** |
@@ -111,7 +110,7 @@ node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-r
 
 ## 受控提交与统一署名
 
-- 仓库提供 **34 个模型可见 MCP 工具**（含只读路由自查工具 `ldvh_session_signature`）及 app-only 隧道工具 `ldvh_app_api_proxy`。
+- 仓库提供 **30 个模型可见 MCP 工具**（含只读路由自查工具 `ldvh_session_signature`）及 app-only 隧道工具 `ldvh_app_api_proxy`。
 - 在受管辖仓库中，AI 发起任何 `git commit` 均统一先查询 `ldvh_session_signature`，使用中文标题、`关键变更:` 以及 `LDVH-Provider` / `LDVH-Model` trailer 署名；Git Gate 仅在暂存区触及 `ldvh-base/`、`specs/` 或 `plugin-specs/` 时强拦，不阻碍人类手工提交与 `git merge`。
 - **术语提示**：v2 已将 `Spark → Intent`（`ldvh-base/intents/`）、`SubGoal → Milestone`（`ldvh-base/milestones/`）彻底统一；旧仓迁移指引见看板帮助页「自检与排错」。
 
@@ -124,7 +123,7 @@ plugin.json  mcp_config.json  hooks.json        Antigravity 清单
 lib/ server/ hooks/ cli/                        宿主无关核心：事实源、MCP 服务、Hook 引擎、命令行
 adapters/                                       多宿主薄适配层与安装器
 skills/ agents/ rules/                          操作指引、子代理与治理锚点
-plugin-specs/                                   随包内置的运行时结构化规范（19 份 YAML）
+plugin-specs/                                   随包内置的运行时结构化规范（17 份 YAML）
 web/                                            React 看板与 Express 接口
 specs/                                          开发期完整中文规范原文（不随 npm 包分发）
 ```

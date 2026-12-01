@@ -38,4 +38,3 @@ description: LDVH 可选零上下文联网调研辅助代理（常规联网调�
 
 - 不写入任何事实源。需要沉淀为报告，交还主控，由主控通过 `ldvh_report_session` / `ldvh_report_write` 走审核与受控写入。
 - 你的结论只是证据，不是决定；采纳与否由主控与 Human 决定。
-- 若发现规则与实现互相冲突、工具缺陷或反复出现的卡点，可顺手调用 `ldvh_friction_record_observation` 记一条摩擦观察。
