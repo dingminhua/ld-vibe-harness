@@ -12,10 +12,14 @@ change_log:
     provider: antigravity
     model: gemini-4-hydrogen-medium
     summary: 取消摩擦系统后同步更新项目目标陈述，从七类事实对象精简为六类（移除「与摩擦账本」）
+  - at: 2026-12-01T15:06:51.675Z
+    provider: antigravity
+    model: gemini-4-hydrogen-medium
+    summary: 移除里程碑概念并收敛至意图后，同步更新项目目标陈述为五类事实对象
 ---
 
 # 项目目标
 
 ## 目标陈述
 
-把项目目标、里程碑、意图、规范、报告与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；用轻量索引召回、高风险人工门禁、零上下文子代理审查复核与 Git Gate 约束 AI 编程（支持 Antigravity / Codex / DSH / Claude Code）。
+把项目目标、意图、规范、报告与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；用轻量索引召回、高风险人工门禁、零上下文子代理审查复核与 Git Gate 约束 AI 编程（支持 Antigravity / Codex / DSH / Claude Code）。
