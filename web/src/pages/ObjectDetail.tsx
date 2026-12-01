@@ -1238,10 +1238,25 @@ const RESEARCH_BODY_SECTION_ORDER = [
   '研究问题', '输入与边界', '调查阶段', '关键发现', '未证实与缺口', '建议', '后续分流',
 ] as const;
 
+const SUMMARY_BODY_SECTION_ORDER = [
+  '范围与目的', '工作与结论', '证据摘录', '遗留与下一步',
+] as const;
+
+const REFERENCE_BODY_SECTION_ORDER = [
+  '参考内容', '出处与来源', '记录理由', '未验证与疑点', '后续核验方向',
+] as const;
+
+function sectionOrderForForm(reportForm?: string): readonly string[] {
+  if (reportForm === 'summary') return SUMMARY_BODY_SECTION_ORDER;
+  if (reportForm === 'reference') return REFERENCE_BODY_SECTION_ORDER;
+  return RESEARCH_BODY_SECTION_ORDER;
+}
+
 type ResearchBodySection = { title: string; body: string };
 
 // eslint-disable-next-line react-refresh/only-export-components
-export function parseResearchBodySections(body: string): ResearchBodySection[] {
+export function parseResearchBodySections(body: string, reportForm?: string): ResearchBodySection[] {
+  const order = sectionOrderForForm(reportForm);
   const lines = body.split('\n');
   const sections: Array<{ title: string; body: string[] }> = [];
   let current: { title: string; body: string[] } | null = null;
@@ -1258,8 +1273,8 @@ export function parseResearchBodySections(body: string): ResearchBodySection[] {
     .map((section) => ({ title: section.title, body: section.body.join('\n').trim() }))
     .filter((section) => section.body.length > 0 && section.title.length > 0)
     .sort((a, b) => {
-      const aIndex = RESEARCH_BODY_SECTION_ORDER.indexOf(a.title as (typeof RESEARCH_BODY_SECTION_ORDER)[number]);
-      const bIndex = RESEARCH_BODY_SECTION_ORDER.indexOf(b.title as (typeof RESEARCH_BODY_SECTION_ORDER)[number]);
+      const aIndex = order.indexOf(a.title);
+      const bIndex = order.indexOf(b.title);
       if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
       if (aIndex !== -1) return -1;
       if (bIndex !== -1) return 1;
@@ -1268,8 +1283,8 @@ export function parseResearchBodySections(body: string): ResearchBodySection[] {
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
-export function isKnownResearchBodySection(title: string): boolean {
-  return (RESEARCH_BODY_SECTION_ORDER as readonly string[]).includes(title);
+export function isKnownResearchBodySection(title: string, reportForm?: string): boolean {
+  return sectionOrderForForm(reportForm).includes(title);
 }
 
 type ResearchProvenance = { ref?: string; anchor?: string; body: string };
@@ -1362,11 +1377,112 @@ export function ResearchReadingLayout({
   carrier?: FactCarrier;
 }) {
   const { t } = useI18n();
-  const bodySections = parseResearchBodySections(typeof obj.report_body === 'string' ? obj.report_body : '');
+  const reportForm = typeof obj.report_form === 'string' ? obj.report_form : 'research';
+  const bodySections = parseResearchBodySections(typeof obj.report_body === 'string' ? obj.report_body : '', reportForm);
   const sectionOf = (title: string) => bodySections.find((section) => section.title === title);
   const extraPrimaryEntries = extraEntries.filter(
     ([fieldKey]) => !RESEARCH_READING_NODE_FIELDS.has(fieldKey) && !FORMAL_ASSOCIATION_FIELDS.has(fieldKey),
   );
+
+  const extraSections = bodySections.filter((section) => !isKnownResearchBodySection(section.title, reportForm));
+
+  if (reportForm === 'summary') {
+    return (
+      <div className="mb-6 flex flex-col gap-5">
+        {obj.status === 'retired' && (
+          <p className="ldvh-caption rounded-md border border-zinc-400/25 bg-zinc-500/5 px-3.5 py-2.5 text-zinc-600/80 dark:text-zinc-300/80">
+            {t('objectDetail.researchBody.retiredNotice')}
+          </p>
+        )}
+        {SUMMARY_BODY_SECTION_ORDER.map((title) => {
+          const sec = sectionOf(title);
+          if (!sec) return null;
+          return (
+            <ResearchBodyNode key={title} title={title}>
+              <ResearchTextNodeContent value={sec.body} />
+            </ResearchBodyNode>
+          );
+        })}
+        <ResearchUncertainGapsNode obj={obj} locale={locale} />
+        {extraSections.map((section) => (
+          <ResearchBodyNode key={section.title} title={`${t('objectDetail.researchBody.unknownSection')} · ${section.title}`}>
+            <ResearchTextNodeContent value={section.body} />
+          </ResearchBodyNode>
+        ))}
+        <ResearchClarificationLogNode obj={obj} locale={locale} />
+        {extraPrimaryEntries.map(([fieldKey, value]) => (
+          <ContentField
+            key={fieldKey}
+            fieldKey={fieldKey}
+            value={value}
+            locale={locale}
+            objType="report"
+            objectPath={objectPath}
+          />
+        ))}
+        <FactAssociationsSection obj={obj} locale={locale} />
+        <RelatedContentSection entries={relatedEntries} locale={locale} />
+        <ChangeLogReadingNode value={obj.change_log} issue={fieldIssue(obj, 'change_log')} locale={locale} />
+      </div>
+    );
+  }
+
+  if (reportForm === 'reference') {
+    const refContent = sectionOf('参考内容')?.body;
+    const refSource = sectionOf('出处与来源')?.body;
+    const refReason = sectionOf('记录理由')?.body;
+    const refDoubt = sectionOf('未验证与疑点')?.body;
+    const refVerify = sectionOf('后续核验方向')?.body;
+    return (
+      <div className="mb-6 flex flex-col gap-5">
+        {obj.status === 'retired' && (
+          <p className="ldvh-caption rounded-md border border-zinc-400/25 bg-zinc-500/5 px-3.5 py-2.5 text-zinc-600/80 dark:text-zinc-300/80">
+            {t('objectDetail.researchBody.retiredNotice')}
+          </p>
+        )}
+        {refContent && (
+          <ResearchBodyNode title="参考内容">
+            <ResearchTextNodeContent value={refContent} />
+          </ResearchBodyNode>
+        )}
+        {refSource && (
+          <ResearchBodyNode title="出处与来源">
+            <ResearchTextNodeContent value={refSource} />
+          </ResearchBodyNode>
+        )}
+        {refReason && (
+          <ResearchBodyNode title="记录理由">
+            <ResearchTextNodeContent value={refReason} />
+          </ResearchBodyNode>
+        )}
+        <ResearchUncertainGapsNode obj={obj} locale={locale} narrative={refDoubt} />
+        {refVerify && (
+          <ResearchBodyNode title="后续核验方向">
+            <ResearchTextNodeContent value={refVerify} />
+          </ResearchBodyNode>
+        )}
+        {extraSections.map((section) => (
+          <ResearchBodyNode key={section.title} title={`${t('objectDetail.researchBody.unknownSection')} · ${section.title}`}>
+            <ResearchTextNodeContent value={section.body} />
+          </ResearchBodyNode>
+        ))}
+        <ResearchClarificationLogNode obj={obj} locale={locale} />
+        {extraPrimaryEntries.map(([fieldKey, value]) => (
+          <ContentField
+            key={fieldKey}
+            fieldKey={fieldKey}
+            value={value}
+            locale={locale}
+            objType="report"
+            objectPath={objectPath}
+          />
+        ))}
+        <FactAssociationsSection obj={obj} locale={locale} />
+        <RelatedContentSection entries={relatedEntries} locale={locale} />
+        <ChangeLogReadingNode value={obj.change_log} issue={fieldIssue(obj, 'change_log')} locale={locale} />
+      </div>
+    );
+  }
 
   const questionBody = sectionOf('研究问题')?.body ?? [
     typeof obj.research_question === 'string' && obj.research_question.trim() ? obj.research_question.trim() : null,
@@ -1378,7 +1494,6 @@ export function ResearchReadingLayout({
   const unverifiedBody = sectionOf('未证实与缺口')?.body;
   const recommendationsBody = sectionOf('建议')?.body;
   const routingBody = sectionOf('后续分流')?.body;
-  const extraSections = bodySections.filter((section) => !isKnownResearchBodySection(section.title));
 
   return (
     <div className="mb-6 flex flex-col gap-5">

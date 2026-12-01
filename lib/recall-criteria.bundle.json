@@ -1,6 +1,6 @@
 {
   "version": "recall-criteria/v1",
-  "fingerprint": "17a512897c7168cf6d2a429781d48370b2f709e890f71294e8223cc07faaab22",
+  "fingerprint": "664e039fa9e8e999ead7a62b8bcfec86a4a9c0f5e1556468fc429edaffc1a439",
   "types": {
     "goal": {
       "specId": "20",
@@ -89,8 +89,6 @@
         "报告",
         "调研报告",
         "总结报告",
-        "审核报告",
-        "行动报告",
         "参考报告"
       ],
       "relations": [

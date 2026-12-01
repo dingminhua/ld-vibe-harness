@@ -123,7 +123,7 @@ function getStatusOptions(items: ListedObject[]): StatusOption[] {
 
 const INTENT_PRIORITY_ORDER = ['P0', 'P1', 'P2', 'P3'] as const
 
-const REPORT_FORMS = ['research', 'summary', 'audit', 'action', 'reference'] as const
+const REPORT_FORMS = ['research', 'summary', 'reference'] as const
 
 function getFormOptions(items: ListedObject[]): StatusOption[] {
   const counts = new Map<string, number>()

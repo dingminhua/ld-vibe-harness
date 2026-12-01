@@ -1,12 +1,13 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import {
   createResearchObject,
   readResearchObject,
+  listResearchObjects,
   updateResearchObject,
   correctResearchObject,
   validateResearchFrontmatter,
@@ -1040,95 +1041,154 @@ test("internal-source: create summary 缺锚点被拒绝，带合法锚点通过
   assert.ok(ok.ok, JSON.stringify(ok.error));
 });
 
-test("report_form: 闭集四值含 action", () => {
-  const actionFm = {
-    object_uid: "a1b559a6-6c13-494b-974a-a9368686bc7b",
-    fact_type_key: "report",
-    title: "行动报告形态测试",
-    created_at: "2026-11-19T00:00:00.000Z",
-    status: "active",
-    report_form: "action",
-    stopping_reason: "sufficient",
-    uncertain: [{ issue: "仅测试形状", reason: "非真实行动" }],
-  };
-  const fm = validateResearchFrontmatter(actionFm);
-  assert.ok(!fm.issues.some((i) => i.includes("report_form: must be one of")), JSON.stringify(fm.issues));
+test("report_form: 闭集三值（research/summary/reference），拒绝 audit 与 action", () => {
+  for (const validForm of ["research", "summary", "reference"]) {
+    const fm = {
+      object_uid: "a1b559a6-6c13-494b-974a-a9368686bc7b",
+      fact_type_key: "report",
+      title: `形态测试-${validForm}`,
+      created_at: "2026-11-19T00:00:00.000Z",
+      status: "active",
+      report_form: validForm,
+      ...(validForm === "research"
+        ? {
+            research_question: "测试问题？",
+            research_purpose: "测试目的",
+            urls: [{ ref: "https://example.com" }],
+          }
+        : {}),
+      stopping_reason: "no-gain",
+      uncertain: [{ issue: "仅测试形状", reason: "非真实调研" }],
+    };
+    const res = validateResearchFrontmatter(fm);
+    assert.ok(!res.issues.some((i) => i.includes("report_form: must be one of")), `${validForm}: ${JSON.stringify(res.issues)}`);
+  }
+
+  for (const removedForm of ["audit", "action"]) {
+    const fm = {
+      object_uid: "a1b559a6-6c13-494b-974a-a9368686bc7b",
+      fact_type_key: "report",
+      title: `已移除形态测试-${removedForm}`,
+      created_at: "2026-11-19T00:00:00.000Z",
+      status: "active",
+      report_form: removedForm,
+      stopping_reason: "no-gain",
+      uncertain: [{ issue: "仅测试形状", reason: "非真实调研" }],
+    };
+    const res = validateResearchFrontmatter(fm);
+    assert.ok(res.issues.some((i) => i.includes("report_form: must be one of")), `${removedForm} 应被拒绝`);
+    const bodyRes = validateBodyStructure("## 任意\n内容。", false, removedForm);
+    assert.equal(bodyRes.ok, false);
+    assert.ok(bodyRes.issues.some((i) => i.includes("unsupported report_form")));
+  }
 });
 
-test("action: 正文骨架 5 H2 合法、缺一 H2 或含调查阶段均被拒绝", () => {
-  const good = ["## 行动目标与背景", "目标。", "## 执行过程", "过程。", "## 结果与结论", "结论。", "## 证据摘录", "摘录。", "## 遗留与下一步", "无。"].join("\n\n");
-  const ok = validateBodyStructure(good, false, "action");
-  assert.ok(ok.ok, JSON.stringify(ok.issues));
-  assert.equal(ok.exploratory, false);
-
-  const missing = good.replace("## 结果与结论\n\n结论。\n\n", "");
-  const bad = validateBodyStructure(missing, false, "action");
-  assert.ok(!bad.ok);
-  assert.ok(bad.issues.some((i) => i.includes("expected 5 H2")));
-
-  const withSurvey = good.replace("## 执行过程", "## 调查阶段\nX\n\n## 执行过程");
-  const surveyBad = validateBodyStructure(withSurvey, false, "action");
-  assert.ok(!surveyBad.ok);
-  assert.ok(surveyBad.issues.some((i) => i.includes("调查阶段") && i.includes("forbidden")));
-});
-
-test("action: 禁 urls、走内部锚点；create 缺锚点拒绝、带合法锚点通过", async () => {
-  const actionDraft = {
-    title: "修复登录超时行动报告",
-    status: "active",
-    report_form: "action",
-    research_purpose: "验证行动报告创建",
-    stopping_reason: "no-gain",
-    uncertain: [{ issue: "仅测试锚点校验", reason: "非真实行动" }],
-    change_summary: "测试 action 创建",
-  };
-  const body = [
-    "## 行动目标与背景", "修复登录超时。",
-    "## 执行过程", "改超时阈值并重测。",
-    "## 结果与结论", "超时不再复现。",
-    "## 证据摘录", "摘录内容。",
+test("summary: 正文 H2 任一段为空时拒绝，round-cap 依赖遗留与下一步非空", () => {
+  const emptySec = [
+    "## 范围与目的", "测试目的。",
+    "## 工作与结论", "",
+    "## 证据摘录", "来源：commit（0123456789abcdef0123456789abcdef01234567）",
     "## 遗留与下一步", "无。",
   ].join("\n\n");
+  const bad = validateBodyStructure(emptySec, false, "summary");
+  assert.equal(bad.ok, false);
+  assert.ok(bad.issues.some((i) => i.includes('section "工作与结论" must not be empty')));
 
-  const withUrls = { ...actionDraft, urls: [{ ref: "https://example.com" }] };
-  const urlsFm = validateResearchFrontmatter({ ...withUrls, object_uid: "a1b559a6-6c13-494b-974a-a9368686bc7b", fact_type_key: "report", created_at: "2026-11-19T00:00:00.000Z" });
-  assert.ok(urlsFm.issues.some((i) => i.includes("urls: forbidden")));
+  const summaryRoundCapFm = {
+    object_uid: "a1b559a6-6c13-494b-974a-a9368686bc7c",
+    fact_type_key: "report",
+    title: "summary round-cap 校验",
+    created_at: "2026-11-19T00:00:00.000Z",
+    status: "active",
+    report_form: "summary",
+    stopping_reason: "round-cap",
+    uncertain: [{ issue: "未完事项", reason: "轮次触顶" }],
+  };
+  const bodyWithNext = [
+    "## 范围与目的", "测试。",
+    "## 工作与结论", "结论。",
+    "## 证据摘录", "来源：commit（0123456789abcdef0123456789abcdef01234567）",
+    "## 遗留与下一步", "剩余待办清单。",
+  ].join("\n\n");
+  const okCap = validateResearchFrontmatter(summaryRoundCapFm, { body: bodyWithNext });
+  assert.equal(okCap.ok, true, JSON.stringify(okCap.issues));
 
-  const noAnchor = await createResearchObject({
+  const bodyEmptyNext = bodyWithNext.replace("剩余待办清单。", "");
+  const badCap = validateResearchFrontmatter(summaryRoundCapFm, { body: bodyEmptyNext });
+  assert.equal(badCap.ok, false);
+  assert.ok(badCap.issues.some((i) => i.includes("遗留与下一步")));
+});
+
+test("summary: 支持跨类型 object 锚点（intent/norm/pitfall/goal）与形式不可变", async () => {
+  const intentUid = "11111111-1111-4111-8111-111111111111";
+  const normUid = "22222222-2222-4222-8222-222222222222";
+  const pitfallUid = "33333333-3333-4333-8333-333333333333";
+  const goalUid = "44444444-4444-4444-8444-444444444444";
+
+  await mkdir(join(root, "intents"), { recursive: true });
+  await mkdir(join(root, "norms"), { recursive: true });
+  await mkdir(join(root, "pitfalls"), { recursive: true });
+  await writeFile(join(root, "intents", `intent-${intentUid}.md`), "---\nobject_uid: " + intentUid + "\n---\n", "utf8");
+  await writeFile(join(root, "norms", `norm-${normUid}.md`), "---\nobject_uid: " + normUid + "\n---\n", "utf8");
+  await writeFile(join(root, "pitfalls", `pitfall-${pitfallUid}.md`), "---\nobject_uid: " + pitfallUid + "\n---\n", "utf8");
+  await writeFile(join(root, "goal.md"), `---\nobject_uid: ${goalUid}\n---\n`, "utf8");
+
+  const summaryDraft = {
+    title: "跨类型内部锚点总结",
+    status: "active",
+    report_form: "summary",
+    stopping_reason: "no-gain",
+    uncertain: [{ issue: "仅测试", reason: "验证跨类型锚点" }],
+    change_summary: "创建带跨类型锚点的 summary",
+  };
+  const body = [
+    "## 范围与目的", "汇总多类型事实依据。",
+    "## 工作与结论", "已完成汇总。",
+    "## 证据摘录",
+    [
+      `来源：object（${intentUid}）`,
+      `来源：object（${normUid}）`,
+      `来源：object（${pitfallUid}）`,
+      `来源：object（${goalUid}）`,
+    ].join("\n"),
+    "## 遗留与下一步", "无需跟进。",
+  ].join("\n\n");
+
+  const created = await createResearchObject({
     factSourceRoot: root,
-    frontmatterDraft: actionDraft,
+    frontmatterDraft: summaryDraft,
     analysisBody: body,
-    sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
+    sessionSignature: TEST_SIGNATURE,
   });
-  assert.ok(!noAnchor.ok, JSON.stringify(noAnchor));
-  assert.equal(noAnchor.error.code, "research/internal_source_anchor_invalid");
+  assert.ok(created.ok, JSON.stringify(created.error));
 
-  const withAnchor = body.replace(
-    "摘录内容。",
-    "摘录内容。\n来源：commit（0123456789abcdef0123456789abcdef01234567）"
-  );
-  const ok = await createResearchObject({
+  const readBack = await readResearchObject({ factSourceRoot: root, objectUid: created.value.object_uid });
+  assert.ok(readBack.ok);
+
+  const mutateForm = await updateResearchObject({
     factSourceRoot: root,
-    frontmatterDraft: actionDraft,
-    analysisBody: withAnchor,
-    sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
+    objectUid: created.value.object_uid,
+    expectedFingerprint: readBack.value.fingerprint,
+    frontmatterAfter: { report_form: "reference" },
+    analysisBodyAfter: body,
+    changeSummary: "尝试非法变更 report_form",
+    sessionSignature: TEST_SIGNATURE,
   });
-  assert.ok(ok.ok, JSON.stringify(ok.error));
-  const back = await readResearchObject({ factSourceRoot: root, objectUid: ok.value.object_uid });
-  assert.equal(back.value.frontmatter.report_form, "action");
+  assert.equal(mutateForm.ok, false);
+  assert.equal(mutateForm.error.code, "research/form_immutable");
 });
 
 function referenceBody(anchorLine) {
   return [
     "## 参考内容", "据称 X 库支持 Y。",
-    "## 出处与来源", "记录于某处。",
+    "## 出处与来源", "Human 对话中提及。",
     "## 记录理由", "备查。",
     "## 未验证与疑点", "版本与真伪未核。",
     "## 后续核验方向", anchorLine,
   ].join("\n\n");
 }
 
-test("reference: 正文骨架 5 H2 合法、含调查阶段被拒绝", () => {
+test("reference: 正文骨架 5 H2 合法、空段或含调查阶段被拒绝", () => {
   const good = referenceBody("略。");
   const ok = validateBodyStructure(good, false, "reference");
   assert.ok(ok.ok, JSON.stringify(ok.issues));
@@ -1137,6 +1197,11 @@ test("reference: 正文骨架 5 H2 合法、含调查阶段被拒绝", () => {
   const bad = validateBodyStructure(withSurvey, false, "reference");
   assert.ok(!bad.ok);
   assert.ok(bad.issues.some((i) => i.includes("调查阶段") && i.includes("forbidden")));
+
+  const emptySection = good.replace("备查。", "");
+  const emptyBad = validateBodyStructure(emptySection, false, "reference");
+  assert.equal(emptyBad.ok, false);
+  assert.ok(emptyBad.issues.some((i) => i.includes('section "记录理由" must not be empty')));
 });
 
 test("reference: confirmed 必须为空、禁 sufficient、须有 uncertain/gaps", () => {
@@ -1163,35 +1228,46 @@ test("reference: confirmed 必须为空、禁 sufficient、须有 uncertain/gaps
   assert.ok(noUnverified.issues.some((i) => i.includes("at least one uncertain or gaps")));
 });
 
-test("reference: 禁 urls、走内部锚点；create 缺锚点拒绝、带合法锚点通过", async () => {
+test("reference: 禁 urls、免内部锚点校验可直接创建与退休，且 listResearchObjects 返回 report_form", async () => {
   const draft = {
     title: "未验证的材料备查",
     status: "active",
     report_form: "reference",
-    research_purpose: "验证参考报告创建",
+    research_purpose: "验证参考报告免锚点创建与退休",
     stopping_reason: "no-gain",
-    uncertain: [{ issue: "未验证", reason: "仅测试" }],
+    uncertain: [{ issue: "未验证", reason: "来自对话信息" }],
     change_summary: "测试 reference 创建",
   };
-  const noAnchor = await createResearchObject({
-    factSourceRoot: root,
-    frontmatterDraft: draft,
-    analysisBody: referenceBody("尚未核验。"),
-    sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
-  });
-  assert.ok(!noAnchor.ok, JSON.stringify(noAnchor));
-  assert.equal(noAnchor.error.code, "research/internal_source_anchor_invalid");
-
-  const withAnchor = referenceBody("来源：commit（0123456789abcdef0123456789abcdef01234567）");
+  const bodyNoAnchor = referenceBody("后续如有需要再联网核验。");
   const ok = await createResearchObject({
     factSourceRoot: root,
     frontmatterDraft: draft,
-    analysisBody: withAnchor,
+    analysisBody: bodyNoAnchor,
     sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
   });
   assert.ok(ok.ok, JSON.stringify(ok.error));
+
   const back = await readResearchObject({ factSourceRoot: root, objectUid: ok.value.object_uid });
   assert.equal(back.value.frontmatter.report_form, "reference");
+
+  const listed = await listResearchObjects({ factSourceRoot: root, status: "active" });
+  assert.ok(listed.ok);
+  const found = listed.value.items.find((item) => item.object_uid === ok.value.object_uid);
+  assert.equal(found?.report_form, "reference");
+
+  const retired = await updateResearchObject({
+    factSourceRoot: root,
+    objectUid: ok.value.object_uid,
+    expectedFingerprint: back.value.fingerprint,
+    frontmatterAfter: {
+      status: "retired",
+      retirement_reason: "out-of-scope",
+    },
+    analysisBodyAfter: bodyNoAnchor,
+    changeSummary: "reference 无需 confirmed_statements 即可退休",
+    sessionSignature: TEST_SIGNATURE,
+  });
+  assert.ok(retired.ok, JSON.stringify(retired.error));
 });
 
 test("存量兼容：包含旧字段 serves 的调研报告允许读取校验并在更新时清除", async () => {

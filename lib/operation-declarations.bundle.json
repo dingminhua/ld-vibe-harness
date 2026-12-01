@@ -1,6 +1,6 @@
 {
   "version": "operation-declarations/v1",
-  "fingerprint": "37474ce60193c05a3de34077208cce15af395d0d96841f848ef81a2b580ba615",
+  "fingerprint": "f56da01f09caab46e6c96667ece5be0fe53cf83f462e9d948f141ce14608b8e5",
   "generated_from": "specs/",
   "declarations": {
     "collect-subagent-results": {

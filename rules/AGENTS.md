@@ -6,7 +6,7 @@
 
 1. **先判管辖再行动**：进入或切换工作目录后，先用 `ldvh_resolve_governance_scope` 确认当前会话是否受管辖（`governed` / `not_governed` / `unavailable`）。未确认前不得宣称项目受辖；`unavailable` 不得当作 `not_governed`。
 2. **不受辖时克制**：状态为 `not_governed` 或 `unavailable` 时，不写入 LDVH 事实源。
-3. **事实源受控读写**：受管辖项目的 `ldvh-base/` 下五类对象（Goal、Intent、Norm、Report、Pitfall）只能通过对应 `ldvh_*` 工具读取与受控写入，不手改字段、不伪造签名。
+3. **事实源受控读写**：受管辖项目的 `ldvh-base/` 下五类对象（Goal、Intent、Norm、Report、Pitfall）只能通过对应 `ldvh_*` 工具读取与受控写入，不手改字段、不伪造签名。其中 Report 按内容性质分为三种形态（创建后不可变更）：外部资料/API 调研用 `research`（`urls` 溯源）、系列工作完成后梳理结论用 `summary`（内部锚点＋逐字摘录，禁 `urls`）、尚未验证/不确定的外部或对话参考信息用 `reference`（禁 `urls`、`confirmed_statements` 必空、禁 `sufficient`）。
 4. **运行时规范召回**：运行时规范已内置于 `plugin-specs/*.yaml` 并随会话与行动前上下文自动召回注入，无需手工翻阅 `specs/`（仓库内 `specs/` 仅作开发设计参考，不随运行时分发）。
 5. **Human Gate 与把关请示**：
    - 登记/取消管辖、Intent 与 Norm 的创建与终态由 Human 决定，未获确认不得继续。

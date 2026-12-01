@@ -108,7 +108,7 @@ export function reconstructFactYaml(value: Record<string, unknown>): string {
 }
 
 const RESEARCH_FRONTMATTER_DISPLAY_ORDER = [
-  'title', 'status',
+  'title', 'status', 'report_form',
   'research_question', 'research_purpose', 'stopping_reason',
   'confirmed_statements', 'uncertain', 'gaps', 'clarification_log', 'implications',
   'retirement_reason', 'retired_at',

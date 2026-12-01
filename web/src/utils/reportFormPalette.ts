@@ -1,6 +1,6 @@
-export type ReportForm = 'research' | 'summary' | 'audit' | 'action' | 'reference';
+export type ReportForm = 'research' | 'summary' | 'reference';
 
-type FormColorToken = 'emerald' | 'amber' | 'violet' | 'rose' | 'sky';
+type FormColorToken = 'emerald' | 'amber' | 'sky';
 
 export interface FormPaletteEntry {
   text: string;
@@ -32,9 +32,7 @@ function paletteOf(token: FormColorToken, deepToken: string): FormPaletteEntry {
 export const FORM_PALETTE: Record<ReportForm, FormPaletteEntry> = {
   research: paletteOf('emerald', 'emerald-deep'),
   summary: paletteOf('amber', 'amber-deep'),
-  audit: paletteOf('violet', 'violet-deep'),
-  action: paletteOf('rose', 'rose-deep'),
   reference: paletteOf('sky', 'sky-deep'),
 };
 
-export const FORM_ORDER: ReportForm[] = ['research', 'summary', 'audit', 'action', 'reference'];
+export const FORM_ORDER: ReportForm[] = ['research', 'summary', 'reference'];
