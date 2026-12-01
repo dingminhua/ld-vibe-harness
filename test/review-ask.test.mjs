@@ -162,6 +162,10 @@ test("载体对称：before-closing-entry 须写明结论摘要机械闸，quest
   assert.match(questionForm, /结论是:<结论摘要>，是否需要安排复核？/, "收口前题面措辞须在 question-form 条目钉住");
   assert.match(questionForm, /代理审核／主控自审／直接推进/, "行动前三选一标签须在 question-form 条目钉住");
   assert.match(questionForm, /代理复核／主控自查／直接推进/, "收口前三选一标签须在 question-form 条目钉住");
+  assert.match(questionForm, /联网调查／不调查/, "第三处二选一标签须在 question-form 条目钉住");
+  assert.doesNotMatch(carrier, /主控自调查|先不查/, "运行期载体不得残留已取消的第三处旧标签");
+  const researchEntry = carrier.slice(carrier.indexOf("- id: research-entry"), carrier.indexOf("- id: point-exclusions"));
+  assert.match(researchEntry, /由人主动提出，不再重复向人请示/, "research-entry 须钉住人主动提出免重复请示");
 });
 
 test("工具描述：点位排除的每个 label **全文**须出现在 ldvh_review_ask 的 summary 里", async () => {
@@ -755,23 +759,83 @@ test("renderEnvelope 必须把答复与模板渲染给模型（BLOCKER：原实�
   assert.match(selfText, /self_review_template\.kind: pre-action-self-review/);
   assert.match(selfText, /# 主控自审/, "自做模板正文须逐字渲染给模型");
 
-  const selfResearchEnv = {
+  const researchApprovedEnv = {
     envelope: {
       operation_key: "review-ask",
       outcome: "completed",
       result: {
         point: "research",
-        decision: "self-review",
+        human_requested: false,
+        switch_enabled: true,
+        decision: "research",
         asked: true,
-        self_research_template: { kind: "self-research", prompt: "# 主控自调查\n逐条记录来源。" },
+        research_template: { kind: "online-research", prompt: "# 联网调研执行指引\n由主控亲自执行完整调研工序。" },
       },
       gaps: [], scope: { not_completed: [] }, follow_up: [],
     },
   };
-  const selfResearchText = renderEnvelope("review-ask", selfResearchEnv)[0].text;
-  assert.match(selfResearchText, /decision: self-review/);
-  assert.match(selfResearchText, /self_research_template\.kind: self-research/);
-  assert.match(selfResearchText, /# 主控自调查/);
+  const researchApprovedText = renderEnvelope("review-ask", researchApprovedEnv)[0].text;
+  assert.match(researchApprovedText, /decision: research — Human 已同意本次联网调查，由主控亲自执行完整调研工序/);
+  assert.match(researchApprovedText, /research_template\.kind: online-research/);
+  assert.match(researchApprovedText, /主控亲自执行完整调研工序/);
+  assert.doesNotMatch(researchApprovedText, /零上下文调研子代理/);
+
+  const humanResearchEnv = {
+    envelope: {
+      operation_key: "review-ask",
+      outcome: "completed",
+      result: {
+        point: "research",
+        human_requested: true,
+        switch_enabled: null,
+        decision: "research",
+        asked: false,
+        research_template: { kind: "online-research", prompt: "# 联网调研执行指引\n逐条记录三态。" },
+      },
+      gaps: [], scope: { not_completed: [] }, follow_up: [],
+    },
+  };
+  const humanResearchText = renderEnvelope("review-ask", humanResearchEnv)[0].text;
+  assert.match(humanResearchText, /human_requested: true/);
+  assert.match(humanResearchText, /Human 主动要求联网调查（已先内查，免重复请示），由主控亲自执行完整调研工序/);
+
+  const gapConsultPendingEnv = {
+    envelope: {
+      operation_key: "review-ask",
+      outcome: "partial",
+      result: {
+        point: "research",
+        internal_found: true,
+        internal_hit_count: 1,
+        internal_weak_hit_count: 0,
+        asked: false,
+        decision: null,
+        needs_ask_question: true,
+        question: "查 Antigravity Hook 参数——是否可以联网调查？",
+        options: ["联网调查", "不调查"],
+      },
+      gaps: [], scope: { not_completed: ["consult"] }, follow_up: [],
+    },
+  };
+  const gapConsultPendingText = renderEnvelope("review-ask", gapConsultPendingEnv)[0].text;
+  assert.match(gapConsultPendingText, /needs_ask_question: true/, "internal_gap 触发请示时不得被 internal_found=true 分支吞掉");
+  assert.match(gapConsultPendingText, /options: 联网调查 \/ 不调查/);
+
+  const researchUnavailableEnv = {
+    envelope: {
+      operation_key: "review-ask",
+      outcome: "unavailable",
+      result: {
+        point: "research",
+        asked: false,
+        decision: null,
+        switch_enabled: null,
+      },
+      gaps: ["switch unavailable"], scope: { not_completed: ["consult"] }, follow_up: [],
+    },
+  };
+  const researchUnavailableText = renderEnvelope("review-ask", researchUnavailableEnv)[0].text;
+  assert.match(researchUnavailableText, /第三处未发起提请/);
 });
 
 test("renderEnvelope 必须把 silent 与 notice 渲染给模型（独立复核 BLOCKER）", async () => {

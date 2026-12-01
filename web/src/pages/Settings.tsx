@@ -444,8 +444,8 @@ export default function Settings() {
       group: 'review',
       title: isEn ? 'Research consult gate' : '遇难题联网调查请示',
       desc: isEn
-        ? 'Request explicit Human routing before external web research.'
-        : '开启后，遇到事实缺失需外部搜索时先向你请示调查方向。',
+        ? 'Let AI proactively ask "Web Research / Do Not Research" when facing complex unknown external facts (does not restrict direct user requests).'
+        : '开启后，AI 自查遇复杂外部难题且内部未查过时主动请示是否联网调查（不限制人主动要求调研）。',
     },
     {
       key: 'reviewAskSilentRunEnabled',

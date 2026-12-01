@@ -475,6 +475,128 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         assert.equal(rec.value?.answer, expectedAnswer, `${selectedLabel} 应记录为 ${expectedAnswer}`);
       }
 
+      // 8c) 第三处 point=research：二选一「联网调查 / 不调查」与 buildResearchFingerprintTask 同源指纹、human_requested/record_decision 不挂起、禁写 self-review
+      const { buildResearchFingerprintTask } = await import("../lib/research-consult.js");
+      for (const [selectedLabel, expectedAnswer] of [
+        ["联网调查", "review"],
+        ["不调查", "skip"],
+      ]) {
+        const researchArgs = {
+          point: "research",
+          need: `查 ${selectedLabel} 规范`,
+          purpose: "决定实现方案",
+          scope: "v2",
+          keywords: ["ldvh", selectedLabel],
+        };
+        await writeFile(
+          transcriptPath,
+          `${JSON.stringify({
+            type: "tool_result",
+            name: "ask_question",
+            options: ["联网调查", "不调查"],
+            selected: selectedLabel,
+          })}\n`,
+          "utf8",
+        );
+        await runHookScript(
+          "hooks/post-tool-use.mjs",
+          {
+            conversationId: "conv-hot",
+            cwd: governedDir,
+            toolCall: { name: "ldvh_review_ask", args: researchArgs },
+          },
+          env,
+        );
+        await runHookScript(
+          "hooks/post-tool-use.mjs",
+          {
+            conversationId: "conv-hot",
+            cwd: governedDir,
+            transcriptPath,
+            toolCall: { name: "ask_question", args: {} },
+          },
+          env,
+        );
+        const fp = reviewAskFingerprint({
+          point: "research",
+          task: buildResearchFingerprintTask(researchArgs),
+          scope: `session:conv-hot|cwd:${governedDir}`,
+        });
+        const rec = await findReviewAskDecision(dataPath, fp);
+        assert.equal(rec.ok, true);
+        assert.equal(rec.value?.answer, expectedAnswer, `第三处选择 ${selectedLabel} 应记为 ${expectedAnswer}`);
+      }
+
+      // human_requested=true 与 record_decision 均不得写入 pendingAsks（后续 ask_question 不得误写账本）
+      for (const extraArg of [{ human_requested: true }, { record_decision: "research" }]) {
+        const needText = `免挂起验证-${Object.keys(extraArg)[0]}`;
+        await writeFile(
+          transcriptPath,
+          `${JSON.stringify({ type: "tool_result", name: "ask_question", selected: "联网调查" })}\n`,
+          "utf8",
+        );
+        await runHookScript(
+          "hooks/post-tool-use.mjs",
+          {
+            conversationId: "conv-hot",
+            cwd: governedDir,
+            toolCall: { name: "ldvh_review_ask", args: { point: "research", need: needText, ...extraArg } },
+          },
+          env,
+        );
+        await runHookScript(
+          "hooks/post-tool-use.mjs",
+          {
+            conversationId: "conv-hot",
+            cwd: governedDir,
+            transcriptPath,
+            toolCall: { name: "ask_question", args: {} },
+          },
+          env,
+        );
+        const fpSkip = reviewAskFingerprint({
+          point: "research",
+          task: buildResearchFingerprintTask({ need: needText }),
+          scope: `session:conv-hot|cwd:${governedDir}`,
+        });
+        const recSkip = await findReviewAskDecision(dataPath, fpSkip);
+        assert.equal(recSkip.ok, true);
+        assert.equal(recSkip.value, null, `${needText} 不应挂起 pendingAsks 或误写账本`);
+      }
+
+      // 第三处遇到非「联网调查 / 不调查」标签（如误回「主控自审」）绝不写入 self-review
+      await writeFile(
+        transcriptPath,
+        `${JSON.stringify({ type: "tool_result", name: "ask_question", selected: "主控自审" })}\n`,
+        "utf8",
+      );
+      await runHookScript(
+        "hooks/post-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: { name: "ldvh_review_ask", args: { point: "research", need: "禁self验证" } },
+        },
+        env,
+      );
+      await runHookScript(
+        "hooks/post-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          transcriptPath,
+          toolCall: { name: "ask_question", args: {} },
+        },
+        env,
+      );
+      const fpNoSelf = reviewAskFingerprint({
+        point: "research",
+        task: buildResearchFingerprintTask({ need: "禁self验证" }),
+        scope: `session:conv-hot|cwd:${governedDir}`,
+      });
+      const recNoSelf = await findReviewAskDecision(dataPath, fpNoSelf);
+      assert.equal(recNoSelf.value, null, "第三处绝不能把非二选一标签写入 self-review");
+
       // 9) Stop 钩子写入运行日志并放行
       const stopRes = await runHookScript(
         "hooks/stop.mjs",

@@ -27,6 +27,7 @@ import { recordRun } from "../lib/idle-runlog.js";
 import { withFileLock, writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { buildCaptureNotice, resolveCaptureSwitches } from "../lib/capture-notice.js";
+import { buildResearchFingerprintTask } from "../lib/research-consult.js";
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -211,7 +212,7 @@ function buildReviewSwitchHint(settings) {
   if (settings.postWork) active.push("收口前复核");
   if (settings.researchConsult) active.push("遇难题联网调查提请");
   if (active.length === 0) return "";
-  const mode = settings.silentRun ? "静默执行（直接给派发模板）" : "征询模式（经 ldvh_review_ask / ask_question 请示）";
+  const mode = settings.silentRun ? "静默执行（仅作用于前两处直接给派发模板；第三处联网调查始终征询）" : "征询模式（经 ldvh_review_ask / ask_question 请示）";
   return `【LDVH 把关请示开关】已开启：${active.join("、")}｜模式：${mode}。`;
 }
 
@@ -403,8 +404,7 @@ function extractAskAnswerFromTranscript(events) {
     "安排代理",
     "跳过，直接推进",
     "联网调查",
-    "主控自调查",
-    "先不查",
+    "不调查",
   ];
   const labelSet = new Set(candidateLabels);
   const pickSelected = (raw) => {
@@ -1088,11 +1088,20 @@ export function createHookEngine(options = {}) {
       if (ldvhName === "ldvh_review_ask" && toolArgs.point === REVIEW_ASK_POINTS.POST_WORK) {
         entry.calledPostWorkAsk = true;
       }
+      if (toolArgs.human_requested === true || (typeof toolArgs.record_decision === "string" && toolArgs.record_decision.length > 0)) {
+        state.pendingAsks.delete(conversationId);
+        return {};
+      }
       const point = ldvhName === "ldvh_research_consult" || toolArgs.point === REVIEW_ASK_POINTS.RESEARCH
         ? REVIEW_ASK_POINTS.RESEARCH
         : (toolArgs.point === REVIEW_ASK_POINTS.POST_WORK ? REVIEW_ASK_POINTS.POST_WORK : REVIEW_ASK_POINTS.PRE_ACTION);
-      const task = ldvhName === "ldvh_research_consult"
-        ? [toolArgs.need, toolArgs.scope, ...(Array.isArray(toolArgs.keywords) ? toolArgs.keywords : [])].filter(Boolean).join(" | ")
+      const task = point === REVIEW_ASK_POINTS.RESEARCH
+        ? buildResearchFingerprintTask({
+          need: toolArgs.need,
+          purpose: toolArgs.purpose,
+          scope: toolArgs.scope,
+          keywords: toolArgs.keywords,
+        })
         : (toolArgs.task ?? "");
       state.pendingAsks.set(conversationId, {
         point,
@@ -1111,27 +1120,39 @@ export function createHookEngine(options = {}) {
         const events = await readJsonLinesTail(transcriptPath);
         const answerLabel = extractAskAnswerFromTranscript(events);
         if (answerLabel) {
-          let answer = REVIEW_ASK_ANSWERS.SKIP;
-          if (answerLabel === "代理审核" || answerLabel === "代理复核" || answerLabel === "安排代理" || answerLabel === "联网调查") {
-            answer = REVIEW_ASK_ANSWERS.REVIEW;
-          } else if (answerLabel === "主控自审" || answerLabel === "主控自查" || answerLabel === "主控自调查") {
-            answer = REVIEW_ASK_ANSWERS.SELF;
+          let answer = null;
+          if (pending.point === REVIEW_ASK_POINTS.RESEARCH) {
+            if (answerLabel === "联网调查") {
+              answer = REVIEW_ASK_ANSWERS.REVIEW;
+            } else if (answerLabel === "不调查") {
+              answer = REVIEW_ASK_ANSWERS.SKIP;
+            }
+          } else {
+            if (answerLabel === "代理审核" || answerLabel === "代理复核" || answerLabel === "安排代理") {
+              answer = REVIEW_ASK_ANSWERS.REVIEW;
+            } else if (answerLabel === "主控自审" || answerLabel === "主控自查") {
+              answer = REVIEW_ASK_ANSWERS.SELF;
+            } else if (answerLabel === "直接推进" || answerLabel === "跳过，直接推进") {
+              answer = REVIEW_ASK_ANSWERS.SKIP;
+            }
           }
-          const scopeKey = `session:${conversationId}${cwd ? `|cwd:${cwd}` : ""}`;
-          const { reviewAskFingerprint } = await import("../lib/review-ask.js");
-          const fingerprint = pending.fingerprint || reviewAskFingerprint({
-            point: pending.point,
-            task: pending.task,
-            scope: scopeKey,
-            candidate_summary: pending.candidate_summary,
-            conclusion_summary: pending.conclusion_summary,
-          });
-          await recordReviewAskDecision(dataPath, {
-            fingerprint,
-            point: pending.point,
-            answer,
-            task: pending.task,
-          });
+          if (answer !== null) {
+            const scopeKey = `session:${conversationId}${cwd ? `|cwd:${cwd}` : ""}`;
+            const { reviewAskFingerprint } = await import("../lib/review-ask.js");
+            const fingerprint = pending.fingerprint || reviewAskFingerprint({
+              point: pending.point,
+              task: pending.task,
+              scope: scopeKey,
+              candidate_summary: pending.candidate_summary,
+              conclusion_summary: pending.conclusion_summary,
+            });
+            await recordReviewAskDecision(dataPath, {
+              fingerprint,
+              point: pending.point,
+              answer,
+              task: pending.task,
+            });
+          }
           state.pendingAsks.delete(conversationId);
         }
       }
