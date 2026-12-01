@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { readdir, readFile, stat, unlink } from "node:fs/promises";
+import { open, readdir, readFile, stat, unlink } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -45,6 +45,10 @@ export const HUMAN_GATE_OPTIONS = Object.freeze([
   HUMAN_GATE_REJECT_OPTION,
 ]);
 export const HUMAN_GATE_TTL_MS = 10 * 60 * 1000;
+export const SUBAGENT_SESSION_TTL_MS = 60 * 60 * 1000;
+export const PENDING_ASK_TTL_MS = 10 * 60 * 1000;
+const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
+const HUMAN_GATE_OPTION_SET = new Set(HUMAN_GATE_OPTIONS);
 
 const EXTRA_WRITE_TOOLS = new Set([
   "ldvh_register_governed_project",
@@ -493,17 +497,31 @@ function isGitCommitCommand(commandLine) {
   return /(?:^|[;&|\s])git(?:\.exe)?\b[\s\S]*\bcommit\b/i.test(commandLine);
 }
 
-async function readJsonLinesTail(filePath, maxBytes = 64 * 1024) {
+async function readJsonLinesTail(filePath, maxBytes = TRANSCRIPT_TAIL_BYTES) {
   if (typeof filePath !== "string" || filePath.length === 0) return [];
-  let text;
+  let text = "";
+  let fh = null;
   try {
-    text = await readFile(filePath, "utf8");
+    fh = await open(filePath, "r");
+    const info = await fh.stat();
+    const size = Number(info.size ?? 0);
+    if (size <= 0) return [];
+    const start = Math.max(0, size - maxBytes);
+    const len = size - start;
+    const buf = Buffer.alloc(len);
+    const { bytesRead } = await fh.read(buf, 0, len, start);
+    text = buf.toString("utf8", 0, bytesRead);
+    if (start > 0) {
+      const firstNewline = text.indexOf("\n");
+      text = firstNewline >= 0 ? text.slice(firstNewline + 1) : "";
+    }
   } catch {
     return [];
+  } finally {
+    await fh?.close().catch(() => {});
   }
-  const sliced = text.length > maxBytes ? text.slice(-maxBytes) : text;
   const lines = [];
-  for (const line of sliced.split(/\r?\n/)) {
+  for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
@@ -515,17 +533,47 @@ async function readJsonLinesTail(filePath, maxBytes = 64 * 1024) {
   return lines;
 }
 
-function extractSubagentIdFromTranscript(events) {
+function parseStrictAskAnswerLine(text, allowedSet) {
+  if (typeof text !== "string") return null;
+  const meaningfulLines = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !/^(?:Created At|Completed At):/.test(line));
+  if (meaningfulLines.length !== 1) return null;
+  const match = /^A1:\s*(.+)$/.exec(meaningfulLines[0]);
+  if (!match) return null;
+  const value = match[1].trim();
+  return allowedSet.has(value) ? value : null;
+}
+
+function extractSubagentIdFromTranscript(events, afterStepIndex = null) {
+  const afterMatches = (ev) => afterStepIndex === null
+    || typeof ev?.step_index !== "number"
+    || ev.step_index > afterStepIndex;
+  const matchEvent = (ev) => {
+    const raw = JSON.stringify(ev);
+    const match = /\\?"(?:conversationId|childConversationId)\\?"\s*:\s*\\?"([^"\\]+)\\?"/.exec(raw);
+    return match && match[1] ? match[1] : null;
+  };
   for (let i = events.length - 1; i >= 0; i -= 1) {
-    const raw = JSON.stringify(events[i]);
-    const match = /"conversationId"\s*:\s*"([^"]+)"/.exec(raw)
-      ?? /"childConversationId"\s*:\s*"([^"]+)"/.exec(raw);
-    if (match && match[1]) return match[1];
+    const ev = events[i];
+    if (ev?.type !== "GENERIC" || ev?.status !== "DONE") continue;
+    if (!afterMatches(ev)) continue;
+    const hit = matchEvent(ev);
+    if (hit) return hit;
+  }
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (ev?.type === "PLANNER_RESPONSE") continue;
+    if (!afterMatches(ev)) continue;
+    const hit = matchEvent(ev);
+    if (hit) return hit;
   }
   return null;
 }
 
-function extractAskAnswerFromTranscript(events) {
+function extractAskAnswerFromTranscript(events, afterStepIndex = null) {
   const candidateLabels = [
     "代理审核",
     "主控自审",
@@ -544,6 +592,10 @@ function extractAskAnswerFromTranscript(events) {
   };
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const ev = events[i];
+    if (ev?.type === "PLANNER_RESPONSE") continue;
+    if (afterStepIndex !== null && typeof ev?.step_index === "number" && ev.step_index <= afterStepIndex) {
+      continue;
+    }
     const structured = [
       ev?.selected,
       ev?.answer,
@@ -556,10 +608,9 @@ function extractAskAnswerFromTranscript(events) {
       const value = pickSelected(candidate);
       if (value && labelSet.has(value)) return value;
     }
-    const text = JSON.stringify(ev);
-    if (!text.includes("ask_question") && !candidateLabels.some((lbl) => text.includes(lbl))) continue;
-    for (const label of candidateLabels) {
-      if (text.includes(label)) return label;
+    if (ev?.type === "GENERIC" && ev?.status === "DONE") {
+      const strict = parseStrictAskAnswerLine(ev?.content, labelSet);
+      if (strict) return strict;
     }
   }
   return null;
@@ -569,14 +620,30 @@ function humanGateStateFile(dataPath, conversationId) {
   return dataPath("ldvh", "human-gate-state", `${sha256Text(conversationId || "default").slice(0, 16)}.json`);
 }
 
-function isInsideHumanGateStateDir(targetPath, cwd, dataPath) {
+function pendingAskFile(dataPath, conversationId) {
+  return dataPath("ldvh", "pending-asks", `${sha256Text(conversationId || "default").slice(0, 16)}.json`);
+}
+
+function subagentSessionsFile(dataPath) {
+  return dataPath("ldvh", "subagent-sessions.json");
+}
+
+function isInsideProtectedHookState(targetPath, cwd, dataPath) {
   if (typeof targetPath !== "string" || targetPath.trim().length === 0) return false;
-  const stateRoot = safeRealpathDeep(dataPath("ldvh", "human-gate-state"));
   const resolvedTarget = safeRealpathDeep(resolve(cwd || process.cwd(), targetPath));
-  const normRoot = process.platform === "win32" ? stateRoot.toLowerCase() : stateRoot;
   const normTarget = process.platform === "win32" ? resolvedTarget.toLowerCase() : resolvedTarget;
   const sepChar = process.platform === "win32" ? "\\" : "/";
-  return normTarget === normRoot || normTarget.startsWith(`${normRoot}${sepChar}`);
+  for (const protectedPath of [
+    dataPath("ldvh", "human-gate-state"),
+    subagentSessionsFile(dataPath),
+  ]) {
+    const resolvedProtected = safeRealpathDeep(protectedPath);
+    const normProtected = process.platform === "win32" ? resolvedProtected.toLowerCase() : resolvedProtected;
+    if (normTarget === normProtected || normTarget.startsWith(`${normProtected}${sepChar}`)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function pruneExpiredHumanGateState(raw, now = Date.now()) {
@@ -625,11 +692,6 @@ function latestStepIndexFromTranscript(events) {
 }
 
 function extractHumanGateAnswer(payload, events, afterStepIndex = null) {
-  const strictLine = (text) => {
-    if (typeof text !== "string") return null;
-    const match = /(?:^|\r?\n)A1:\s*(确认执行|拒绝取消)\s*$/.exec(text.trim());
-    return match ? match[1] : null;
-  };
   const pickExact = (raw) => {
     if (Array.isArray(raw)) return raw.length === 1 && typeof raw[0] === "string" ? raw[0].trim() : null;
     return typeof raw === "string" ? raw.trim() : null;
@@ -637,15 +699,15 @@ function extractHumanGateAnswer(payload, events, afterStepIndex = null) {
   const directCandidates = [payload?.toolResult, payload?.toolResponse, payload?.output];
   for (const item of directCandidates) {
     if (typeof item === "string") {
-      const hit = strictLine(item);
+      const hit = parseStrictAskAnswerLine(item, HUMAN_GATE_OPTION_SET);
       if (hit) return hit;
     } else if (item && typeof item === "object") {
       for (const candidate of [item.selected, item.answer, item.A1]) {
         const val = pickExact(candidate);
-        if (val === HUMAN_GATE_APPROVE_OPTION || val === HUMAN_GATE_REJECT_OPTION) return val;
+        if (val && HUMAN_GATE_OPTION_SET.has(val)) return val;
       }
       if (typeof item.content === "string") {
-        const hit = strictLine(item.content);
+        const hit = parseStrictAskAnswerLine(item.content, HUMAN_GATE_OPTION_SET);
         if (hit) return hit;
       }
     }
@@ -654,7 +716,7 @@ function extractHumanGateAnswer(payload, events, afterStepIndex = null) {
     const ev = events[i];
     if (ev?.type !== "GENERIC" || ev?.status !== "DONE") continue;
     if (afterStepIndex !== null && (typeof ev?.step_index !== "number" || ev.step_index <= afterStepIndex)) continue;
-    const hit = strictLine(ev?.content);
+    const hit = parseStrictAskAnswerLine(ev?.content, HUMAN_GATE_OPTION_SET);
     if (hit) return hit;
   }
   return null;
@@ -666,6 +728,7 @@ export function createHookSharedState() {
     observedFiles: new Map(),
     subagents: new Map(),
     pendingAsks: new Map(),
+    pendingSubagentSpawns: new Map(),
   };
 }
 
@@ -714,6 +777,127 @@ export function createHookEngine(options = {}) {
     entry.calledPostWorkAsk = false;
     entry.calledExperienceAction = false;
     entry.stopGuardTriggered = false;
+  }
+
+  async function registerSubagentSession(childId, meta) {
+    if (typeof childId !== "string" || childId.trim().length === 0) return;
+    const id = childId.trim();
+    state.subagents.set(id, meta);
+    const file = subagentSessionsFile(dataPath);
+    try {
+      await withFileLock(file, async () => {
+        let cur = {};
+        try {
+          cur = JSON.parse(await readFile(file, "utf8"));
+          if (!cur || typeof cur !== "object" || Array.isArray(cur)) cur = {};
+        } catch {
+          cur = {};
+        }
+        const now = Date.now();
+        const pruned = {};
+        for (const [k, v] of Object.entries(cur)) {
+          if (v && typeof v === "object" && Number(v.expiresAt) > now) pruned[k] = v;
+        }
+        pruned[id] = { ...meta, expiresAt: now + SUBAGENT_SESSION_TTL_MS };
+        await writeFileAtomic(file, `${JSON.stringify(pruned, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+      }, { timeoutMs: 2000, staleMs: 5000 });
+    } catch {
+      // 持久化失败时仍保留内存登记
+    }
+  }
+
+  async function isKnownSubagent(conversationId) {
+    if (typeof conversationId !== "string" || conversationId.trim().length === 0) return false;
+    if (state.subagents.has(conversationId)) return true;
+    try {
+      const parsed = JSON.parse(await readFile(subagentSessionsFile(dataPath), "utf8"));
+      const rec = parsed?.[conversationId];
+      if (rec && typeof rec === "object" && Number(rec.expiresAt) > Date.now()) {
+        state.subagents.set(conversationId, rec);
+        return true;
+      }
+    } catch {
+      // 无持久化记录时按非子代理处理
+    }
+    return false;
+  }
+
+  async function readPendingAsk(conversationId) {
+    const mem = state.pendingAsks.get(conversationId);
+    if (mem && Number(mem.expiresAt ?? (mem.at + PENDING_ASK_TTL_MS)) > Date.now()) {
+      return mem;
+    }
+    state.pendingAsks.delete(conversationId);
+    try {
+      const disk = JSON.parse(await readFile(pendingAskFile(dataPath, conversationId), "utf8"));
+      if (disk && typeof disk === "object" && Number(disk.expiresAt) > Date.now()) {
+        state.pendingAsks.set(conversationId, disk);
+        return disk;
+      }
+    } catch {
+      // 无挂起请示
+    }
+    return null;
+  }
+
+  async function writePendingAsk(conversationId, record) {
+    const now = Date.now();
+    const next = { ...record, at: now, expiresAt: now + PENDING_ASK_TTL_MS };
+    state.pendingAsks.set(conversationId, next);
+    const file = pendingAskFile(dataPath, conversationId);
+    try {
+      await withFileLock(file, async () => {
+        await writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+      }, { timeoutMs: 2000, staleMs: 5000 });
+    } catch {
+      // 写盘失败保留内存状态
+    }
+  }
+
+  async function clearPendingAsk(conversationId) {
+    state.pendingAsks.delete(conversationId);
+    await unlink(pendingAskFile(dataPath, conversationId)).catch(() => {});
+  }
+
+  async function settlePendingReviewAsk(conversationId, cwd, transcriptPath) {
+    if (typeof transcriptPath !== "string" || transcriptPath.length === 0) return false;
+    const pending = await readPendingAsk(conversationId);
+    if (!pending) return false;
+    const events = await readJsonLinesTail(transcriptPath);
+    const answerLabel = extractAskAnswerFromTranscript(events, pending.afterStepIndex ?? null);
+    if (!answerLabel) return false;
+    let answer = null;
+    if (pending.point === REVIEW_ASK_POINTS.RESEARCH) {
+      if (answerLabel === "联网调查") answer = REVIEW_ASK_ANSWERS.REVIEW;
+      else if (answerLabel === "不调查") answer = REVIEW_ASK_ANSWERS.SKIP;
+    } else {
+      if (answerLabel === "代理审核" || answerLabel === "代理复核" || answerLabel === "安排代理") {
+        answer = REVIEW_ASK_ANSWERS.REVIEW;
+      } else if (answerLabel === "主控自审" || answerLabel === "主控自查") {
+        answer = REVIEW_ASK_ANSWERS.SELF;
+      } else if (answerLabel === "直接推进" || answerLabel === "跳过，直接推进") {
+        answer = REVIEW_ASK_ANSWERS.SKIP;
+      }
+    }
+    if (answer !== null) {
+      const scopeKey = `session:${conversationId}${cwd ? `|cwd:${cwd}` : ""}`;
+      const { reviewAskFingerprint } = await import("../lib/review-ask.js");
+      const fingerprint = pending.fingerprint || reviewAskFingerprint({
+        point: pending.point,
+        task: pending.task,
+        scope: scopeKey,
+        candidate_summary: pending.candidate_summary,
+        conclusion_summary: pending.conclusion_summary,
+      });
+      await recordReviewAskDecision(dataPath, {
+        fingerprint,
+        point: pending.point,
+        answer,
+        task: pending.task,
+      });
+    }
+    await clearPendingAsk(conversationId);
+    return true;
   }
 
   async function handleSessionStart(payload = {}) {
@@ -773,6 +957,9 @@ export function createHookEngine(options = {}) {
     const cwd = resolveCwd(payload);
     const conversationId = payload.conversationId || "default";
     const lastUserInput = typeof payload.lastUserInput === "string" ? payload.lastUserInput : "";
+    if (typeof payload.transcriptPath === "string" && payload.transcriptPath.length > 0) {
+      await settlePendingReviewAsk(conversationId, cwd, payload.transcriptPath).catch(() => {});
+    }
     const scope = await resolveGovernanceScope(dataPath, cwd);
 
     const entry = getTurnEntry(conversationId);
@@ -1054,8 +1241,11 @@ export function createHookEngine(options = {}) {
       ? payload.modelName.trim()
       : "auto";
     const transcriptPath = typeof payload.transcriptPath === "string" ? payload.transcriptPath : null;
+    if (rawName !== "ask_question" && transcriptPath) {
+      await settlePendingReviewAsk(conversationId, cwd, transcriptPath).catch(() => {});
+    }
     const scope = await resolveGovernanceScope(dataPath, cwd);
-    const isSubagent = state.subagents.has(conversationId);
+    const isSubagent = await isKnownSubagent(conversationId);
 
     const unwrapped = unwrapLdvhToolCall(rawName, args);
     if (unwrapped !== null) {
@@ -1090,7 +1280,7 @@ export function createHookEngine(options = {}) {
               reason: "子代理仅允许创建 Pitfall（action=create），禁止修改或终态转换（25 §13）",
             };
           }
-          await experienceArming.load();
+          await experienceArming.load({ reload: true });
           const verified = experienceArming.verifyWrite({
             childSessionId: conversationId,
             projectPath: scope?.project?.path ?? cwd,
@@ -1125,8 +1315,50 @@ export function createHookEngine(options = {}) {
             overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
           };
         }
-        const events = transcriptPath ? await readJsonLinesTail(transcriptPath) : [];
-        const afterStepIndex = transcriptPath ? latestStepIndexFromTranscript(events) : null;
+        if (
+          currentGateState.pending
+          && currentGateState.pending.fingerprint === gate.fingerprint
+          && currentGateState.pending.askVerified === true
+          && transcriptPath
+        ) {
+          const events = await readJsonLinesTail(transcriptPath);
+          const transcriptAnswer = extractHumanGateAnswer(
+            {},
+            events,
+            currentGateState.pending.afterStepIndex ?? null,
+          );
+          if (transcriptAnswer === HUMAN_GATE_APPROVE_OPTION) {
+            await mutateHumanGateState(dataPath, conversationId, () => ({
+              pending: null,
+              grant: null,
+            }));
+            trustedCtx.humanApprovedViaHook = true;
+            return {
+              decision: "allow",
+              overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
+            };
+          }
+          if (transcriptAnswer === HUMAN_GATE_REJECT_OPTION) {
+            await mutateHumanGateState(dataPath, conversationId, () => ({
+              pending: null,
+              grant: null,
+            }));
+            return {
+              decision: "deny",
+              _humanGateEvent: true,
+              reason: `LDVH Human Gate：Human 已选择「${HUMAN_GATE_REJECT_OPTION}」，已终止执行「${gate.label}」。`,
+            };
+          }
+        }
+        const reuseVerifiedPending = currentGateState.pending
+          && currentGateState.pending.fingerprint === gate.fingerprint
+          && currentGateState.pending.askVerified === true;
+        const events = !reuseVerifiedPending && transcriptPath
+          ? await readJsonLinesTail(transcriptPath)
+          : [];
+        const afterStepIndex = reuseVerifiedPending
+          ? (currentGateState.pending.afterStepIndex ?? null)
+          : (transcriptPath ? latestStepIndexFromTranscript(events) : null);
         const now = Date.now();
         await mutateHumanGateState(dataPath, conversationId, () => ({
           pending: {
@@ -1138,6 +1370,10 @@ export function createHookEngine(options = {}) {
             question: gate.question,
             options: gate.options,
             afterStepIndex,
+            askVerified: reuseVerifiedPending === true,
+            ...(reuseVerifiedPending && currentGateState.pending.askVerifiedAt
+              ? { askVerifiedAt: currentGateState.pending.askVerifiedAt }
+              : {}),
             at: now,
             expiresAt: now + HUMAN_GATE_TTL_MS,
           },
@@ -1150,8 +1386,7 @@ export function createHookEngine(options = {}) {
             `LDVH Human Gate：该操作需先向 Human 呈报依据并通过 ask_question 取得确认。`,
             `待确认对象与动作：${gate.label}`,
             `请先在正文向 Human 呈报完整依据，再原样使用以下参数调用 ask_question（必须保留对象标题且仅提供 2 个选项）：`,
-            `- question: ${JSON.stringify(gate.question)}`,
-            `- options: ${JSON.stringify(gate.options)}`,
+            `- questions: ${JSON.stringify([{ question: gate.question, options: gate.options }])}`,
             `取得「${HUMAN_GATE_APPROVE_OPTION}」后直接重试本次工具调用，Hook 将自动放行。`,
           ].join("\n"),
         };
@@ -1197,17 +1432,30 @@ export function createHookEngine(options = {}) {
               reason: `LDVH Human Gate 提问守卫：options 必须恰好为 ${JSON.stringify(HUMAN_GATE_OPTIONS)}（仅 2 项）`,
             };
           }
+          await mutateHumanGateState(dataPath, conversationId, (st) => ({
+            pending: st.pending ? {
+              ...st.pending,
+              askVerified: true,
+              askVerifiedAt: Date.now(),
+            } : null,
+            grant: st.grant,
+          }));
         }
       }
       return { decision: "allow" };
     }
 
+    if (rawName === "invoke_subagent" && transcriptPath) {
+      const events = await readJsonLinesTail(transcriptPath);
+      state.pendingSubagentSpawns.set(conversationId, latestStepIndexFromTranscript(events));
+    }
+
     if (rawName === "write_file" || rawName === "edit_file") {
       const targetPath = args.Path ?? args.path;
-      if (isInsideHumanGateStateDir(targetPath, cwd, dataPath)) {
+      if (isInsideProtectedHookState(targetPath, cwd, dataPath)) {
         return {
           decision: "deny",
-          reason: "LDVH Human Gate 守卫：禁止直接修改 human-gate-state 授权票据目录",
+          reason: "LDVH Human Gate 守卫：禁止直接修改 human-gate-state 或 subagent-sessions 状态文件",
         };
       }
     }
@@ -1246,10 +1494,10 @@ export function createHookEngine(options = {}) {
       return { decision: "allow" };
     }
 
-    if (rawName === "run_command" && typeof args.CommandLine === "string" && /human-gate-state/i.test(args.CommandLine)) {
+    if (rawName === "run_command" && typeof args.CommandLine === "string" && /human-gate-state|subagent-sessions\.json/i.test(args.CommandLine)) {
       return {
         decision: "deny",
-        reason: "LDVH Human Gate 守卫：禁止通过终端命令访问或篡改 human-gate-state 授权票据",
+        reason: "LDVH Human Gate 守卫：禁止通过终端命令访问或篡改 human-gate-state 或 subagent-sessions 状态文件",
       };
     }
 
@@ -1347,24 +1595,34 @@ export function createHookEngine(options = {}) {
       if (subagentType === "ldvh-experience-recorder") {
         entry.calledExperienceAction = true;
       }
-      const childId = typeof args.conversationId === "string" && args.conversationId.length > 0
+      const afterStepIndex = state.pendingSubagentSpawns.get(conversationId) ?? null;
+      state.pendingSubagentSpawns.delete(conversationId);
+      let childId = typeof args.conversationId === "string" && args.conversationId.length > 0
         ? args.conversationId
-        : extractSubagentIdFromTranscript(await readJsonLinesTail(transcriptPath));
+        : null;
+      if (!childId && transcriptPath) {
+        childId = extractSubagentIdFromTranscript(await readJsonLinesTail(transcriptPath), afterStepIndex);
+        if (!childId) {
+          await new Promise((r) => setTimeout(r, 80));
+          childId = extractSubagentIdFromTranscript(await readJsonLinesTail(transcriptPath), afterStepIndex);
+        }
+      }
       if (childId) {
         const scope = await resolveGovernanceScope(dataPath, cwd);
-        state.subagents.set(childId, {
+        await registerSubagentSession(childId, {
           parentId: conversationId,
           startedAt: new Date().toISOString(),
           scopeState: scope.state,
           conclusion: null,
         });
         if (scope.state === "governed" && scope.project?.path) {
-          await experienceArming.load();
+          await experienceArming.load({ reload: true });
           experienceArming.bindForChild({
             parentSessionId: conversationId,
             childSessionId: childId,
             projectPath: scope.project.path,
           });
+          await experienceArming.flush();
         }
       }
       return {};
@@ -1380,7 +1638,7 @@ export function createHookEngine(options = {}) {
         entry.calledPostWorkAsk = true;
       }
       if (toolArgs.human_requested === true || (typeof toolArgs.record_decision === "string" && toolArgs.record_decision.length > 0)) {
-        state.pendingAsks.delete(conversationId);
+        await clearPendingAsk(conversationId);
         return {};
       }
       const point = ldvhName === "ldvh_research_consult" || toolArgs.point === REVIEW_ASK_POINTS.RESEARCH
@@ -1394,13 +1652,15 @@ export function createHookEngine(options = {}) {
           keywords: toolArgs.keywords,
         })
         : (toolArgs.task ?? "");
-      state.pendingAsks.set(conversationId, {
+      const events = transcriptPath ? await readJsonLinesTail(transcriptPath) : [];
+      const afterStepIndex = transcriptPath ? latestStepIndexFromTranscript(events) : null;
+      await writePendingAsk(conversationId, {
         point,
         task,
         candidate_summary: toolArgs.candidate_summary,
         conclusion_summary: toolArgs.conclusion_summary,
         fingerprint: payload?.toolResult?.fingerprint ?? null,
-        at: Date.now(),
+        afterStepIndex,
       });
       return {};
     }
@@ -1432,45 +1692,11 @@ export function createHookEngine(options = {}) {
           await mutateHumanGateState(dataPath, conversationId, () => ({ pending: null, grant: null }));
         }
       }
-      const pending = state.pendingAsks.get(conversationId);
-      if (pending && transcriptPath) {
-        const events = await readJsonLinesTail(transcriptPath);
-        const answerLabel = extractAskAnswerFromTranscript(events);
-        if (answerLabel) {
-          let answer = null;
-          if (pending.point === REVIEW_ASK_POINTS.RESEARCH) {
-            if (answerLabel === "联网调查") {
-              answer = REVIEW_ASK_ANSWERS.REVIEW;
-            } else if (answerLabel === "不调查") {
-              answer = REVIEW_ASK_ANSWERS.SKIP;
-            }
-          } else {
-            if (answerLabel === "代理审核" || answerLabel === "代理复核" || answerLabel === "安排代理") {
-              answer = REVIEW_ASK_ANSWERS.REVIEW;
-            } else if (answerLabel === "主控自审" || answerLabel === "主控自查") {
-              answer = REVIEW_ASK_ANSWERS.SELF;
-            } else if (answerLabel === "直接推进" || answerLabel === "跳过，直接推进") {
-              answer = REVIEW_ASK_ANSWERS.SKIP;
-            }
-          }
-          if (answer !== null) {
-            const scopeKey = `session:${conversationId}${cwd ? `|cwd:${cwd}` : ""}`;
-            const { reviewAskFingerprint } = await import("../lib/review-ask.js");
-            const fingerprint = pending.fingerprint || reviewAskFingerprint({
-              point: pending.point,
-              task: pending.task,
-              scope: scopeKey,
-              candidate_summary: pending.candidate_summary,
-              conclusion_summary: pending.conclusion_summary,
-            });
-            await recordReviewAskDecision(dataPath, {
-              fingerprint,
-              point: pending.point,
-              answer,
-              task: pending.task,
-            });
-          }
-          state.pendingAsks.delete(conversationId);
+      if (transcriptPath) {
+        const settled = await settlePendingReviewAsk(conversationId, cwd, transcriptPath);
+        if (!settled) {
+          await new Promise((r) => setTimeout(r, 80));
+          await settlePendingReviewAsk(conversationId, cwd, transcriptPath);
         }
       }
       return {};
@@ -1499,7 +1725,7 @@ export function createHookEngine(options = {}) {
     }
 
     if (scope.state !== "governed") return { decision: "allow" };
-    if (state.subagents.has(conversationId)) return { decision: "allow" };
+    if (await isKnownSubagent(conversationId)) return { decision: "allow" };
     if (payload.continuationActive === true) return { decision: "allow" };
     if (payload.terminationReason && payload.terminationReason !== "NO_TOOL_CALL") {
       return { decision: "allow" };

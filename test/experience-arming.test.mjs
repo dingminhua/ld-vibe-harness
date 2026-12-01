@@ -103,3 +103,27 @@ test("两个实例并发写账：不得丢条目（锁与串行链各管一层�
     assert.deepEqual(ids, ["p-a", "p-b"], "两条授权都必须留在账上");
   });
 });
+
+test("load({ reload: true }) 刷新常驻实例缓存，且 flush() 确保 bindForChild 落盘后再校验", async () => {
+  await withTemp("arm-reload.", async (base) => {
+    const home = join(base, "home");
+    const daemonArming = createExperienceArming({ dshHomePath: dshHome(home) });
+    await daemonArming.load();
+    assert.equal(daemonArming.verifyWrite({ childSessionId: "c-reload", projectPath: "/repo" }).ok, false);
+
+    const mcpArming = createExperienceArming({ dshHomePath: dshHome(home) });
+    await mcpArming.arm({ parentSessionId: "p-reload", projectPath: "/repo", purpose: "跨进程同步" });
+
+    // 未传 reload 时常驻实例仍保留旧缓存；传 reload: true 后立即可绑定并 flush 落盘
+    assert.equal(daemonArming.bindForChild({ parentSessionId: "p-reload", childSessionId: "c-reload", projectPath: "/repo" }).ok, false);
+    await daemonArming.load({ reload: true });
+    const bound = daemonArming.bindForChild({ parentSessionId: "p-reload", childSessionId: "c-reload", projectPath: "/repo" });
+    assert.equal(bound.ok, true);
+    await daemonArming.flush();
+
+    const thirdInstance = createExperienceArming({ dshHomePath: dshHome(home) });
+    await thirdInstance.load();
+    const verified = thirdInstance.verifyWrite({ childSessionId: "c-reload", projectPath: "/repo" });
+    assert.equal(verified.ok, true, "flush 后第三实例必须立即验签通过");
+  });
+});
