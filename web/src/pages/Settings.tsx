@@ -401,13 +401,13 @@ export default function Settings() {
 
   const switchItems: Array<{
     key: keyof PluginSettings;
-    group: 'agent' | 'review';
+    group: 'experience' | 'review';
     title: string;
     desc: string;
   }> = [
     {
       key: 'experienceAccumulationEnabled',
-      group: 'agent',
+      group: 'experience',
       title: isEn ? 'Experience accumulation (Pitfalls)' : '积累经验（Pitfall 沉淀）',
       desc: isEn
         ? 'Allow delegated experience recorder or main agent to persist reusable pitfalls.'
@@ -482,13 +482,13 @@ export default function Settings() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-6">
       <div className="mb-2">
         <h1 className="ldvh-page-title">{isEn ? 'Settings & Governed Projects' : '设置与管辖项目'}</h1>
         <p className="ldvh-page-subtitle mt-1">
           {isEn
-            ? 'Configure LDVH recall budget, agent gates, and manage local Git repositories under governance.'
-            : '配置 LDVH 召回预算、代理与把关请示开关，并集中管理受管辖的本地 Git 仓库。'}
+            ? 'Configure LDVH recall budget, experience accumulation, review gates, and manage local Git repositories under governance.'
+            : '配置 LDVH 自主召回预算、经验积累与把关请示开关，并集中管理受管辖的本地 Git 仓库。'}
         </p>
       </div>
 
@@ -515,11 +515,11 @@ export default function Settings() {
               {isEn ? 'Served by LDVH local service.' : '由 LDVH 本地服务承载。'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-ldvh-border bg-ldvh-bg px-3 py-1.5 text-xs font-medium text-ldvh-text-secondary hover:text-ldvh-text-primary"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-ldvh-border bg-ldvh-bg px-3 py-1.5 text-xs font-medium text-ldvh-text-secondary hover:text-ldvh-text-primary"
             >
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
               {isEn ? 'Refresh' : '刷新'}
@@ -527,7 +527,7 @@ export default function Settings() {
             <button
               type="button"
               onClick={() => void copyText('main', effectiveWebUrl)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-ldvh-border bg-ldvh-bg px-3 py-1.5 text-xs font-medium text-ldvh-text-secondary hover:text-ldvh-text-primary"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-ldvh-border bg-ldvh-bg px-3 py-1.5 text-xs font-medium text-ldvh-text-secondary hover:text-ldvh-text-primary"
             >
               <Copy size={13} />
               {copiedKey === 'main' ? (isEn ? 'Copied' : '已复制') : (isEn ? 'Copy URL' : '复制地址')}
@@ -536,7 +536,7 @@ export default function Settings() {
               href={effectiveWebUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md bg-ldvh-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-ldvh-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
             >
               <ExternalLink size={13} />
               {isEn ? 'Open in Browser' : '在浏览器打开'}
@@ -544,17 +544,17 @@ export default function Settings() {
           </div>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-md border border-ldvh-border/60 bg-ldvh-bg/60 px-3 py-2">
+          <div className="min-w-0 rounded-md border border-ldvh-border/60 bg-ldvh-bg/60 px-3 py-2">
             <div className="ldvh-caption">{isEn ? 'Web URL' : 'Web 地址'}</div>
             <div className="ldvh-meta-primary mt-0.5 truncate">{effectiveWebUrl}</div>
           </div>
-          <div className="rounded-md border border-ldvh-border/60 bg-ldvh-bg/60 px-3 py-2">
+          <div className="min-w-0 rounded-md border border-ldvh-border/60 bg-ldvh-bg/60 px-3 py-2">
             <div className="ldvh-caption">{isEn ? 'Plugin Data Directory' : '插件数据目录'}</div>
             <div className="ldvh-meta-primary mt-0.5 truncate" title={runtime.dataDir}>
               {runtime.dataDir || '—'}
             </div>
           </div>
-          <div className="rounded-md border border-ldvh-border/60 bg-ldvh-bg/60 px-3 py-2">
+          <div className="min-w-0 rounded-md border border-ldvh-border/60 bg-ldvh-bg/60 px-3 py-2">
             <div className="ldvh-caption">{isEn ? 'Daemon PID / Port' : '守护进程 PID / 端口'}</div>
             <div className="ldvh-meta-primary mt-0.5">
               {runtime.pid ?? '—'} / {runtime.port ?? '—'} {runtime.listenHost ? `(${runtime.listenHost})` : ''}
@@ -571,14 +571,14 @@ export default function Settings() {
                     href={lanUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="ldvh-meta-primary truncate text-ldvh-accent hover:underline"
+                    className="ldvh-meta-primary min-w-0 max-w-full truncate text-ldvh-accent hover:underline"
                   >
                     {lanUrl}
                   </a>
                   <button
                     type="button"
                     onClick={() => void copyText(lanUrl, lanUrl)}
-                    className="inline-flex items-center gap-1 rounded border border-ldvh-border bg-ldvh-panel px-2 py-0.5 text-[11px] text-ldvh-text-secondary hover:text-ldvh-text-primary"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2 py-0.5 text-[11px] text-ldvh-text-secondary hover:text-ldvh-text-primary"
                   >
                     <Copy size={11} />
                     {copiedKey === lanUrl ? (isEn ? 'Copied' : '已复制') : (isEn ? 'Copy' : '复制')}
@@ -590,13 +590,13 @@ export default function Settings() {
         )}
       </section>
 
-      {/* 2. 召回预算与代理辅助 */}
+      {/* 2. 自主召回预算 */}
       <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
-        <h2 className="ldvh-section-title">{isEn ? 'Recall Budget & Agent Assistance' : '召回预算与代理辅助'}</h2>
+        <h2 className="ldvh-section-title">{isEn ? 'Recall Budget' : '自主召回预算'}</h2>
         <p className="ldvh-caption mt-0.5">
           {isEn
-            ? 'Control maximum context size injected by PreInvocation hook and agent learning behavior.'
-            : '控制每轮对话自主召回注入的上下文上限（KB）及代理经验积累能力。'}
+            ? 'Control the maximum context size (KB) injected by the PreInvocation hook each turn.'
+            : '控制每轮对话自主召回注入的上下文上限（KB）。'}
         </p>
 
         <div className="mt-4">
@@ -610,7 +610,7 @@ export default function Settings() {
                   type="button"
                   disabled={savingKey === 'injectionBudgetTier' || loading}
                   onClick={() => void updateSettings('injectionBudgetTier', { injectionBudgetTier: tier })}
-                  className={`rounded-md border px-3.5 py-1.5 font-mono text-xs font-medium transition-colors ${
+                  className={`whitespace-nowrap rounded-md border px-3.5 py-1.5 font-mono text-xs font-medium transition-colors ${
                     active
                       ? 'border-ldvh-accent bg-ldvh-accent/15 text-ldvh-accent'
                       : 'border-ldvh-border bg-ldvh-bg text-ldvh-text-secondary hover:text-ldvh-text-primary'
@@ -622,13 +622,23 @@ export default function Settings() {
             })}
           </div>
         </div>
+      </section>
+
+      {/* 3. 经验积累 */}
+      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
+        <h2 className="ldvh-section-title">{isEn ? 'Experience Accumulation' : '经验积累'}</h2>
+        <p className="ldvh-caption mt-0.5">
+          {isEn
+            ? 'Control whether agents persist verified pitfalls and recurring workarounds into ldvh-base/pitfalls/.'
+            : '控制是否允许主控或授权的经验记录子代理将已验证的排障踩坑与反复卡点沉淀为 Pitfall 经验。'}
+        </p>
 
         <div className="mt-4 flex flex-col gap-2.5">
-          {switchItems.filter((item) => item.group === 'agent').map(renderToggleRow)}
+          {switchItems.filter((item) => item.group === 'experience').map(renderToggleRow)}
         </div>
       </section>
 
-      {/* 3. 把关请示与审查开关 */}
+      {/* 4. 把关请示与审查开关 */}
       <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
         <h2 className="ldvh-section-title">{isEn ? 'Human Review Gates' : '把关请示与审查开关'}</h2>
         <p className="ldvh-caption mt-0.5">
@@ -641,10 +651,10 @@ export default function Settings() {
         </div>
       </section>
 
-      {/* 4. 管辖项目管理 */}
+      {/* 5. 管辖项目管理 */}
       <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
-        <div className="flex items-center justify-between gap-2">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
             <h2 className="ldvh-section-title">{isEn ? 'Governed Projects & Git Gate' : '管辖项目与 Git Gate 管理'}</h2>
             <p className="ldvh-caption mt-0.5">
               {isEn
@@ -652,7 +662,7 @@ export default function Settings() {
                 : '登记本地 Git 仓库根目录、检查 ldvh-base/ 与 Git Gate Hook 状态，并可设置项目色标。'}
             </p>
           </div>
-          <span className="ldvh-meta">
+          <span className="ldvh-meta shrink-0 whitespace-nowrap">
             {isEn ? `${projects.length} registered` : `共 ${projects.length} 个项目`}
           </span>
         </div>
@@ -668,7 +678,7 @@ export default function Settings() {
               <label className="ldvh-caption block mb-1">
                 {isEn ? 'Local Git Repository Root (Absolute Path)' : '本地 Git 仓库根目录（绝对路径）'}
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   value={newPath}
@@ -678,7 +688,7 @@ export default function Settings() {
                       ? (isEn ? 'e.g. D:\\Projects\\my-repo' : '例如：D:\\Projects\\my-repo')
                       : (isEn ? 'e.g. /Users/you/Projects/my-repo' : '例如：/Users/you/Projects/my-repo')
                   }
-                  className="min-w-0 flex-1 rounded-md border border-ldvh-border bg-ldvh-panel px-3 py-1.5 font-mono text-xs text-ldvh-text-primary focus:border-ldvh-accent focus:outline-none"
+                  className="min-w-[min(100%,14rem)] flex-1 rounded-md border border-ldvh-border bg-ldvh-panel px-3 py-1.5 font-mono text-xs text-ldvh-text-primary focus:border-ldvh-accent focus:outline-none"
                 />
                 <button
                   type="button"
@@ -721,7 +731,7 @@ export default function Settings() {
             >
               {isEn ? 'Register & Install Hook' : '登记并安装 Git Hook'}
             </button>
-            {inspectSummary && <span className="ldvh-meta text-emerald-600 dark:text-emerald-300">{inspectSummary}</span>}
+            {inspectSummary && <span className="ldvh-meta min-w-0 break-words text-emerald-600 dark:text-emerald-300">{inspectSummary}</span>}
           </div>
         </div>
 
@@ -743,22 +753,22 @@ export default function Settings() {
                   className="flex flex-col gap-3 rounded-md border border-ldvh-border bg-ldvh-bg/50 p-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-[min(100%,18rem)] max-w-full flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className="inline-block h-2.5 w-2.5 rounded-full"
+                          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{ backgroundColor: project.color ? projectColorVar(project.color as ProjectColorKey) : 'rgb(var(--ldvh-accent))' }}
                         />
-                        <span className="ldvh-card-title text-sm font-semibold">{project.id}</span>
+                        <span className="ldvh-card-title break-all text-sm font-semibold">{project.id}</span>
                         {isDefault && (
-                          <span className="rounded border border-ldvh-accent/40 bg-ldvh-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-ldvh-accent">
+                          <span className="shrink-0 whitespace-nowrap rounded border border-ldvh-accent/40 bg-ldvh-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-ldvh-accent">
                             {isEn ? 'Default' : '默认'}
                           </span>
                         )}
-                        <span className="ldvh-meta rounded border border-ldvh-border px-1.5 py-0.5">
+                        <span className="ldvh-meta shrink-0 whitespace-nowrap rounded border border-ldvh-border px-1.5 py-0.5">
                           fact: {factState}
                         </span>
-                        <span className="ldvh-meta rounded border border-ldvh-border px-1.5 py-0.5">
+                        <span className="ldvh-meta shrink-0 whitespace-nowrap rounded border border-ldvh-border px-1.5 py-0.5">
                           hook: {hookState}
                         </span>
                       </div>
@@ -766,16 +776,16 @@ export default function Settings() {
                         {project.path}
                       </div>
                       {project.status?.error?.message && (
-                        <div className="mt-1 text-xs text-rose-500">{project.status.error.message}</div>
+                        <div className="mt-1 break-words text-xs text-rose-500">{project.status.error.message}</div>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex max-w-full flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleProjectInspect(project)}
-                        className="rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-primary hover:border-ldvh-accent/50 disabled:opacity-50"
+                        className="whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-primary hover:border-ldvh-accent/50 disabled:opacity-50"
                       >
                         {isEn ? 'Inspect' : '检查'}
                       </button>
@@ -783,16 +793,16 @@ export default function Settings() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleProjectInstallHook(project)}
-                        className="inline-flex items-center gap-1 rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-primary hover:border-ldvh-accent/50 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-primary hover:border-ldvh-accent/50 disabled:opacity-50"
                       >
-                        <Wrench size={12} />
+                        <Wrench size={12} className="shrink-0" />
                         {isEn ? 'Install / Repair Hook' : '安装 / 修复 Hook'}
                       </button>
                       <button
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleUninstallHook(project)}
-                        className="rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-secondary hover:text-ldvh-text-primary disabled:opacity-50"
+                        className="whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-secondary hover:text-ldvh-text-primary disabled:opacity-50"
                       >
                         {isEn ? 'Uninstall Hook' : '卸载 Hook'}
                       </button>
@@ -800,9 +810,9 @@ export default function Settings() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleUnregister(project)}
-                        className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
                       >
-                        <Trash2 size={12} />
+                        <Trash2 size={12} className="shrink-0" />
                         {isEn ? 'Unregister' : '取消管辖'}
                       </button>
                     </div>
@@ -810,7 +820,7 @@ export default function Settings() {
 
                   {/* 项目色标 */}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="ldvh-caption mr-1">{isEn ? 'Color:' : '颜色：'}</span>
+                    <span className="ldvh-caption mr-1 shrink-0 whitespace-nowrap">{isEn ? 'Color:' : '颜色：'}</span>
                     {PROJECT_COLOR_KEYS.map((colorKey) => {
                       const active = project.color === colorKey;
                       return (
@@ -821,7 +831,7 @@ export default function Settings() {
                           title={colorKey}
                           aria-label={`${project.id} ${colorKey}`}
                           onClick={() => void handleColorChange(project, active ? null : colorKey)}
-                          className={`h-4 w-4 rounded-full transition-transform ${
+                          className={`h-4 w-4 shrink-0 rounded-full transition-transform ${
                             active ? 'scale-110 ring-2 ring-ldvh-text-primary ring-offset-1 ring-offset-ldvh-bg' : 'opacity-70 hover:opacity-100'
                           }`}
                           style={{ backgroundColor: projectColorVar(colorKey) }}

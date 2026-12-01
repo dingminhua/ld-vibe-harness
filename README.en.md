@@ -37,7 +37,7 @@ LDVH puts a harness on the AI. Goals, ideas, norms, and lessons become **structu
 
 | Host | Integration | MCP tools | Hook injection | Human Gate | Sub-agent review | Embedded dashboard |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅ (direct & `call_mcp_tool`) | Hook `force_ask` | ✅ | ✅ (local + remote self-contained MCP App) |
+| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅ (direct & `call_mcp_tool`) | Hook-verified 2-option Human Gate (`ask_question`) | ✅ | ✅ (local + remote self-contained MCP App) |
 | Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | `human_confirmed` / Web / CLI | — | browser |
 | DSH | `adapters/dsh` (Cordis plugin) | ✅ | — | Embedded UI | ✅ | ✅ |
 | Claude Code | `.claude-plugin/plugin.json` (reserved) | ✅ | — | `human_confirmed` / Web / CLI | — | browser |
@@ -48,13 +48,13 @@ All hosts share one data directory, **`~/.ldvh`** by default, so a goal recorded
 
 ## Six business systems
 
-Goal planning · Intent capture · Dual-source recall · Gate consultation (pre-action review, post-work review, internal lookup before asking to search the web) · Research absorption · Experience accumulation.
+Goal planning (Goal) · Intent capture (Intent) · Dual-source recall (lightweight candidate index within budget, always-on Goal anchor, in-turn path-context reminders, progressive section read) · Gate consultation (unified prompt titles: 3-option pre-action/post-work review, 2-option web research consult after internal lookup) · Research absorption (controller-led verification & three-state Report, with optional `ldvh-researcher` helper) · Experience accumulation (verified pitfalls & recurring workarounds recorded asynchronously as `Pitfall`).
 
 Four lines of defence: self-check → mechanical verification (controlled writes, read-back, Git Gate) → optional agent review → optional agent re-check.
 
 ## Quick start
 
-Requires Node.js ≥ 22.15.
+Requires Node.js ≥ 22.15 (npm tarball already ships prebuilt `web/dist`, `web/api-js`, `web/shared-js`, and `lib/*.bundle.json`; running from a git clone builds the dashboard first).
 
 ```bash
 git clone https://github.com/dingminhua/ld-vibe-harness.git
@@ -72,27 +72,28 @@ Without `--apply`, `host setup` is a dry run.
 
 ## Web dashboard
 
-- **Local, LAN & Remote**: The daemon listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`. The Antigravity MCP App (`ui://ldvh/app.html`) is bundled as a self-contained single HTML file tunneling API calls via `ldvh_app_api_proxy`, so it works cleanly even on remote `antigravity.google.com`.
-- **Pages**: Focus (project/branch switcher), 5 fact-type views, Directory, Changes, Commits, Diagnostics (`~/.ldvh/ldvh/gate-events.jsonl`), Settings (native OS folder picker & review/assist toggles), and a redesigned 5-chapter Help guide (`/help`).
+- **Local, LAN & Remote**: The daemon listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`. The Antigravity MCP App (`ui://ldvh/app.html`) is bundled as a self-contained single HTML file tunneling API calls via `ldvh_app_api_proxy`, so it works cleanly even on remote `antigravity.google.com`, with hot-reload and self-healing on sync/shutdown.
+- **Pages**: Focus (project/branch switcher, Goal, Intent health, recent activity), 5 fact-type views, Directory, Changes, Commits, Diagnostics (single unified ledger view reading `~/.ldvh/ldvh/gate-events.jsonl` across MCP / Hook / CLI / Git Gate, separating errors from pending gates), Settings (separate Recall Budget `10–50 KB` and Experience Accumulation cards, review gate switches, native OS folder picker, narrow-width responsive project cards), and a 5-chapter Help guide (`/help`).
 - **Prebuilt API**: `pnpm run build:dsh` outputs precompiled `web/api-js` and `web/shared-js` for instant startup.
 
-| Focus Overview (Goal / Intents / Recent Activity) | Structured Facts Board (5 Fact Types) |
+| Focus Overview (Goal / Intent Health / Recent Activity) | Structured Facts Board (5 Fact Types) |
 | :---: | :---: |
 | ![Focus Overview](docs/screenshots/01-focus.png) | ![Structured Facts Board](docs/screenshots/02-facts.png) |
-| **Diagnostics & Gate Events** | **5-Chapter Interactive Help Guide** |
+| **Diagnostics & 4-Channel Event Ledger** | **5-Chapter Interactive Help Guide** |
 | ![Diagnostics](docs/screenshots/03-diagnostics.png) | ![Help Guide](docs/screenshots/04-help.png) |
 
 ## Controlled commits & unified signing
 
-- Exposes **26 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`. Runtime recall uses bundled `plugin-specs/*.yaml` (`specs/` stays in the git repo only and is excluded from the npm tarball).
+- Exposes **26 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`. Runtime recall uses **16 bundled `plugin-specs/*.yaml`** (`specs/` stays in the git repo only and is excluded from the npm tarball).
 - In governed repos, AI-initiated commits query `ldvh_session_signature` and attach `LDVH-Provider` / `LDVH-Model` trailers, while Git Gate only enforces strict checks when `ldvh-base/`, `specs/`, or `plugin-specs/` are staged (leaving manual human commits and `git merge` unhindered).
-- **Terminology**: v2 standardized `Intent` (replacing `Spark`) and removed the `Milestone` layer, converging ongoing work items into `Intent`; see the Help page's Verify & FAQ chapter for legacy repo migration steps.
+- **Terminology**: v2 standardized `Intent` (replacing `Spark`) and removed both `Milestone` and `Friction` (legacy folders are ignored harmlessly; ongoing work converges into `Intent` and recurring workarounds are persisted as `Pitfall`); see the Help page's Verify & FAQ chapter for legacy repo migration steps.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) and [CHANGELOG.md](CHANGELOG.md). Legacy code lives on the `backup/main-legacy` branch.
 
 ## Development
 
 ```bash
+npm run check   # runs build:bundles + lint + build:web + check:pii + test
 npm run lint
 npm test
 ```

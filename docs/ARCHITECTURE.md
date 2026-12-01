@@ -1,6 +1,6 @@
-# LDVH 架构说明：核心价值、单核多壳与 v0.1.0 重构
+# LDVH 架构说明：核心价值、单核多壳与运行期规范
 
-> 本文是 `ld-vibe-harness` v0.1.0 的设计落盘，回答三个问题：LDVH 的价值是什么、哪些部分与宿主无关、本轮删了什么又补了什么。元规范以 `specs/00-理念与构成.md` 为准，本文不新增规则。
+> 本文是 `ld-vibe-harness` 当前架构的工程说明，回答三个问题：LDVH 的价值是什么、哪些部分与宿主无关、五类事实模型与运行期规范如何组织。元规范以 `specs/00-理念与构成.md`（随包运行期载体 `plugin-specs/ldvh-root.yaml`）为准，本文不新增规则。
 
 **LD Vibe Harness** 是 LaoDing 基于长期 AI 协作开发经验所作的一种探索，为 Human 与 AI 协同推进长期项目提供清晰边界、可靠依据和可复用的经验、规则与能力，帮助工作持续接续，并为项目在实际积累中逐步变得更稳定、更可控、更高效创造条件，简称为 **LDVH**。
 
@@ -22,23 +22,23 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 
 1. **目标规划**：Goal 承载项目长期目标陈述与达成边界。
 2. **意图记录**：Intent 承接项目跨行动要推进的事情与待决方向线。
-3. **双源召回**：每轮动手前，从规范源与事实源召回相关候选并注入上下文。
-4. **把关请示**：行动前问是否安排代理审核计划；收口前问是否安排代理复核结果；遇到不掌握的外部信息，先查内部再请示是否联网调查。
-5. **调研吸收**：主控先内查再联网取证，输出三态结论并按需沉淀报告。
-6. **经验积累**：踩坑与反复卡点规避沉淀为 Pitfall，由后台代理异步记录（`ldvh-experience-recorder`）。
+3. **双源召回**：每轮动手前，按预算从运行期规范源（`plugin-specs/`）与事实源（`ldvh-base/`）召回轻量候选索引并注入上下文（附常驻 Goal 锚点与同回合路径上下文增量提醒），支持按节渐进式精读。
+4. **把关请示**：统一三类提请题面格式——行动前问是否安排代理审核计划、收口前问是否安排代理复核结果（三选一）；遇到不掌握的外部信息，先查内部事实源再二选一请示是否联网调查（人主动要求时不重复请示）。
+5. **调研吸收**：主控先内查再亲自联网取证（可选派发 `ldvh-researcher` 局部辅助），输出三态结论与逐字锚点并按需沉淀 Report。
+6. **经验积累**：已验证失败机制与反复卡点有效临时规避统一沉淀为 Pitfall，由后台代理异步记录（`ldvh-experience-recorder`）。
 
 ### 1.2 四种交付方式
 
 | 交付方式 | 本仓库承载 |
 | :--- | :--- |
 | AI 工作引导 | `rules/AGENTS.md`、`skills/`、`PreInvocation` 注入文本、`agents/` |
-| 确定性工具 | `server/mcp-server.js` 暴露的 30 个模型可见 MCP 工具（另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
-| Web 呈现 | `web/` 看板（含 5 章节帮助手册 `/help`、跨平台原生目录选择设置页 `/settings`），经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` |
-| Git 机械守护 | 受管辖仓库内的 `commit-msg` / `pre-commit` Git Gate（仅强拦触及 `ldvh-base/` 或 `specs/` 的受控提交；AI 发起的所有提交按温和引导统一附带 `LDVH-Provider` / `LDVH-Model` 签名） |
+| 确定性工具 | `server/mcp-server.js` 暴露的 **26 个**模型可见 MCP 工具（另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
+| Web 呈现 | `web/` 看板（含 5 章节帮助手册 `/help`、单页四渠道诊断页 `/diagnostics`、独立「自主召回预算」与「经验积累」卡片及窄宽自适应设置页 `/settings`），经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包（`< 1.5 MiB` 守卫）并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` 并支持热重载与自愈 |
+| Git 机械守护 | 受管辖仓库内的 `commit-msg` / `pre-commit` Git Gate（仅强拦触及 `ldvh-base/`、`specs/` 或 `plugin-specs/` 的受控提交；AI 发起的所有提交按温和引导统一附带 `LDVH-Provider` / `LDVH-Model` 签名） |
 
 ### 1.3 四层防线
 
-主控自查 → 机械校验（受控写入、写后回读、Git Gate 终闸）→ 可选独立代理审核（动手前挑刺）→ 可选独立代理复核（收口前核证）。高风险写入（登记/取消管辖、Intent/Norm 创建与终态）始终走 Hook 验签 Human Gate（2 选项 `ask_question` 确认）人工门禁。
+主控自查 → 机械校验（受控写入、写后回读、Git Gate 终闸）→ 可选独立代理审核（动手前挑刺）→ 可选独立代理复核（收口前核证）。高风险写入（登记/取消管辖、Intent/Norm 创建与终态）始终走 Hook 验签 Human Gate（2 选项中文审批，统一题面 `LDVH Human Gate - 是否<动作>：<对象>？`）人工门禁。
 
 ## 2. 单核多壳：哪些通用，哪些要按宿主包装
 
@@ -48,12 +48,13 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 
 | 目录 | 内容 |
 | :--- | :--- |
-| `lib/` | 六类事实对象读写与 CAS、Git Gate、双源召回、经验授权、事件账 `gate-events.js` |
+| `lib/` | 五类事实对象（Goal、Intent、Norm、Report、Pitfall）读写与 CAS、渐进式精读、Git Gate、双源召回（含同义词补漏与路径上下文提醒）、经验授权、事件账 `gate-events.js`、运行期 bundle |
+| `plugin-specs/` | 随 npm 包内置的 **16 份**运行期结构化规范 YAML（构建期生成 `lib/*.bundle.json`） |
 | `server/mcp-server.js` | 标准 MCP（stdio）服务，任何支持 MCP 的宿主都可直接挂载 |
-| `server/local-daemon.js` | 本地/局域网 HTTP 守护服务：Web SPA、设置 API、管辖 API |
-| `web/` | React 看板与 Express 业务接口，任何浏览器可直接访问 |
+| `server/local-daemon.js` | 本地/局域网 HTTP 守护服务：Web SPA、设置 API、管辖 API（支持 `/admin/reload-web` 热重载） |
+| `web/` | React 看板与 Express 业务接口（含预编译 `web/api-js` 与 `web/shared-js`），任何浏览器可直接访问 |
 | `cli/` | 独立命令行 |
-| `specs/` `skills/` `agents/` | 规范原文与按需加载的操作指引 |
+| `specs/` `skills/` `agents/` | 开发期完整规范原文（不随 npm 包分发）与按需加载的操作指引 |
 
 ### 2.2 宿主薄适配层（约一成）
 
@@ -61,7 +62,7 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 
 | 宿主 | 清单 | 适配点 |
 | :--- | :--- | :--- |
-| Antigravity | `plugin.json`、`mcp_config.json`、`hooks.json`、`rules/AGENTS.md` | Hook 载荷翻译（`hooks/*.mjs`，同时兼容直连工具与懒加载 `call_mcp_tool` / `mcp_tool` 解包及 `overwrite.Arguments._ldvh_context` 注入）、会话签名、`SessionStart` / `PreInvocation` 记账入 `gate-events.jsonl`、MCP App 内嵌看板；安装器同步到 `~/.gemini/config/plugins/ldvh`（必须是真实目录，Junction 会被加载器跳过） |
+| Antigravity | `plugin.json`、`mcp_config.json`、`hooks.json`、`rules/AGENTS.md` | Hook 载荷翻译（`hooks/*.mjs`，同时兼容直连工具与懒加载 `call_mcp_tool` / `mcp_tool` 解包及 `overwrite.Arguments._ldvh_context` 注入）、会话签名、`SessionStart` / `PreInvocation` / `PostToolUse` 记账入 `gate-events.jsonl`、MCP App 内嵌看板；安装器同步到 `~/.gemini/config/plugins/ldvh`（必须是真实目录，Junction 会被加载器跳过） |
 | Codex | `.codex-plugin/plugin.json`、`.mcp.json`、`skills/` | 无 Hook 与子代理接口，三把关退化为按 skills 自觉执行；安装器可把 `[mcp_servers.ldvh]`（绝对路径）写入 `~/.codex/config.toml` |
 | DSH | `adapters/dsh/{package.json,cordis.patch.yml,index.js}` | Cordis 插件：注册核心工具、装宿主接缝、挂载 `/ldvh/api` 与 `/ldvh` |
 | Claude Code（预留） | `.claude-plugin/plugin.json`，复用 `.mcp.json` | 暂无专用适配代码 |
@@ -84,28 +85,28 @@ ldvh host setup   --host <antigravity|codex|dsh> [--apply] [--target PATH]
 
 ### 2.3 能力的可移植程度
 
-- **完全通用**：六类事实源、Git Gate、CLI、Web 看板、MCP 工具。
+- **完全通用**：五类事实源、Git Gate、CLI、Web 看板、MCP 工具。
 - **依赖宿主 Hook**：自主召回注入、Hook 验签 Human Gate 门禁、文件版本守卫。宿主若没有等价 Hook，这几项会降级为“靠 AI 自觉按 Skill 调用”，机械保障变弱。
 - **依赖宿主子代理**：三把关与经验记录需要宿主能派独立子代理；没有则只能由主控自查。
 
-## 3. 本轮重构：三保留、三清理、五打通
+## 3. 架构演进：核心保留、历史清理与机制打通
 
-### 3.1 三保留
+### 3.1 核心保留
 
-1. 六类事实对象 + CAS 并发保护 + Git Gate 终闸。
+1. 五类事实对象（Goal、Intent、Norm、Report、Pitfall）+ CAS 并发保护 + Git Gate 终闸。
 2. 高风险写入 Hook 验签 Human Gate 门禁 + 三处把关请示。
-3. 经验后台代理记录通道。
+3. 经验后台代理记录通道（`ldvh-experience-recorder`）。
 
-### 3.2 三清理（已移除的历史包袱）
+### 3.2 已清理的历史包袱
 
-1. 删除 `ldvh_probe_host_automation`、`ldvh_inspect_loaded_modules`、`ldvh_collect_subagent_results` 三个工具，工具总数由 38 降至 35（后续新增只读工具 `ldvh_session_signature` 为 36，精简部分工具后当前为 30 个模型可见工具）。
-2. 删除倒计时自动放行相关设置与文案（`reviewAskTimeoutEnabled`、`reviewAskTimeoutSeconds`），精简把关工具说明。
-3. Web 诊断页不再依赖旧宿主的会话压缩日志与 `zstd`，改读本插件自己的事件账。
+1. 移除 `Milestone` 层级与 `Friction` 业务系统（旧仓残留目录自动忽略，待推进事项收敛至 `Intent`，反复卡点有效规避沉淀为 `Pitfall`），并精简冗余内部工具，模型可见 MCP 工具从 38 个收敛至当前 **26 个**（另含 app-only `ldvh_app_api_proxy`）。
+2. 删除倒计时自动放行相关设置与文案（`reviewAskTimeoutEnabled`、`reviewAskTimeoutSeconds`），统一把关与 Human Gate 提请题面格式。
+3. Web 诊断页不再依赖旧宿主的会话压缩日志与 `zstd`，改用单页统一观测面板直读本插件事件账。
 
-### 3.3 五打通
+### 3.3 已打通的关键闭环
 
-1. **真实事件账**：`~/.ldvh/ldvh/gate-events.jsonl`（环形保留最近 500 条），诊断页直读。
+1. **四渠道真实事件账**：`~/.ldvh/ldvh/gate-events.jsonl`（环形保留最近 500 条），聚合 `MCP`、`Hook`、`CLI`、`Git Gate`，诊断页直读。
 2. **文件版本基线刷新**：写文件成功后刷新文件版本基线（连续编辑不再被自己拦截）。
-3. **三把关与两积累协同**：开关状态用一行提示注入会话；`ldvh_review_ask` 支持显式留痕。
-4. **召回可见回显**：命中召回时附带一行用户可见提示。
+3. **三把关与经验积累协同**：开关状态随会话注入；`ldvh_review_ask` 支持显式留痕，设置页将「自主召回预算」与「经验积累」拆分为独立控制卡片。
+4. **召回可见回显与渐进式精读**：命中召回时附带行内提示；支持按节读取与条款级行号定位。
 5. **原生 `skills/`**：`ldvh-onboarding`、`ldvh-controlled-commit`、`ldvh-governance-flow`。
