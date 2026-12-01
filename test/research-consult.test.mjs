@@ -40,19 +40,19 @@ async function setupGovernedSandbox(prefix = "ldvh-rc-") {
 test("composeConsultQuestion 四形态精确输出与空白尾标点归一化", () => {
   assert.equal(
     composeConsultQuestion({ need: "查 Node 22 原生 fetch 超时行为？\n" }).question,
-    "查 Node 22 原生 fetch 超时行为——是否可以联网调查？",
+    "LDVH 联网调查 - 是否联网查证：查 Node 22 原生 fetch 超时行为？",
   );
   assert.equal(
     composeConsultQuestion({ need: "查 fetch 超时", purpose: "决定重试策略。" }).question,
-    "查 fetch 超时——用途:决定重试策略，是否可以联网调查？",
+    "LDVH 联网调查 - 是否联网查证：查 fetch 超时？（用途：决定重试策略）",
   );
   assert.equal(
     composeConsultQuestion({ need: "查 fetch 超时", scope: "Node 22.15+；" }).question,
-    "查 fetch 超时——范围:Node 22.15+，是否可以联网调查？",
+    "LDVH 联网调查 - 是否联网查证：查 fetch 超时？（范围：Node 22.15+）",
   );
   assert.equal(
     composeConsultQuestion({ need: "查 fetch 超时", purpose: "决定重试策略", scope: "Node 22.15+" }).question,
-    "查 fetch 超时——用途:决定重试策略（范围:Node 22.15+），是否可以联网调查？",
+    "LDVH 联网调查 - 是否联网查证：查 fetch 超时？（用途：决定重试策略；范围：Node 22.15+）",
   );
 });
 
@@ -198,7 +198,7 @@ test("Antigravity 非阻塞接缝端到端：二选一、跳过强命中早退�
     assert.equal(pending.outcome, "partial");
     assert.equal(pending.result.point, "research");
     assert.equal(pending.result.needs_ask_question, true);
-    assert.equal(pending.result.question, "查 Zod v4 变更——用途:决定校验写法（范围:v4.0），是否可以联网调查？");
+    assert.equal(pending.result.question, "LDVH 联网调查 - 是否联网查证：查 Zod v4 变更？（用途：决定校验写法；范围：v4.0）");
     assert.deepEqual(pending.result.options, ["联网调查", "不调查"]);
     assert.ok(!pending.gaps.some((g) => g.includes("未取得答复")), "待调用 ask_question 时不得塞入未取得答复 gap");
 
@@ -310,7 +310,7 @@ test("DSH 同步阻塞接缝：二选一标签、purpose 透传、历史脏 self
     assert.equal(res.result.reused, false, "历史脏 self-review 不得被误复用为 skip");
     assert.equal(res.result.decision, "skip");
     assert.equal(capturedRequests.length, 1);
-    assert.equal(capturedRequests[0].questions[0].question, "历史脏值测试——用途:测试防误复用，是否可以联网调查？");
+    assert.equal(capturedRequests[0].questions[0].question, "LDVH 联网调查 - 是否联网查证：历史脏值测试？（用途：测试防误复用）");
     assert.deepEqual(
       capturedRequests[0].questions[0].options.map((o) => o.label),
       ["联网调查", "不调查"],

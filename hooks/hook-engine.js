@@ -30,7 +30,6 @@ import { buildCaptureNotice, resolveCaptureSwitches } from "../lib/capture-notic
 import { buildResearchFingerprintTask } from "../lib/research-consult.js";
 import { readIntentObject } from "../lib/intent-writer.js";
 import { readNormObject } from "../lib/norm-writer.js";
-import { shortUid } from "../lib/object-reference.js";
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -237,6 +236,7 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
   let nextStatus = "";
   let title = "";
   let label = quick.label;
+  let question = "";
 
   if (ldvhName === "ldvh_register_governed_project" || ldvhName === "ldvh_unregister_governed_project") {
     const isUnreg = ldvhName === "ldvh_unregister_governed_project";
@@ -245,15 +245,17 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
     const projId = typeof args?.id === "string" && args.id.trim().length > 0 ? args.id.trim() : (basename(targetPath) || "(未命名项目)");
     title = projId;
     targetKey = `${projId}|${targetPath}`;
-    label = `${isUnreg ? "取消管辖" : "登记管辖"}项目「${projId}」${targetPath ? `（路径：${targetPath}）` : ""}`;
+    const actionLabel = isUnreg ? "取消项目管辖" : "登记受管辖项目";
+    label = `${actionLabel}：${projId}${targetPath ? `（${targetPath}）` : ""}`;
+    question = `LDVH Human Gate - 是否${actionLabel}：${projId}${targetPath ? `（${targetPath}）` : ""}？`;
   } else if (ldvhName === "ldvh_intent_write") {
     action = args?.action === "create" ? "create" : "update";
     if (action === "create") {
       const draftTitle = typeof args?.frontmatter_draft?.title === "string" ? args.frontmatter_draft.title.trim() : "";
       title = draftTitle || "(未填标题)";
       targetKey = title;
-      const purpose = clipText(args?.frontmatter_draft?.purpose, 80);
-      label = `创建 Intent「${title}」${purpose ? `（目的：${purpose}）` : ""}`;
+      label = `创建 Intent：${title}`;
+      question = `LDVH Human Gate - 是否创建 Intent：${title}？`;
     } else {
       nextStatus = String(args?.frontmatter_after?.status ?? "");
       let resolvedUid = typeof args?.object_uid === "string" ? args.object_uid.trim() : "";
@@ -277,9 +279,10 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       }
       title = resolvedTitle || resolvedUid || "(未知 Intent)";
       targetKey = resolvedUid || title;
-      const shortRef = resolvedUid ? `intent-${shortUid(resolvedUid)}` : "";
+      const verb = nextStatus === "implemented" ? "落实" : "废弃";
       const reasonText = clipText(args?.frontmatter_after?.disposition || args?.change_summary, 100);
-      label = `将 Intent「${title}」${shortRef && title !== resolvedUid ? `（${shortRef}）` : ""}转入终态 ${nextStatus}${reasonText ? `（理由：${reasonText}）` : ""}`;
+      label = `${verb} Intent：${title}${reasonText ? `（理由：${reasonText}）` : ""}`;
+      question = `LDVH Human Gate - 是否${verb} Intent：${title}？${reasonText ? `（理由：${reasonText}）` : ""}`;
     }
   } else if (ldvhName === "ldvh_norm_write") {
     action = args?.action === "create" ? "create" : "update";
@@ -288,7 +291,8 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       title = draftTitle || "(未填标题)";
       targetKey = title;
       const dirKey = clipText(args?.frontmatter_draft?.direction_key, 60);
-      label = `创建 Norm「${title}」${dirKey ? `（方向键：${dirKey}）` : ""}`;
+      label = `创建 Norm：${title}${dirKey ? `（方向键：${dirKey}）` : ""}`;
+      question = `LDVH Human Gate - 是否创建 Norm：${title}${dirKey ? `（方向键：${dirKey}）` : ""}？`;
     } else {
       nextStatus = "retired";
       let resolvedUid = typeof args?.object_uid === "string" ? args.object_uid.trim() : "";
@@ -312,13 +316,15 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       }
       title = resolvedTitle || resolvedUid || "(未知 Norm)";
       targetKey = resolvedUid || title;
-      const shortRef = resolvedUid ? `norm-${shortUid(resolvedUid)}` : "";
       const reasonText = clipText(args?.frontmatter_after?.retirement_reason || args?.change_summary, 100);
-      label = `将 Norm「${title}」${shortRef && title !== resolvedUid ? `（${shortRef}）` : ""}转入终态 retired${reasonText ? `（理由：${reasonText}）` : ""}`;
+      label = `退役 Norm：${title}${reasonText ? `（理由：${reasonText}）` : ""}`;
+      question = `LDVH Human Gate - 是否退役 Norm：${title}？${reasonText ? `（理由：${reasonText}）` : ""}`;
     }
   }
 
-  const question = `LDVH Human Gate：请确认是否执行「${label}」？`;
+  if (!question) {
+    question = `LDVH Human Gate - 是否执行：${label}？`;
+  }
   const fingerprint = sha256Text([
     conversationId || "default",
     projectRoot,

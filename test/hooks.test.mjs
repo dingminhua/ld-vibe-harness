@@ -224,7 +224,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         {
           conversationId: "conv-hot",
           cwd: governedDir,
-          toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「创建 Intent「测试意图」」？", options: ["确认执行", "拒绝取消"] }] } },
+          toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否创建 Intent：测试意图？", options: ["确认执行", "拒绝取消"] }] } },
           toolResult: "A1: 确认执行",
         },
         env,
@@ -828,7 +828,7 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
 
     await engine.handlePostToolUse({
       ...base,
-      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「创建 Intent「懒加载意图」」？", options: ["确认执行", "拒绝取消"] }] } },
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否创建 Intent：懒加载意图？", options: ["确认执行", "拒绝取消"] }] } },
       toolResult: "A1: 确认执行",
     });
     const intentApproved = await engine.handlePreToolUse({
@@ -865,7 +865,7 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
     assert.match(normRes.reason, /测试 Norm/);
     await engine.handlePostToolUse({
       ...base,
-      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「创建 Norm「测试 Norm」」？", options: ["确认执行", "拒绝取消"] }] } },
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否创建 Norm：测试 Norm？", options: ["确认执行", "拒绝取消"] }] } },
       toolResult: "A1: 确认执行",
     });
     const normApproved = await engine.handlePreToolUse({
@@ -1311,7 +1311,7 @@ test("Human Gate 终态自动补全真实对象标题、严格 2 选项校验、
       ...base,
       toolCall: {
         name: "ask_question",
-        args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「将 Intent 转入终态 discarded」？", options: ["确认执行", "拒绝取消"] }] },
+        args: { questions: [{ question: "LDVH Human Gate - 是否废弃 Intent？", options: ["确认执行", "拒绝取消"] }] },
       },
     });
     assert.equal(missingTitleAsk.decision, "deny");
@@ -1321,7 +1321,7 @@ test("Human Gate 终态自动补全真实对象标题、严格 2 选项校验、
       ...base,
       toolCall: {
         name: "ask_question",
-        args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「将 Intent「修复旧版看板端口冲突」转入终态 discarded」？", options: ["确认执行", "总是允许", "拒绝取消", "跳过"] }] },
+        args: { questions: [{ question: "LDVH Human Gate - 是否废弃 Intent：修复旧版看板端口冲突？", options: ["确认执行", "总是允许", "拒绝取消", "跳过"] }] },
       },
     });
     assert.equal(fourOptionsAsk.decision, "deny");
@@ -1335,7 +1335,7 @@ test("Human Gate 终态自动补全真实对象标题、严格 2 选项校验、
     ].join("\n") + "\n", "utf8");
     const validAsk = {
       name: "ask_question",
-      args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「将 Intent「修复旧版看板端口冲突」转入终态 discarded」？", options: ["确认执行", "拒绝取消"] }] },
+      args: { questions: [{ question: "LDVH Human Gate - 是否废弃 Intent：修复旧版看板端口冲突？", options: ["确认执行", "拒绝取消"] }] },
     };
     assert.equal((await engine.handlePreToolUse({ ...base, toolCall: validAsk })).decision, "allow");
     await engine.handlePostToolUse({ ...base, toolCall: validAsk });
@@ -1390,7 +1390,7 @@ test("Human Gate 终态自动补全真实对象标题、严格 2 选项校验、
 
     await coldEngine.handlePostToolUse({
       ...base,
-      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「将 Norm「禁止绕过机械门禁直接落盘」转入终态 retired」？", options: ["确认执行", "拒绝取消"] }] } },
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否退役 Norm：禁止绕过机械门禁直接落盘？", options: ["确认执行", "拒绝取消"] }] } },
       toolResult: "A1: 拒绝取消",
     });
     const afterReject = await coldEngine.handlePreToolUse({
@@ -1439,7 +1439,7 @@ test("Human Gate 回归：PostToolUse 无 toolResult 且 transcript 落盘滞后
       name: "ask_question",
       args: {
         questions: [{
-          question: "LDVH Human Gate：请确认是否执行「创建 Intent「生产发布及双环境隔离制度」」？",
+          question: "LDVH Human Gate - 是否创建 Intent：生产发布及双环境隔离制度？",
           options: ["确认执行", "拒绝取消"],
         }],
       },
@@ -1500,7 +1500,7 @@ test("Human Gate 防伪造：命令输出伪装 A1、未经 ask_question 校验�
     // 2) 通过 ask_question 校验后，若 transcript 中是 run_command 多行输出夹带 A1: 确认执行，仍不得放行
     const askCall = {
       name: "ask_question",
-      args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「创建 Intent「防伪造意图」」？", options: ["确认执行", "拒绝取消"] }] },
+      args: { questions: [{ question: "LDVH Human Gate - 是否创建 Intent：防伪造意图？", options: ["确认执行", "拒绝取消"] }] },
     };
     assert.equal((await engine.handlePreToolUse({ ...base, toolCall: askCall })).decision, "allow");
     await writeFile(

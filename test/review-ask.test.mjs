@@ -158,8 +158,8 @@ test("载体对称：before-closing-entry 须写明结论摘要机械闸，quest
   assert.match(beforeClosing, /200\s*(?:字符|字)/, "须写明 200 字上限");
   assert.match(beforeClosing, /拒绝/, "缺/超长须被机械拒绝");
   const questionForm = carrier.slice(carrier.indexOf("- id: question-form"), carrier.indexOf("- id: not-in-question"));
-  assert.match(questionForm, /计划是:<候选摘要>，是否需要安排审核？/, "行动前题面措辞须在 question-form 条目钉住");
-  assert.match(questionForm, /结论是:<结论摘要>，是否需要安排复核？/, "收口前题面措辞须在 question-form 条目钉住");
+  assert.match(questionForm, /LDVH 行动前把关 - 是否审核方案：<任务>？（计划：<候选摘要>）/, "行动前题面措辞须在 question-form 条目钉住");
+  assert.match(questionForm, /LDVH 收口前把关 - 是否复核结果：<任务>？（结论：<结论摘要>）/, "收口前题面措辞须在 question-form 条目钉住");
   assert.match(questionForm, /代理审核／主控自审／直接推进/, "行动前三选一标签须在 question-form 条目钉住");
   assert.match(questionForm, /代理复核／主控自查／直接推进/, "收口前三选一标签须在 question-form 条目钉住");
   assert.match(questionForm, /联网调查／不调查/, "第三处二选一标签须在 question-form 条目钉住");
@@ -209,8 +209,8 @@ test("reviewAskFingerprint：同输入同指纹、异输入异指纹、位置参
 
 test("composeReviewAsk：按新题面格式输出，规整换行并防双标点且不出现判据", () => {
   const pre = composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION, task: "重构召回注入", candidate_summary: SUMMARY });
-  assert.equal(pre.question, `重构召回注入——计划是:${SUMMARY}，是否需要安排审核？`);
-  assert.ok(pre.question.length <= 80, `标题须有界（实际 ${pre.question.length}）`);
+  assert.equal(pre.question, `LDVH 行动前把关 - 是否审核方案：重构召回注入？（计划：${SUMMARY}）`);
+  assert.ok(pre.question.length <= 100, `标题须有界（实际 ${pre.question.length}）`);
   assert.doesNotMatch(pre.question, /specs\//, "标题区不得出现规范指针");
   assert.doesNotMatch(pre.question, /判据/, "判据不得进入标题");
   assert.doesNotMatch(pre.question, /§6\.1/, "规范条目号不得进入标题");
@@ -218,32 +218,32 @@ test("composeReviewAsk：按新题面格式输出，规整换行并防双标点�
   assert.ok(!("detail" in pre), "detail 键须整个不存在，不得传空串");
 
   const post = composeReviewAsk({ point: REVIEW_ASK_POINTS.POST_WORK, task: "重构召回注入", conclusion_summary: CONCLUSION });
-  assert.equal(post.question, `重构召回注入——结论是:${CONCLUSION}，是否需要安排复核？`);
+  assert.equal(post.question, `LDVH 收口前把关 - 是否复核结果：重构召回注入？（结论：${CONCLUSION}）`);
   assert.notEqual(pre.question, post.question, "两处询问的问句须可区分");
-  assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION }).question, /当次任务——计划是:/);
-  assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION }).question, /是否需要安排审核？$/);
-  assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.POST_WORK }).question, /当次任务——结论是:/);
-  assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.POST_WORK }).question, /是否需要安排复核？$/);
+  assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION }).question, /LDVH 行动前把关 - 是否审核方案：当次任务？/);
+  assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION }).question, /（计划：/);
+  assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.POST_WORK }).question, /LDVH 收口前把关 - 是否复核结果：当次任务？/);
+  assert.match(composeReviewAsk({ point: REVIEW_ASK_POINTS.POST_WORK }).question, /（结论：/);
 
   const multiline = composeReviewAsk({
     point: REVIEW_ASK_POINTS.PRE_ACTION,
     task: "改钩子",
     candidate_summary: "先改 A。\n再改 B；",
   });
-  assert.equal(multiline.question, "改钩子——计划是:先改 A。 再改 B，是否需要安排审核？");
+  assert.equal(multiline.question, "LDVH 行动前把关 - 是否审核方案：改钩子？（计划：先改 A。 再改 B）");
 
   const punctOnly = composeReviewAsk({
     point: REVIEW_ASK_POINTS.PRE_ACTION,
     task: "边界",
     candidate_summary: "。",
   });
-  assert.equal(punctOnly.question, "边界——计划是:。，是否需要安排审核？");
+  assert.equal(punctOnly.question, "LDVH 行动前把关 - 是否审核方案：边界？（计划：。）");
 });
 
 test("composeReviewAsk：任务描述过长时截断，不让标题挤成多行", () => {
   const longTask = "为「行动前审查／行动后复核」的触发判据定方向：规范里没有正面准入判据，只有 21 §6.3 的四条排除项；此前一直靠我私下把排除项取反当准入".repeat(2);
   const out = composeReviewAsk({ point: REVIEW_ASK_POINTS.PRE_ACTION, task: longTask });
-  assert.ok(out.question.length <= 90, `标题须有界（实际 ${out.question.length}）`);
+  assert.ok(out.question.length <= 100, `标题须有界（实际 ${out.question.length}）`);
   assert.match(out.question, /…/, "超长须以省略号收尾，不得静默截断");
 });
 
@@ -408,9 +408,8 @@ test("机械闸：pre-action 缺候选摘要/超 200 字一律 rejected，不询
   assert.equal(state.seen.candidate_summary.length, 200, "摘要须透传给宿主询问接缝（由接缝写入 ask 题面）");
   const { composeReviewAsk } = await import("../lib/review-ask.js");
   const composed = composeReviewAsk({ point: "pre-action", task: "t", candidate_summary: "x".repeat(200) });
-  assert.match(composed.question, /——计划是:/, "摘要须进 ask 题面");
-  assert.match(composed.question, /是否需要安排审核？$/);
-  assert.match(composed.question, /x{200}/);
+  assert.match(composed.question, /^LDVH 行动前把关 - 是否审核方案：/, "摘要须进 ask 题面");
+  assert.match(composed.question, /（计划：x{200}）$/);
 });
 
 test("机械闸：post-work 缺结论摘要/超 200 字一律 rejected，不询问不派发；边界 200 字通过（与候选摘要对称）", async () => {
@@ -439,9 +438,8 @@ test("机械闸：post-work 缺结论摘要/超 200 字一律 rejected，不询�
   assert.equal(state.asks, 1);
   assert.equal(state.seen.conclusion_summary.length, 200, "结论摘要须透传给宿主询问接缝");
   const composed = composeReviewAsk({ point: "post-work", task: "t", conclusion_summary: "x".repeat(200) });
-  assert.match(composed.question, /——结论是:/, "结论摘要须进 ask 题面");
-  assert.match(composed.question, /是否需要安排复核？$/);
-  assert.match(composed.question, /x{200}/);
+  assert.match(composed.question, /^LDVH 收口前把关 - 是否复核结果：/, "结论摘要须进 ask 题面");
+  assert.match(composed.question, /（结论：x{200}）$/);
 });
 
 test("两处摘要闸对称：pre-action 不吃 conclusion_summary，post-work 不吃 candidate_summary", async () => {
@@ -811,7 +809,7 @@ test("renderEnvelope 必须把答复与模板渲染给模型（BLOCKER：原实�
         asked: false,
         decision: null,
         needs_ask_question: true,
-        question: "查 Antigravity Hook 参数——是否可以联网调查？",
+        question: "LDVH 联网调查 - 是否联网查证：查 Antigravity Hook 参数？",
         options: ["联网调查", "不调查"],
       },
       gaps: [], scope: { not_completed: ["consult"] }, follow_up: [],
@@ -1177,14 +1175,14 @@ test("Antigravity 接缝与 executeReviewAsk：待征询时返回三选一及原
     assert.equal(pendingPre.outcome, "partial");
     assert.equal(pendingPre.result.decision, null);
     assert.equal(pendingPre.result.needs_ask_question, true);
-    assert.equal(pendingPre.result.question, `修把关题面——计划是:${SUMMARY}，是否需要安排审核？`);
+    assert.equal(pendingPre.result.question, `LDVH 行动前把关 - 是否审核方案：修把关题面？（计划：${SUMMARY}）`);
     assert.deepEqual(pendingPre.result.options, ["代理审核", "主控自审", "直接推进"]);
     assert.ok(pendingPre.follow_up.some((f) => /原样使用 result\.question/.test(f)));
     assert.ok(!pendingPre.follow_up.some((f) => /不得把沉默当作 skip，也不得据此停下整件工作/.test(f)));
 
     const renderedPending = renderEnvelope("review-ask", { envelope: pendingPre })[0].text;
     assert.match(renderedPending, /needs_ask_question: true/);
-    assert.match(renderedPending, /question: 修把关题面——计划是:/);
+    assert.match(renderedPending, /question: LDVH 行动前把关 - 是否审核方案：修把关题面？/);
     assert.match(renderedPending, /options: 代理审核 \/ 主控自审 \/ 直接推进/);
 
     const recorded = await executeReviewAsk(
@@ -1210,7 +1208,7 @@ test("Antigravity 接缝与 executeReviewAsk：待征询时返回三选一及原
       { agent: { session: { header: { id: "s1", cwd: "/repo" } } } },
       deps,
     );
-    assert.equal(pendingPost.result.question, `修把关题面——结论是:${CONCLUSION}，是否需要安排复核？`);
+    assert.equal(pendingPost.result.question, `LDVH 收口前把关 - 是否复核结果：修把关题面？（结论：${CONCLUSION}）`);
     assert.deepEqual(pendingPost.result.options, ["代理复核", "主控自查", "直接推进"]);
   });
 });
