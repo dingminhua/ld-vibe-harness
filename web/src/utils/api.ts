@@ -752,23 +752,39 @@ export async function setProjectColor(projectId: string, color: string | null): 
 }
 
 
+export type GateEventSeverity = 'ok' | 'pending' | 'error';
+
 export interface DiagnosticsScope {
   workspaceRoot?: string;
   sessionDir?: string;
   sessionDirExists?: boolean;
   sessionsScanned?: number;
   zstdAvailable?: boolean;
-  ldvhHome?: string;
-  runsFileExists?: boolean;
   limits?: string[];
   cachedAt?: string;
+  projectScope?: 'all' | 'current';
+  sourceFilter?: string;
+  activeProjectId?: string | null;
+  totalUnfiltered?: number;
+}
+
+export interface GateSourceRow {
+  source: string;
+  calls: number;
+  completed: number;
+  pending: number;
+  errors: number;
+  failed: number;
 }
 
 export interface GateToolRow {
   tool: string;
   calls: number;
   completed: number;
+  pending: number;
+  errors: number;
   failed: number;
+  sources: string[];
 }
 
 export interface GateFailureRow {
@@ -778,45 +794,44 @@ export interface GateFailureRow {
   detail?: string;
   sessionId?: string;
   at?: string | null;
+  source?: string;
+  cwd?: string;
+  projectName?: string;
+  durationMs?: number;
+  category?: string;
+  severity?: GateEventSeverity;
 }
 
 export interface GateReport {
   ok: boolean;
   generatedAt: string;
   scope: DiagnosticsScope;
-  totals: { calls: number; completed: number; failed: number };
-  byStatus: { status: string; count: number }[];
+  totals: {
+    calls: number;
+    completed: number;
+    failed: number;
+    pending: number;
+    errors: number;
+  };
+  bySource: GateSourceRow[];
+  byStatus: { status: string; count: number; severity?: GateEventSeverity }[];
   byTool: GateToolRow[];
-  byCategory: { category: string; count: number }[];
+  byCategory: { category: string; count: number; severity?: 'pending' | 'error' }[];
   byCode: { code: string; count: number }[];
   recentFailures: GateFailureRow[];
 }
 
-export interface IdleRunRow {
-  at?: string | null;
-  stage?: string;
-  code?: string | null;
-  action?: string | null;
-  task?: string | null;
-  note?: string | null;
-  pending_entry_id?: string | null;
+export async function fetchGateReport(params?: {
+  projectScope?: 'all' | 'current';
+  source?: string;
+}): Promise<GateReport> {
+  const search = new URLSearchParams();
+  if (params?.projectScope) search.set('projectScope', params.projectScope);
+  if (params?.source && params.source !== 'all') search.set('source', params.source);
+  const query = search.toString();
+  return request<GateReport>(`/diagnostics/gate${query ? `?${query}` : ''}`);
 }
 
-export interface QueueReport {
-  ok: boolean;
-  generatedAt: string;
-  scope: DiagnosticsScope;
-  runs: {
-    total: number;
-    byStage: { stage: string; count: number }[];
-    recent: IdleRunRow[];
-  };
-}
-
-export async function fetchGateReport(): Promise<GateReport> {
-  return request<GateReport>('/diagnostics/gate');
-}
-
-export async function fetchQueueReport(): Promise<QueueReport> {
-  return request<QueueReport>('/diagnostics/queue');
+export async function clearGateDiagnostics(): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>('/diagnostics/gate/clear', { method: 'POST' });
 }

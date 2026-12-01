@@ -346,16 +346,30 @@ test("阶段3：Express 业务 API 懒启动与反代冒烟测试", async () => 
 });
 
 
-test("事件账直读：Hook 与 MCP 事件进入 gate-events.jsonl 后，诊断接口返回真实聚合", async () => {
+test("事件账直读：四来源聚合、异常与待确认分离、新分类命中、筛选及清空闭环", async () => {
   const { appendGateEvent } = await import("../lib/gate-events.js");
   const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-gate-report-")));
   const dataDir = join(sandbox, "ldvh-data");
   await mkdir(dataDir, { recursive: true });
   const dataPath = createDataPathResolver(dataDir);
-  await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", source: "mcp" });
-  await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", source: "mcp" });
+  const otherProject = join(sandbox, "other-repo");
+
+  await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", cwd: REPO_ROOT, source: "mcp", durationMs: 12 });
+  await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", cwd: REPO_ROOT, source: "mcp", durationMs: 8 });
   await appendGateEvent(dataPath, {
-    tool: "ldvh_intent_write", status: "needs_human_gate", codes: ["force_ask"], detail: "需要 Human 确认", sessionId: "s2", source: "hook",
+    tool: "ldvh_intent_write", status: "needs_human_gate", codes: ["force_ask"], detail: "需要 Human 确认", sessionId: "s2", cwd: REPO_ROOT, source: "hook",
+  });
+  await appendGateEvent(dataPath, {
+    tool: "ldvh_review_ask", status: "partial", codes: ["请原样使用 question"], detail: "待调用宿主 ask_question", sessionId: "s2", cwd: REPO_ROOT, source: "mcp",
+  });
+  await appendGateEvent(dataPath, {
+    tool: "ldvh_session_signature", status: "partial", codes: ["shell_channel unavailable"], detail: "shell environment carries no DSH_HOME", sessionId: "s2", cwd: REPO_ROOT, source: "mcp",
+  });
+  await appendGateEvent(dataPath, {
+    tool: "cli:host/inspect", status: "invalid_request", codes: ["unknown_host"], detail: "--host 必须是 antigravity | codex | dsh 之一", cwd: otherProject, source: "cli", durationMs: 5,
+  });
+  await appendGateEvent(dataPath, {
+    tool: "git-gate:commit-msg", status: "rejected", codes: ["validation/header_invalid"], detail: "validation/header_invalid: bad header", cwd: REPO_ROOT, source: "git-gate", durationMs: 22,
   });
 
   const hookEngine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT });
@@ -373,15 +387,50 @@ test("事件账直读：Hook 与 MCP 事件进入 gate-events.jsonl 后，诊断
     assert.equal(res.status, 200);
     const report = await res.json();
     assert.equal(report.ok, true);
-    assert.equal(report.totals.calls, 3);
+    assert.equal(report.totals.calls, 7);
     assert.equal(report.totals.completed, 2);
-    assert.equal(report.totals.failed, 1);
+    assert.equal(report.totals.failed, 5);
+    assert.equal(report.totals.pending, 3);
+    assert.equal(report.totals.errors, 2);
     assert.equal(report.scope.sessionsScanned, 2);
+
     const goalRead = report.byTool.find((item) => item.tool === "ldvh_goal_read");
     assert.equal(goalRead.calls, 2);
-    assert.ok(report.byStatus.some((item) => item.status === "needs_human_gate" && item.count === 1));
+    assert.ok(report.byStatus.some((item) => item.status === "needs_human_gate" && item.count === 1 && item.severity === "pending"));
     assert.ok(report.byCode.some((item) => item.code === "force_ask"));
-    assert.equal(report.recentFailures[0].tool, "ldvh_intent_write");
+
+    // 四来源聚合验证
+    assert.deepEqual(report.bySource.map((s) => s.source), ["mcp", "hook", "cli", "git-gate"]);
+    assert.equal(report.bySource.find((s) => s.source === "cli").errors, 1);
+    assert.equal(report.bySource.find((s) => s.source === "git-gate").errors, 1);
+    assert.equal(report.bySource.find((s) => s.source === "hook").pending, 1);
+
+    // 新分类验证
+    const categories = new Set(report.byCategory.map((c) => c.category));
+    assert.ok(categories.has("human_gate_pending"));
+    assert.ok(categories.has("review_ask_pending"));
+    assert.ok(categories.has("signature_single_channel"));
+    assert.ok(categories.has("cli_usage_error"));
+    assert.ok(categories.has("git_gate_blocked"));
+
+    // 实际异常排序在待确认之前
+    assert.ok(["git-gate:commit-msg", "cli:host/inspect"].includes(report.byTool[0].tool));
+
+    // 按来源过滤
+    const cliOnly = await (await fetch(`${origin}/ldvh/api/diagnostics/gate?source=cli`)).json();
+    assert.equal(cliOnly.totals.calls, 1);
+    assert.equal(cliOnly.totals.errors, 1);
+
+    // 按当前项目过滤（otherProject 应被排除，剩 6 条）
+    const currentOnly = await (await fetch(`${origin}/ldvh/api/diagnostics/gate?projectScope=current`)).json();
+    assert.equal(currentOnly.totals.calls, 6);
+    assert.equal(currentOnly.scope.totalUnfiltered, 7);
+
+    // 清空接口验证
+    const clearRes = await fetch(`${origin}/ldvh/api/diagnostics/gate/clear`, { method: "POST" });
+    assert.equal(clearRes.status, 200);
+    const afterClear = await (await fetch(`${origin}/ldvh/api/diagnostics/gate`)).json();
+    assert.equal(afterClear.totals.calls, 0);
   } finally {
     await daemon.close();
     await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

@@ -560,6 +560,7 @@ export async function createLdvhMcpServer(options = {}) {
 
     const { cleanArgs, exec } = buildExecFromArguments(request?.params?.arguments);
     const header = exec?.agent?.session?.header ?? {};
+    const startedAt = Date.now();
     const record = (status, codes, detail) => appendGateEvent(registry.dataPath, {
       tool: toolName,
       status,
@@ -568,6 +569,7 @@ export async function createLdvhMcpServer(options = {}) {
       sessionId: header.id ?? "",
       cwd: header.cwd ?? "",
       source: "mcp",
+      durationMs: Date.now() - startedAt,
     });
     let value;
     try {

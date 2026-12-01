@@ -11,11 +11,28 @@ import {
 } from "../lib/governed-projects.js";
 import { repairGovernedProjectHooks } from "../lib/hook-repair.js";
 import { createDataPathResolver } from "../lib/data-paths.js";
+import { appendGateEvent } from "../lib/gate-events.js";
 import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters } from "../adapters/_contract.js";
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const runnerPath = fileURLToPath(new URL("../lib/git-gate-runner.js", import.meta.url));
 const dataPath = createDataPathResolver();
+
+async function recordCliEvent({ command, status, codes = [], detail = "", cwd = process.cwd(), durationMs }) {
+  try {
+    await appendGateEvent(dataPath, {
+      tool: `cli:${command}`,
+      status,
+      codes,
+      detail,
+      cwd,
+      durationMs,
+      source: "cli",
+    });
+  } catch {
+    // 诊断落账失败不得影响 CLI 主流程与退出码
+  }
+}
 
 function valueAfter(args, flag) {
   const index = args.indexOf(flag);
@@ -81,28 +98,65 @@ async function runHostCommand(argv) {
 }
 
 async function main(argv) {
+  const startedAt = Date.now();
   if (argv[0] === "host") {
+    const subcmd = argv[1];
     const result = await runHostCommand(argv);
     if (result === null) {
       usage();
+      await recordCliEvent({
+        command: "host/usage",
+        status: "invalid_request",
+        codes: ["cli_usage"],
+        detail: argv.join(" "),
+        durationMs: Date.now() - startedAt,
+      });
       return 2;
     }
+    const target = valueAfter(argv, "--target");
+    await recordCliEvent({
+      command: `host/${subcmd}`,
+      status: result.ok
+        ? "completed"
+        : (result.error?.code === "unknown_host" ? "invalid_request" : "rejected"),
+      codes: result.ok ? [] : [result.error?.code || "cli_error"],
+      detail: result.ok ? "" : (result.error?.message || ""),
+      cwd: target ?? process.cwd(),
+      durationMs: Date.now() - startedAt,
+    });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     return result.ok ? 0 : 1;
   }
   if (argv[0] !== "governed-project") {
     usage();
+    await recordCliEvent({
+      command: "usage",
+      status: "invalid_request",
+      codes: ["cli_usage"],
+      detail: argv.join(" "),
+      durationMs: Date.now() - startedAt,
+    });
     return 2;
   }
   const command = argv[1];
+  const projectArg = valueAfter(argv, "--project");
+  const eventCwd = projectArg ?? process.cwd();
   const inspectOptions = { expectedRunnerPath: runnerPath, expectedWorkspaceRoot: packageRoot };
   let result;
   if (command === "list") {
     result = await readGovernedProjects(dataPath, inspectOptions);
   } else if (command === "repair-hooks") {
-    const project = valueAfter(argv, "--project");
+    const project = projectArg;
     if (argv.includes("--project") && project === void 0) {
       usage();
+      await recordCliEvent({
+        command: "governed-project/repair-hooks",
+        status: "invalid_request",
+        codes: ["cli_usage"],
+        detail: "missing --project value",
+        cwd: eventCwd,
+        durationMs: Date.now() - startedAt,
+      });
       return 2;
     }
     result = await repairGovernedProjectHooks({
@@ -112,9 +166,17 @@ async function main(argv) {
       projectRoot: project,
     });
   } else {
-    const project = valueAfter(argv, "--project");
+    const project = projectArg;
     if (project === void 0) {
       usage();
+      await recordCliEvent({
+        command: `governed-project/${command || "usage"}`,
+        status: "invalid_request",
+        codes: ["cli_usage"],
+        detail: argv.join(" "),
+        cwd: eventCwd,
+        durationMs: Date.now() - startedAt,
+      });
       return 2;
     }
     if (command === "inspect") {
@@ -123,6 +185,14 @@ async function main(argv) {
       const id = valueAfter(argv, "--id");
       if (id === void 0) {
         process.stderr.write("install requires --id PROJECT_ID\n");
+        await recordCliEvent({
+          command: "governed-project/install",
+          status: "invalid_request",
+          codes: ["cli_usage"],
+          detail: "install requires --id PROJECT_ID",
+          cwd: eventCwd,
+          durationMs: Date.now() - startedAt,
+        });
         return 2;
       }
       if (!argv.includes("--human-confirmed")) {
@@ -149,6 +219,14 @@ async function main(argv) {
       const id = valueAfter(argv, "--id");
       if (id === void 0) {
         process.stderr.write("register requires --id PROJECT_ID\n");
+        await recordCliEvent({
+          command: "governed-project/register",
+          status: "invalid_request",
+          codes: ["cli_usage"],
+          detail: "register requires --id PROJECT_ID",
+          cwd: eventCwd,
+          durationMs: Date.now() - startedAt,
+        });
         return 2;
       }
       if (!argv.includes("--human-confirmed")) {
@@ -165,6 +243,14 @@ async function main(argv) {
       const id = valueAfter(argv, "--id");
       if (id === void 0) {
         process.stderr.write("unregister requires --id PROJECT_ID\n");
+        await recordCliEvent({
+          command: "governed-project/unregister",
+          status: "invalid_request",
+          codes: ["cli_usage"],
+          detail: "unregister requires --id PROJECT_ID",
+          cwd: eventCwd,
+          durationMs: Date.now() - startedAt,
+        });
         return 2;
       }
       if (!argv.includes("--human-confirmed")) {
@@ -178,11 +264,43 @@ async function main(argv) {
       }
     } else {
       usage();
+      await recordCliEvent({
+        command: `governed-project/${command || "usage"}`,
+        status: "invalid_request",
+        codes: ["cli_usage"],
+        detail: argv.join(" "),
+        cwd: eventCwd,
+        durationMs: Date.now() - startedAt,
+      });
       return 2;
     }
   }
+  const errorCode = result?.error?.code;
+  await recordCliEvent({
+    command: `governed-project/${command}`,
+    status: result.ok
+      ? "completed"
+      : (errorCode === "human_intent_required" ? "needs_human_gate" : "rejected"),
+    codes: result.ok ? [] : [errorCode || "cli_error"],
+    detail: result.ok ? "" : (result.error?.message || ""),
+    cwd: eventCwd,
+    durationMs: Date.now() - startedAt,
+  });
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   return result.ok ? 0 : 1;
 }
 
-process.exitCode = await main(process.argv.slice(2));
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+  const argv = process.argv.slice(2);
+  await recordCliEvent({
+    command: argv.slice(0, 2).join("/") || "cli",
+    status: "execution_error",
+    codes: ["execution_error"],
+    detail: String(error?.message ?? error),
+    cwd: valueAfter(argv, "--project") ?? process.cwd(),
+  });
+  process.stderr.write(`${String(error?.stack || error)}\n`);
+  process.exitCode = 1;
+}

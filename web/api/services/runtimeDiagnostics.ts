@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 export function sessionDirNameFor(workspaceRoot: string): string {
@@ -14,6 +14,8 @@ export function dshHomeFromEnvironment(env: NodeJS.ProcessEnv = process.env): st
   return path.join(home, '.ldvh')
 }
 
+export type EventSeverity = 'ok' | 'pending' | 'error'
+
 export type ToolCallOutcome = {
   tool: string
   status: string
@@ -21,6 +23,12 @@ export type ToolCallOutcome = {
   detail: string
   sessionId: string
   at: string | null
+  source: string
+  cwd: string
+  projectName: string
+  durationMs?: number
+  category: string
+  severity: EventSeverity
 }
 
 export type DiagnosticsScope = {
@@ -31,6 +39,19 @@ export type DiagnosticsScope = {
   zstdAvailable: boolean
   limits: string[]
   cachedAt?: string
+  projectScope?: 'all' | 'current'
+  sourceFilter?: string
+  activeProjectId?: string | null
+  totalUnfiltered?: number
+}
+
+export type GateSourceSummary = {
+  source: string
+  calls: number
+  completed: number
+  pending: number
+  errors: number
+  failed: number
 }
 
 export type GateReport = {
@@ -40,10 +61,21 @@ export type GateReport = {
     calls: number
     completed: number
     failed: number
+    pending: number
+    errors: number
   }
-  byTool: { tool: string; calls: number; completed: number; failed: number }[]
-  byStatus: { status: string; count: number }[]
-  byCategory: { category: string; count: number }[]
+  bySource: GateSourceSummary[]
+  byTool: {
+    tool: string
+    calls: number
+    completed: number
+    pending: number
+    errors: number
+    failed: number
+    sources: string[]
+  }[]
+  byStatus: { status: string; count: number; severity: EventSeverity }[]
+  byCategory: { category: string; count: number; severity: 'pending' | 'error' }[]
   byCode: { code: string; count: number }[]
   recentFailures: ToolCallOutcome[]
 }
@@ -66,16 +98,6 @@ const FAILURE_CATEGORIES: { category: string; patterns: RegExp[] }[] = [
       /Error: tool call aborted/i,
       /is not a declared property/i,
       /additionalProperties: false/i,
-    ],
-  },
-  {
-    category: 'human_gate_pending',
-    patterns: [
-      /requires an explicit Human confirmation/i,
-      /human did not confirm/i,
-      /human did not choose an option/i,
-      /未决策不是答复/i,
-      /requires an explicit Human routing decision/i,
     ],
   },
   {
@@ -112,7 +134,14 @@ const FAILURE_CATEGORIES: { category: string; patterns: RegExp[] }[] = [
   },
   {
     category: 'audit_summary_shape',
-    patterns: [/not a verbatim excerpt/i, /600-char/, /conclusion is longer/],
+    patterns: [
+      /not a verbatim excerpt/i,
+      /600-char/,
+      /conclusion is longer/,
+      /candidate_summary.*不超过/i,
+      /conclusion_summary.*不超过/i,
+      /不得超过\s*200\s*个字符/i,
+    ],
   },
   {
     category: 'carrier_validation',
@@ -153,11 +182,71 @@ const FAILURE_CATEGORIES: { category: string; patterns: RegExp[] }[] = [
   },
 ]
 
-function classifyFailure(text: string): string {
+const HUMAN_GATE_PATTERN = /human_gate_ask_required|force_ask|LDVH Human Gate|human_intent_required|--human-confirmed|requires an explicit Human confirmation|human did not confirm|human did not choose an option|未决策不是答复|requires an explicit Human routing decision/i
+const REVIEW_ASK_PATTERN = /请原样使用 question|needs_ask_question|待调用宿主 ask_question/i
+const SIGNATURE_SINGLE_CHANNEL_PATTERN = /shell_channel unavailable|shell environment carries no DSH_HOME/i
+const GIT_GATE_BLOCKED_PATTERN = /LDVH Git Gate|git\/index_empty|validation\/(header_invalid|key_changes|signature_|lint_failed|docs_|norm_|fact_)/i
+const CLI_USAGE_PATTERN = /cli_usage|unknown_host|invalid_cli_args|requires --id|unsupported runner command/i
+
+function resolveSeverity(status: string): EventSeverity {
+  if (status === 'completed') return 'ok'
+  if (status === 'needs_human_gate' || status === 'partial') return 'pending'
+  return 'error'
+}
+
+function classifyFailure(item: {
+  tool: string
+  status: string
+  codes: string[]
+  detail: string
+  source: string
+}): string {
+  const text = `${item.detail} ${item.codes.join(' ')}`
+  if (item.status === 'needs_human_gate' || HUMAN_GATE_PATTERN.test(text)) {
+    return 'human_gate_pending'
+  }
+  if ((item.tool === 'ldvh_review_ask' && item.status === 'partial') || REVIEW_ASK_PATTERN.test(text)) {
+    return 'review_ask_pending'
+  }
+  if (SIGNATURE_SINGLE_CHANNEL_PATTERN.test(text)) {
+    return 'signature_single_channel'
+  }
+  if (item.source === 'git-gate' || GIT_GATE_BLOCKED_PATTERN.test(text)) {
+    return 'git_gate_blocked'
+  }
+  if (CLI_USAGE_PATTERN.test(text)) {
+    return 'cli_usage_error'
+  }
   for (const { category, patterns } of FAILURE_CATEGORIES) {
     if (patterns.some((pattern) => pattern.test(text))) return category
   }
+  if (item.status === 'execution_error') return 'execution_error'
+  if (item.status === 'partial') return 'partial_result'
   return 'other'
+}
+
+function normalizeComparablePath(value: string): string {
+  const resolved = path.resolve(value).replace(/\\/g, '/').replace(/\/+$/, '')
+  if (process.platform === 'win32' || /^[a-zA-Z]:\//.test(resolved)) {
+    return resolved.toLowerCase()
+  }
+  return resolved
+}
+
+export function matchesWorkspacePath(recordCwd: string, workspaceRoot: string): boolean {
+  if (!recordCwd || !workspaceRoot) return false
+  const cwd = normalizeComparablePath(recordCwd)
+  const root = normalizeComparablePath(workspaceRoot)
+  if (!cwd || !root) return false
+  return cwd === root || cwd.startsWith(`${root}/`)
+}
+
+function projectNameFromCwd(cwd: string): string {
+  if (!cwd) return ''
+  const normalized = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (!normalized) return ''
+  const parts = normalized.split('/')
+  return parts[parts.length - 1] || normalized
 }
 
 export function invalidateGateReportCache(): void {
@@ -173,6 +262,7 @@ type GateEventRecord = {
   sessionId?: string
   cwd?: string
   source?: string
+  durationMs?: number
 }
 
 function gateEventsPath(dshHome: string): string {
@@ -201,50 +291,158 @@ async function readGateEventsFile(filePath: string): Promise<GateEventRecord[]> 
   return events
 }
 
+const KNOWN_SOURCES = ['mcp', 'hook', 'cli', 'git-gate'] as const
+
+export async function clearGateReportEvents(
+  dshHome: string = dshHomeFromEnvironment(),
+): Promise<{ ok: boolean; error?: string }> {
+  const filePath = gateEventsPath(dshHome)
+  const dir = path.dirname(filePath)
+  const tempPath = path.join(dir, `.gate-events-clear-${process.pid}-${Date.now()}.tmp`)
+  try {
+    await mkdir(dir, { recursive: true })
+    await writeFile(tempPath, '', { encoding: 'utf8', mode: 0o600 })
+    await rename(tempPath, filePath)
+    return { ok: true }
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => undefined)
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export async function buildGateReport(options: {
   workspaceRoot: string
   dshHome?: string
   noCache?: boolean
+  projectScope?: 'all' | 'current'
+  activeProjectId?: string | null
+  sourceFilter?: string
 }): Promise<GateReport> {
   const dshHome = options.dshHome ?? dshHomeFromEnvironment()
   const filePath = gateEventsPath(dshHome)
   const records = await readGateEventsFile(filePath)
+  const projectScope: 'all' | 'current' = options.projectScope === 'current' ? 'current' : 'all'
+  const sourceFilter = typeof options.sourceFilter === 'string' && options.sourceFilter.trim()
+    ? options.sourceFilter.trim()
+    : 'all'
 
-  const outcomes: ToolCallOutcome[] = records.map((record) => ({
-    tool: typeof record.tool === 'string' ? record.tool : 'unknown',
-    status: typeof record.status === 'string' && record.status ? record.status : 'unknown',
-    codes: Array.isArray(record.codes) ? record.codes.filter((c): c is string => typeof c === 'string') : [],
-    detail: typeof record.detail === 'string' ? record.detail : '',
-    sessionId: typeof record.sessionId === 'string' ? record.sessionId : '',
-    at: typeof record.at === 'string' ? record.at : null,
-  }))
+  const allOutcomes: ToolCallOutcome[] = records.map((record) => {
+    const tool = typeof record.tool === 'string' ? record.tool : 'unknown'
+    const status = typeof record.status === 'string' && record.status ? record.status : 'unknown'
+    const codes = Array.isArray(record.codes)
+      ? record.codes.filter((c): c is string => typeof c === 'string')
+      : []
+    const detail = typeof record.detail === 'string' ? record.detail : ''
+    const source = typeof record.source === 'string' && record.source ? record.source : 'unknown'
+    const cwd = typeof record.cwd === 'string' ? record.cwd : ''
+    const severity = resolveSeverity(status)
+    const category = severity === 'ok'
+      ? 'completed'
+      : classifyFailure({ tool, status, codes, detail, source })
+    const outcome: ToolCallOutcome = {
+      tool,
+      status,
+      codes,
+      detail,
+      sessionId: typeof record.sessionId === 'string' ? record.sessionId : '',
+      at: typeof record.at === 'string' ? record.at : null,
+      source,
+      cwd,
+      projectName: projectNameFromCwd(cwd),
+      category,
+      severity,
+    }
+    if (typeof record.durationMs === 'number' && Number.isFinite(record.durationMs) && record.durationMs >= 0) {
+      outcome.durationMs = Math.round(record.durationMs)
+    }
+    return outcome
+  })
 
-  const completed = outcomes.filter((item) => item.status === 'completed')
-  const failed = outcomes.filter((item) => item.status !== 'completed')
+  const projectOutcomes = projectScope === 'current'
+    ? allOutcomes.filter((item) => matchesWorkspacePath(item.cwd, options.workspaceRoot))
+    : allOutcomes
 
-  const statusCounts = new Map<string, number>()
-  const toolCounts = new Map<string, { calls: number; completed: number; failed: number }>()
-  for (const item of outcomes) {
-    statusCounts.set(item.status, (statusCounts.get(item.status) ?? 0) + 1)
-    const bucket = toolCounts.get(item.tool) ?? { calls: 0, completed: 0, failed: 0 }
+  const sourceMap = new Map<string, GateSourceSummary>()
+  for (const key of KNOWN_SOURCES) {
+    sourceMap.set(key, { source: key, calls: 0, completed: 0, pending: 0, errors: 0, failed: 0 })
+  }
+  for (const item of projectOutcomes) {
+    const bucket = sourceMap.get(item.source) ?? {
+      source: item.source,
+      calls: 0,
+      completed: 0,
+      pending: 0,
+      errors: 0,
+      failed: 0,
+    }
     bucket.calls += 1
-    if (item.status === 'completed') bucket.completed += 1
-    else bucket.failed += 1
-    toolCounts.set(item.tool, bucket)
+    if (item.severity === 'ok') bucket.completed += 1
+    else {
+      bucket.failed += 1
+      if (item.severity === 'pending') bucket.pending += 1
+      else bucket.errors += 1
+    }
+    sourceMap.set(item.source, bucket)
+  }
+  const bySource = Array.from(sourceMap.values())
+
+  const outcomes = sourceFilter === 'all'
+    ? projectOutcomes
+    : projectOutcomes.filter((item) => item.source === sourceFilter)
+
+  const completed = outcomes.filter((item) => item.severity === 'ok')
+  const failed = outcomes.filter((item) => item.severity !== 'ok')
+  const pending = outcomes.filter((item) => item.severity === 'pending')
+  const errors = outcomes.filter((item) => item.severity === 'error')
+
+  const statusCounts = new Map<string, { count: number; severity: EventSeverity }>()
+  const toolCounts = new Map<string, {
+    calls: number
+    completed: number
+    pending: number
+    errors: number
+    failed: number
+    sources: Set<string>
+  }>()
+
+  for (const item of outcomes) {
+    const statusBucket = statusCounts.get(item.status) ?? { count: 0, severity: item.severity }
+    statusBucket.count += 1
+    statusCounts.set(item.status, statusBucket)
+
+    const toolBucket = toolCounts.get(item.tool) ?? {
+      calls: 0,
+      completed: 0,
+      pending: 0,
+      errors: 0,
+      failed: 0,
+      sources: new Set<string>(),
+    }
+    toolBucket.calls += 1
+    if (item.severity === 'ok') toolBucket.completed += 1
+    else {
+      toolBucket.failed += 1
+      if (item.severity === 'pending') toolBucket.pending += 1
+      else toolBucket.errors += 1
+    }
+    if (item.source) toolBucket.sources.add(item.source)
+    toolCounts.set(item.tool, toolBucket)
   }
 
-  const categoryCounts = new Map<string, number>()
+  const categoryCounts = new Map<string, { count: number; hasError: boolean }>()
   const codeCounts = new Map<string, number>()
   for (const item of failed) {
-    const category = classifyFailure(`${item.detail} ${item.codes.join(' ')}`)
-    categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1)
+    const catBucket = categoryCounts.get(item.category) ?? { count: 0, hasError: false }
+    catBucket.count += 1
+    if (item.severity === 'error') catBucket.hasError = true
+    categoryCounts.set(item.category, catBucket)
     for (const code of item.codes) codeCounts.set(code, (codeCounts.get(code) ?? 0) + 1)
   }
 
   const recentFailures = failed
     .slice()
     .sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
-    .slice(0, 60)
+    .slice(0, 80)
 
   return {
     generatedAt: new Date().toISOString(),
@@ -254,19 +452,43 @@ export async function buildGateReport(options: {
       sessionDirExists: existsSync(filePath),
       sessionsScanned: new Set(outcomes.map((item) => item.sessionId).filter(Boolean)).size,
       zstdAvailable: true,
+      projectScope,
+      sourceFilter,
+      activeProjectId: options.activeProjectId ?? null,
+      totalUnfiltered: allOutcomes.length,
       limits: [
-        '数据直接来自 LDVH 自己落盘的实时事件账 gate-events.jsonl，环形保留最近 500 条，更早的记录已被覆盖。',
-        '事件账覆盖 LDVH 工具调用结果与 Hook 门禁拦截（拒绝、需 Human 确认），不含其他工具的调用。',
-        '事件账反映调用实况，不是事实源，不构成事实对象。',
+        '数据直接来自 LDVH 落盘的实时事件账 gate-events.jsonl，环形保留最近 500 条，更早的记录已被覆盖。',
+        '事件账已覆盖 MCP 工具调用、宿主 Hook 门禁、CLI 命令（ldvh）与 Git Gate 钩子（pre-commit / commit-msg）。',
+        '「待确认/半程（needs_human_gate、partial）」属正常交互流转，「实际异常/拦截」才代表失败或阻断；事件账不构成事实源。',
       ],
     },
-    totals: { calls: outcomes.length, completed: completed.length, failed: failed.length },
-    byStatus: Array.from(statusCounts, ([status, count]) => ({ status, count }))
-      .sort((a, b) => b.count - a.count || a.status.localeCompare(b.status)),
-    byTool: Array.from(toolCounts, ([tool, counts]) => ({ tool, ...counts }))
-      .sort((a, b) => b.failed - a.failed || b.calls - a.calls),
-    byCategory: Array.from(categoryCounts, ([category, count]) => ({ category, count }))
-      .sort((a, b) => b.count - a.count),
+    totals: {
+      calls: outcomes.length,
+      completed: completed.length,
+      failed: failed.length,
+      pending: pending.length,
+      errors: errors.length,
+    },
+    bySource,
+    byStatus: Array.from(statusCounts, ([status, entry]) => ({
+      status,
+      count: entry.count,
+      severity: entry.severity,
+    })).sort((a, b) => b.count - a.count || a.status.localeCompare(b.status)),
+    byTool: Array.from(toolCounts, ([tool, counts]) => ({
+      tool,
+      calls: counts.calls,
+      completed: counts.completed,
+      pending: counts.pending,
+      errors: counts.errors,
+      failed: counts.failed,
+      sources: Array.from(counts.sources),
+    })).sort((a, b) => b.errors - a.errors || b.failed - a.failed || b.calls - a.calls),
+    byCategory: Array.from(categoryCounts, ([category, entry]) => ({
+      category,
+      count: entry.count,
+      severity: (entry.hasError ? 'error' : 'pending') as 'pending' | 'error',
+    })).sort((a, b) => b.count - a.count),
     byCode: Array.from(codeCounts, ([code, count]) => ({ code, count }))
       .sort((a, b) => b.count - a.count),
     recentFailures,

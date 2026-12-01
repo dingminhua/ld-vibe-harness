@@ -1,15 +1,21 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, ChevronRight } from 'lucide-react';
-import PageHeader from '@/components/PageHeader';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ChevronRight, RefreshCw, Trash2, X } from 'lucide-react';
 import { useI18n } from '@/i18n/context';
+import { useProjectScope } from '@/utils/projectContext';
+import { useRefreshKey } from '@/hooks/useReadingRefresh';
 import {
+  clearGateDiagnostics,
   fetchGateReport,
+  type GateEventSeverity,
   type GateReport,
 } from '@/utils/api';
 import { LDVH_ERROR_TEXT_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
 import type { LocaleKey } from '@/i18n/locales';
 
 type Translation = (key: LocaleKey, params?: Record<string, string>) => string;
+type SourceKey = 'all' | 'mcp' | 'hook' | 'cli' | 'git-gate';
+
+const SOURCE_OPTIONS: SourceKey[] = ['all', 'mcp', 'hook', 'cli', 'git-gate'];
 
 const CATEGORY_LABEL_KEYS = {
   missing_arguments: 'diagnostics.category.missingArguments',
@@ -21,6 +27,11 @@ const CATEGORY_LABEL_KEYS = {
   spec_lookup_miss: 'diagnostics.category.specLookupMiss',
   host_param_validation: 'diagnostics.category.hostParamValidation',
   human_gate_pending: 'diagnostics.category.humanGatePending',
+  review_ask_pending: 'diagnostics.category.reviewAskPending',
+  signature_single_channel: 'diagnostics.category.signatureSingleChannel',
+  git_gate_blocked: 'diagnostics.category.gitGateBlocked',
+  cli_usage_error: 'diagnostics.category.cliUsageError',
+  execution_error: 'diagnostics.category.executionError',
   partial_result: 'diagnostics.category.partialResult',
   business_precondition: 'diagnostics.category.businessPrecondition',
   subagent_stopped: 'diagnostics.category.subagentStopped',
@@ -35,11 +46,20 @@ const CATEGORY_LABEL_KEYS = {
 const STATUS_LABEL_KEYS = {
   rejected: 'diagnostics.status.rejected',
   invalid_request: 'diagnostics.status.invalidRequest',
+  needs_human_gate: 'diagnostics.status.needsHumanGate',
   completed: 'diagnostics.status.completed',
   unknown: 'diagnostics.status.unknown',
   partial: 'diagnostics.status.partial',
   unavailable: 'diagnostics.status.unavailable',
   execution_error: 'diagnostics.status.executionError',
+} as const satisfies Record<string, LocaleKey>;
+
+const SOURCE_LABEL_KEYS = {
+  mcp: 'diagnostics.source.mcp',
+  hook: 'diagnostics.source.hook',
+  cli: 'diagnostics.source.cli',
+  'git-gate': 'diagnostics.source.git-gate',
+  unknown: 'diagnostics.source.unknown',
 } as const satisfies Record<string, LocaleKey>;
 
 function categoryLabel(t: Translation, category: string): string {
@@ -50,6 +70,11 @@ function categoryLabel(t: Translation, category: string): string {
 function statusLabel(t: Translation, status: string): string {
   const key = (STATUS_LABEL_KEYS as Record<string, LocaleKey | undefined>)[status];
   return key ? t(key) : status;
+}
+
+function sourceLabel(t: Translation, source?: string): string {
+  const key = source ? (SOURCE_LABEL_KEYS as Record<string, LocaleKey | undefined>)[source] : undefined;
+  return key ? t(key) : (source || t('diagnostics.source.unknown'));
 }
 
 function formatTime(value: string | null | undefined): string {
@@ -65,17 +90,52 @@ function formatTime(value: string | null | undefined): string {
   return sameYear ? `${day} ${time}` : `${date.getFullYear()}-${day} ${time}`;
 }
 
-function ShareBar({ value, total }: { value: number; total: number }) {
+function severityTextClass(severity?: GateEventSeverity): string {
+  if (severity === 'error') return LDVH_ERROR_TEXT_CLASS;
+  if (severity === 'pending') return LDVH_WARN_TITLE_CLASS;
+  return 'text-ldvh-text-secondary';
+}
+
+function ShareBar({
+  value,
+  total,
+  tone = 'accent',
+}: {
+  value: number;
+  total: number;
+  tone?: 'accent' | 'error' | 'warning';
+}) {
   const percent = total > 0 ? Math.round((value / total) * 100) : 0;
+  const barClass = tone === 'error'
+    ? 'bg-red-500/80'
+    : tone === 'warning'
+      ? 'bg-amber-500/80'
+      : 'bg-ldvh-accent';
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-ldvh-border">
-      <div className="h-full rounded-full bg-ldvh-accent" style={{ width: `${percent}%` }} />
+      <div className={`h-full rounded-full ${barClass}`} style={{ width: `${percent}%` }} />
     </div>
   );
 }
 
-function MetricCard({ label, value, hint, tone, wrap }: { label: string; value: string; hint?: string; tone?: 'error' | 'warning'; wrap?: boolean }) {
-  const toneClass = tone === 'error' ? LDVH_ERROR_TEXT_CLASS : tone === 'warning' ? LDVH_WARN_TITLE_CLASS : 'text-ldvh-text-primary';
+function MetricCard({
+  label,
+  value,
+  hint,
+  tone,
+  wrap,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: 'error' | 'warning';
+  wrap?: boolean;
+}) {
+  const toneClass = tone === 'error'
+    ? LDVH_ERROR_TEXT_CLASS
+    : tone === 'warning'
+      ? LDVH_WARN_TITLE_CLASS
+      : 'text-ldvh-text-primary';
   return (
     <div className="min-w-0 rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
       <p className="ldvh-meta-muted">{label}</p>
@@ -90,21 +150,36 @@ function MetricCard({ label, value, hint, tone, wrap }: { label: string; value: 
   );
 }
 
-function ScopeNotice({ limits, generatedAt, cachedAt, t }: { limits: string[]; generatedAt?: string; cachedAt?: string; t?: Translation }) {
+function ScopeNotice({
+  limits,
+  generatedAt,
+  cachedAt,
+  totalUnfiltered,
+  t,
+}: {
+  limits: string[];
+  generatedAt?: string;
+  cachedAt?: string;
+  totalUnfiltered?: number;
+  t: Translation;
+}) {
   if (limits.length === 0 && !generatedAt) return null;
   return (
     <div className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
       <div className="flex items-start gap-2">
         <AlertTriangle size={15} className={`mt-0.5 shrink-0 ${LDVH_WARN_TITLE_CLASS}`} />
         <div className="min-w-0">
-          <p className="ldvh-meta font-medium text-ldvh-text-primary">scope</p>
-          {generatedAt && t ? (
+          <p className="ldvh-meta font-medium text-ldvh-text-primary">{t('diagnostics.scope.title')}</p>
+          {generatedAt && (
             <p className="ldvh-meta-muted mt-1">
               {cachedAt
                 ? t('diagnostics.gate.cachedAt', { at: formatTime(cachedAt) })
-                : t('diagnostics.gate.freshAt', { at: formatTime(generatedAt) })}
+                : t('diagnostics.gate.freshAt', {
+                    at: formatTime(generatedAt),
+                    total: String(totalUnfiltered ?? 0),
+                  })}
             </p>
-          ) : null}
+          )}
           <ul className="mt-1 space-y-1">
             {limits.map((limit) => (
               <li key={limit} className="ldvh-meta-muted">{limit}</li>
@@ -116,127 +191,340 @@ function ScopeNotice({ limits, generatedAt, cachedAt, t }: { limits: string[]; g
   );
 }
 
-function GatePanel({ report, t }: { report: GateReport; t: Translation }) {
-  const failureRate = report.totals.calls > 0 ? Math.round((report.totals.failed / report.totals.calls) * 100) : 0;
-  const worstTool = report.byTool.find((row) => row.failed > 0);
+function GatePanel({
+  report,
+  sourceFilter,
+  onSelectSource,
+  selectedTool,
+  onSelectTool,
+  failureMode,
+  onChangeFailureMode,
+  t,
+}: {
+  report: GateReport;
+  sourceFilter: SourceKey;
+  onSelectSource: (source: SourceKey) => void;
+  selectedTool: string | null;
+  onSelectTool: (tool: string | null) => void;
+  failureMode: 'errors' | 'all';
+  onChangeFailureMode: (mode: 'errors' | 'all') => void;
+  t: Translation;
+}) {
+  const errorRate = report.totals.calls > 0
+    ? Math.round((report.totals.errors / report.totals.calls) * 100)
+    : 0;
+  const worstTool = report.byTool.find((row) => row.errors > 0);
+
+  const visibleFailures = useMemo(() => {
+    return report.recentFailures.filter((row) => {
+      if (selectedTool && row.tool !== selectedTool) return false;
+      if (failureMode === 'errors') return row.severity !== 'pending';
+      return true;
+    });
+  }, [report.recentFailures, selectedTool, failureMode]);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="ldvh-metric-grid">
-        <MetricCard label={t('diagnostics.gate.calls')} value={String(report.totals.calls)} />
         <MetricCard
-          label={t('diagnostics.gate.failed')}
-          value={String(report.totals.failed)}
-          hint={t('diagnostics.gate.failureRate', { rate: String(failureRate) })}
-          tone={report.totals.failed > 0 ? 'error' : undefined}
+          label={t('diagnostics.gate.calls')}
+          value={String(report.totals.calls)}
+          hint={t('diagnostics.gate.sessions', { count: String(report.scope.sessionsScanned ?? 0) })}
+        />
+        <MetricCard
+          label={t('diagnostics.gate.errors')}
+          value={String(report.totals.errors)}
+          hint={t('diagnostics.gate.errorRate', { rate: String(errorRate) })}
+          tone={report.totals.errors > 0 ? 'error' : undefined}
+        />
+        <MetricCard
+          label={t('diagnostics.gate.pending')}
+          value={String(report.totals.pending)}
+          hint={t('diagnostics.gate.pendingHint')}
+          tone={report.totals.pending > 0 ? 'warning' : undefined}
         />
         <MetricCard
           label={t('diagnostics.gate.worstTool')}
-          value={worstTool ? worstTool.tool : '—'}
-          hint={worstTool ? `${worstTool.failed}/${worstTool.calls}` : undefined}
-          tone="warning"
+          value={worstTool ? worstTool.tool : t('diagnostics.gate.noErrors')}
+          hint={worstTool ? `${worstTool.errors}/${worstTool.calls}` : undefined}
+          tone={worstTool ? 'error' : undefined}
           wrap
         />
-        <MetricCard label={t('diagnostics.gate.sessions')} value={String(report.scope.sessionsScanned ?? 0)} />
       </div>
+
+      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
+        <h2 className="ldvh-card-title">{t('diagnostics.gate.bySource')}</h2>
+        <p className="ldvh-meta mt-1 text-ldvh-text-secondary">{t('diagnostics.gate.bySourceHint')}</p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {(report.bySource ?? []).map((row) => {
+            const active = sourceFilter === row.source;
+            const clickable = SOURCE_OPTIONS.includes(row.source as SourceKey);
+            return (
+              <button
+                key={row.source}
+                type="button"
+                disabled={!clickable}
+                onClick={() => {
+                  if (!clickable) return;
+                  onSelectSource(active ? 'all' : (row.source as SourceKey));
+                }}
+                className={`rounded-md border p-2.5 text-left transition-colors ${
+                  active
+                    ? 'border-ldvh-accent bg-ldvh-accent/10'
+                    : 'border-ldvh-border bg-ldvh-bg/50 hover:border-ldvh-accent/50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="ldvh-meta font-medium text-ldvh-text-primary">{sourceLabel(t, row.source)}</span>
+                  <span className="font-mono text-[12px] text-ldvh-text-secondary">{row.calls}</span>
+                </div>
+                <div className="mt-1.5 flex items-center gap-3 text-[11px]">
+                  <span className={row.errors > 0 ? LDVH_ERROR_TEXT_CLASS : 'text-ldvh-text-secondary'}>
+                    {t('diagnostics.gate.errorsColumn')}: {row.errors}
+                  </span>
+                  <span className={row.pending > 0 ? LDVH_WARN_TITLE_CLASS : 'text-ldvh-text-secondary'}>
+                    {t('diagnostics.gate.pendingColumn')}: {row.pending}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
+          <h2 className="ldvh-card-title">{t('diagnostics.gate.byStatus')}</h2>
+          <p className="ldvh-meta mt-1 text-ldvh-text-secondary">{t('diagnostics.gate.byStatusHint')}</p>
+          <div className="mt-3 flex flex-col gap-2">
+            {(report.byStatus ?? []).length === 0 ? (
+              <p className="ldvh-body-muted">{t('diagnostics.gate.empty')}</p>
+            ) : (report.byStatus ?? []).map((row) => (
+              <div key={row.status} className="grid grid-cols-[minmax(0,10rem)_1fr_2.5rem] items-center gap-2">
+                <span className={`ldvh-meta truncate ${row.severity === 'error' ? LDVH_ERROR_TEXT_CLASS : row.severity === 'pending' ? LDVH_WARN_TITLE_CLASS : 'text-ldvh-text-primary'}`}>
+                  {statusLabel(t, row.status)}
+                </span>
+                <ShareBar
+                  value={row.count}
+                  total={report.totals.calls}
+                  tone={row.severity === 'error' ? 'error' : row.severity === 'pending' ? 'warning' : 'accent'}
+                />
+                <span className="ldvh-meta font-mono text-right text-ldvh-text-secondary">{row.count}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
+          <h2 className="ldvh-card-title">{t('diagnostics.gate.byCategory')}</h2>
+          <div className="mt-3 flex flex-col gap-2">
+            {report.byCategory.length === 0 ? (
+              <p className="ldvh-body-muted">{t('diagnostics.gate.empty')}</p>
+            ) : report.byCategory.map((row) => (
+              <div key={row.category} className="grid grid-cols-[minmax(0,11rem)_1fr_2.5rem] items-center gap-2">
+                <span className={`ldvh-meta truncate ${row.severity === 'pending' ? LDVH_WARN_TITLE_CLASS : 'text-ldvh-text-primary'}`}>
+                  {categoryLabel(t, row.category)}
+                </span>
+                <ShareBar
+                  value={row.count}
+                  total={report.totals.failed}
+                  tone={row.severity === 'pending' ? 'warning' : 'error'}
+                />
+                <span className="ldvh-meta font-mono text-right text-ldvh-text-secondary">{row.count}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="ldvh-card-title">{t('diagnostics.gate.byTool')}</h2>
+          <span className="ldvh-meta-muted">{t('diagnostics.gate.byToolHint')}</span>
+        </div>
+        {report.byTool.length === 0 ? (
+          <p className="ldvh-body-muted mt-2">{t('diagnostics.gate.empty')}</p>
+        ) : (
+          <table className="mt-2 w-full table-fixed text-left">
+            <thead>
+              <tr className="ldvh-meta-muted border-b border-ldvh-border">
+                <th className="w-[52%] py-1 font-normal">{t('diagnostics.gate.toolColumn')}</th>
+                <th className="w-[16%] py-1 text-right font-normal">{t('diagnostics.gate.calls')}</th>
+                <th className="w-[16%] py-1 text-right font-normal">{t('diagnostics.gate.pendingColumn')}</th>
+                <th className="w-[16%] py-1 text-right font-normal">{t('diagnostics.gate.errorsColumn')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.byTool.map((row) => {
+                const active = selectedTool === row.tool;
+                return (
+                  <tr
+                    key={row.tool}
+                    onClick={() => onSelectTool(active ? null : row.tool)}
+                    className={`cursor-pointer border-b border-ldvh-border/50 last:border-0 transition-colors ${
+                      active ? 'bg-ldvh-accent/10' : 'hover:bg-ldvh-border/30'
+                    }`}
+                  >
+                    <td className="py-1.5 pr-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="font-mono truncate text-[12px] text-ldvh-text-primary">{row.tool}</span>
+                        {row.sources?.map((src) => (
+                          <span key={src} className="ldvh-chip-sm shrink-0 border border-ldvh-border text-ldvh-text-secondary">
+                            {sourceLabel(t, src)}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="font-mono py-1.5 text-right text-[12px] text-ldvh-text-secondary">{row.calls}</td>
+                    <td className={`font-mono py-1.5 text-right text-[12px] ${row.pending > 0 ? LDVH_WARN_TITLE_CLASS : 'text-ldvh-text-secondary'}`}>
+                      {row.pending}
+                    </td>
+                    <td className={`font-mono py-1.5 text-right text-[12px] ${row.errors > 0 ? LDVH_ERROR_TEXT_CLASS : 'text-ldvh-text-secondary'}`}>
+                      {row.errors}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="ldvh-card-title">{t('diagnostics.gate.recentFailures')}</h2>
+            {selectedTool && (
+              <button
+                type="button"
+                onClick={() => onSelectTool(null)}
+                className="ldvh-chip-sm inline-flex items-center gap-1 border border-ldvh-accent/50 bg-ldvh-accent/10 text-ldvh-accent"
+              >
+                <span>{t('diagnostics.filter.toolSelected', { tool: selectedTool })}</span>
+                <X size={11} />
+              </button>
+            )}
+          </div>
+          <div className="ldvh-tab-list">
+            <button
+              type="button"
+              onClick={() => onChangeFailureMode('errors')}
+              className={`ldvh-tab-button ${failureMode === 'errors' ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
+            >
+              {t('diagnostics.filter.errorsOnly', { count: String(report.totals.errors) })}
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeFailureMode('all')}
+              className={`ldvh-tab-button ${failureMode === 'all' ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
+            >
+              {t('diagnostics.filter.allNonCompleted', { count: String(report.totals.failed) })}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-2 flex flex-col">
+          {visibleFailures.length === 0 ? (
+            <p className="ldvh-body-muted py-2">
+              {failureMode === 'errors' && report.totals.pending > 0
+                ? t('diagnostics.gate.noErrorsHint', { count: String(report.totals.pending) })
+                : t('diagnostics.gate.empty')}
+            </p>
+          ) : visibleFailures.map((row, index) => (
+            <details key={`${row.at ?? 'na'}-${row.tool}-${index}`} className="border-b border-ldvh-border/50 py-1.5 last:border-0">
+              <summary className="flex cursor-pointer list-none items-center gap-2">
+                <ChevronRight size={12} className="shrink-0 text-ldvh-text-secondary" />
+                <span className="font-mono w-[5.5rem] shrink-0 text-[11px] text-ldvh-text-secondary">{formatTime(row.at)}</span>
+                <span className="ldvh-chip-sm shrink-0 border border-ldvh-border text-ldvh-text-secondary">
+                  {sourceLabel(t, row.source)}
+                </span>
+                <span className="font-mono min-w-0 flex-1 truncate text-[12px] text-ldvh-text-primary">{row.tool}</span>
+                {row.projectName && (
+                  <span className="hidden max-w-[9rem] truncate text-[11px] text-ldvh-text-secondary sm:inline">
+                    {row.projectName}
+                  </span>
+                )}
+                {row.category && (
+                  <span className="hidden shrink-0 text-[11px] text-ldvh-text-secondary md:inline">
+                    {categoryLabel(t, row.category)}
+                  </span>
+                )}
+                <span className={`ldvh-chip-sm shrink-0 ${severityTextClass(row.severity)}`}>
+                  {statusLabel(t, row.status)}
+                </span>
+              </summary>
+              <div className="mt-1.5 space-y-1.5 rounded bg-ldvh-bg p-2">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ldvh-text-secondary">
+                  {typeof row.durationMs === 'number' && (
+                    <span>{t('diagnostics.detail.duration')}: <code className="font-mono">{row.durationMs} ms</code></span>
+                  )}
+                  {row.cwd && (
+                    <span className="break-all">{t('diagnostics.detail.cwd')}: <code className="font-mono">{row.cwd}</code></span>
+                  )}
+                  {row.sessionId && (
+                    <span className="break-all">{t('diagnostics.detail.session')}: <code className="font-mono">{row.sessionId}</code></span>
+                  )}
+                </div>
+                {row.codes && row.codes.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] text-ldvh-text-secondary">{t('diagnostics.detail.codes')}:</span>
+                    {row.codes.map((code, codeIdx) => (
+                      <code key={`${code}-${codeIdx}`} className="rounded border border-ldvh-border px-1.5 py-0.5 font-mono text-[11px] text-ldvh-text-primary">
+                        {code}
+                      </code>
+                    ))}
+                  </div>
+                )}
+                <pre className="font-mono max-h-48 overflow-auto whitespace-pre-wrap break-all text-[11px] text-ldvh-text-secondary">
+                  {row.detail || t('diagnostics.detail.emptyDetail')}
+                </pre>
+              </div>
+            </details>
+          ))}
+        </div>
+      </section>
 
       <ScopeNotice
         limits={report.scope.limits ?? []}
         generatedAt={report.generatedAt}
         cachedAt={report.scope.cachedAt}
+        totalUnfiltered={report.scope.totalUnfiltered}
         t={t}
       />
-
-      { }
-      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
-        <h2 className="ldvh-card-title">{t('diagnostics.gate.byStatus')}</h2>
-        <p className="ldvh-meta mt-1 text-ldvh-text-secondary">{t('diagnostics.gate.byStatusHint')}</p>
-        <div className="mt-3 flex flex-col gap-2">
-          {(report.byStatus ?? []).length === 0 ? (
-            <p className="ldvh-body-muted">{t('diagnostics.gate.empty')}</p>
-          ) : (report.byStatus ?? []).map((row) => (
-            <div key={row.status} className="grid grid-cols-[minmax(0,10rem)_1fr_2.5rem] items-center gap-2">
-              <span className="ldvh-meta truncate text-ldvh-text-primary">{statusLabel(t, row.status)}</span>
-              <ShareBar value={row.count} total={report.totals.calls} />
-              <span className="ldvh-meta font-mono text-right text-ldvh-text-secondary">{row.count}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
-        <h2 className="ldvh-card-title">{t('diagnostics.gate.byCategory')}</h2>
-        <div className="mt-3 flex flex-col gap-2">
-          {report.byCategory.length === 0 ? (
-            <p className="ldvh-body-muted">{t('diagnostics.gate.empty')}</p>
-          ) : report.byCategory.map((row) => (
-            <div key={row.category} className="grid grid-cols-[minmax(0,10rem)_1fr_2.5rem] items-center gap-2">
-              <span className="ldvh-meta truncate text-ldvh-text-primary">{categoryLabel(t, row.category)}</span>
-              <ShareBar value={row.count} total={report.totals.failed} />
-              <span className="ldvh-meta font-mono text-right text-ldvh-text-secondary">{row.count}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
-        <h2 className="ldvh-card-title">{t('diagnostics.gate.byTool')}</h2>
-        <table className="mt-2 w-full table-fixed text-left">
-          <thead>
-            <tr className="ldvh-meta-muted border-b border-ldvh-border">
-              <th className="w-[55%] py-1 font-normal">{t('diagnostics.gate.toolColumn')}</th>
-              <th className="w-[20%] py-1 text-right font-normal">{t('diagnostics.gate.calls')}</th>
-              <th className="w-[25%] py-1 text-right font-normal">{t('diagnostics.gate.failed')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.byTool.map((row) => (
-              <tr key={row.tool} className="border-b border-ldvh-border/50 last:border-0">
-                <td className="font-mono truncate py-1.5 text-[12px] text-ldvh-text-primary">{row.tool}</td>
-                <td className="font-mono py-1.5 text-right text-[12px] text-ldvh-text-secondary">{row.calls}</td>
-                <td className={`font-mono py-1.5 text-right text-[12px] ${row.failed > 0 ? LDVH_ERROR_TEXT_CLASS : 'text-ldvh-text-secondary'}`}>
-                  {row.failed}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
-        <h2 className="ldvh-card-title">{t('diagnostics.gate.recentFailures')}</h2>
-        <div className="mt-2 flex flex-col">
-          {report.recentFailures.length === 0 ? (
-            <p className="ldvh-body-muted py-2">{t('diagnostics.gate.empty')}</p>
-          ) : report.recentFailures.map((row, index) => (
-            <details key={`${row.at ?? 'na'}-${row.tool}-${index}`} className="border-b border-ldvh-border/50 py-1.5 last:border-0">
-              <summary className="flex cursor-pointer list-none items-center gap-2">
-                <ChevronRight size={12} className="shrink-0 text-ldvh-text-secondary" />
-                <span className="font-mono w-[5.5rem] shrink-0 text-[11px] text-ldvh-text-secondary">{formatTime(row.at)}</span>
-                <span className="font-mono min-w-0 flex-1 truncate text-[12px] text-ldvh-text-primary">{row.tool}</span>
-                <span className={`ldvh-chip-sm shrink-0 ${LDVH_ERROR_TEXT_CLASS}`}>{statusLabel(t, row.status)}</span>
-              </summary>
-              <pre className="font-mono mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-ldvh-bg p-2 text-[11px] text-ldvh-text-secondary">
-                {row.detail || '—'}
-              </pre>
-            </details>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }
 
 export default function Diagnostics() {
   const { t } = useI18n();
+  const { selectedProject } = useProjectScope();
+  const refreshKey = useRefreshKey();
+  const [projectScope, setProjectScope] = useState<'all' | 'current'>('all');
+  const [sourceFilter, setSourceFilter] = useState<SourceKey>('all');
+  const [selectedTool, setSelectedTool] = useState<string | null>(null);
+  const [failureMode, setFailureMode] = useState<'errors' | 'all'>('errors');
+  const [hasManualFailureMode, setHasManualFailureMode] = useState(false);
   const [gate, setGate] = useState<GateReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [localRefresh, setLocalRefresh] = useState(0);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
+  const effectiveScope: 'all' | 'current' = projectScope === 'current' && selectedProject ? 'current' : 'all';
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    fetchGateReport()
+    fetchGateReport({ projectScope: effectiveScope, source: sourceFilter })
       .then((result) => {
-        if (!cancelled) setGate(result);
+        if (cancelled) return;
+        setGate(result);
+        setSelectedTool((currentTool) => (
+          currentTool && result.byTool.some((row) => row.tool === currentTool) ? currentTool : null
+        ));
+        if (!hasManualFailureMode) {
+          setFailureMode(result.totals.errors === 0 && result.totals.pending > 0 ? 'all' : 'errors');
+        }
       })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -245,12 +533,113 @@ export default function Diagnostics() {
     return () => {
       cancelled = true;
     };
+  }, [effectiveScope, sourceFilter, selectedProject?.id, refreshKey, localRefresh, hasManualFailureMode]);
+
+  const handleClear = useCallback(async () => {
+    setClearing(true);
+    try {
+      await clearGateDiagnostics();
+      setConfirmClear(false);
+      setSelectedTool(null);
+      setLocalRefresh((n) => n + 1);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setClearing(false);
+    }
   }, []);
+
+  const sourceCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of gate?.bySource ?? []) {
+      map.set(row.source, row.calls);
+    }
+    return map;
+  }, [gate]);
 
   return (
     <div className="ldvh-page-frame">
-      <div className="ldvh-page-topbar mb-4">
-        <PageHeader />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="ldvh-tab-list">
+            <button
+              type="button"
+              onClick={() => setProjectScope('all')}
+              className={`ldvh-tab-button ${effectiveScope === 'all' ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
+            >
+              {t('diagnostics.filter.allProjects')}
+            </button>
+            {selectedProject && (
+              <button
+                type="button"
+                onClick={() => setProjectScope('current')}
+                className={`ldvh-tab-button ${effectiveScope === 'current' ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
+              >
+                {t('diagnostics.filter.currentProject', { name: selectedProject.name || selectedProject.id })}
+              </button>
+            )}
+          </div>
+
+          <div className="ldvh-tab-list">
+            {SOURCE_OPTIONS.map((option) => {
+              const active = sourceFilter === option;
+              const label = option === 'all' ? t('diagnostics.filter.allSources') : sourceLabel(t, option);
+              const count = option === 'all' ? undefined : sourceCounts.get(option);
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setSourceFilter(option)}
+                  className={`ldvh-tab-button ${active ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
+                >
+                  <span>{label}</span>
+                  {typeof count === 'number' && <span className="ldvh-tab-count">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLocalRefresh((n) => n + 1)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-ldvh-border bg-ldvh-panel px-2.5 py-1.5 text-xs text-ldvh-text-primary transition-colors hover:border-ldvh-accent/50"
+          >
+            <RefreshCw size={13} />
+            <span>{t('diagnostics.action.refresh')}</span>
+          </button>
+
+          {confirmClear ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={handleClear}
+                className="inline-flex items-center gap-1 rounded-md border border-red-500/50 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-500 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+              >
+                <span>{clearing ? t('diagnostics.action.clearing') : t('diagnostics.action.clearConfirm')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={() => setConfirmClear(false)}
+                className="rounded-md border border-ldvh-border bg-ldvh-panel px-2.5 py-1.5 text-xs text-ldvh-text-secondary hover:text-ldvh-text-primary"
+              >
+                {t('diagnostics.action.cancel')}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-ldvh-border bg-ldvh-panel px-2.5 py-1.5 text-xs text-ldvh-text-secondary transition-colors hover:border-red-500/40 hover:text-red-500"
+            >
+              <Trash2 size={13} />
+              <span>{t('diagnostics.action.clear')}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {error ? (
@@ -263,7 +652,19 @@ export default function Diagnostics() {
           <div className="ldvh-spinner" />
         </div>
       ) : (
-        <GatePanel report={gate} t={t} />
+        <GatePanel
+          report={gate}
+          sourceFilter={sourceFilter}
+          onSelectSource={setSourceFilter}
+          selectedTool={selectedTool}
+          onSelectTool={setSelectedTool}
+          failureMode={failureMode}
+          onChangeFailureMode={(mode) => {
+            setHasManualFailureMode(true);
+            setFailureMode(mode);
+          }}
+          t={t}
+        />
       )}
     </div>
   );

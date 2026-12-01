@@ -196,25 +196,41 @@ test("DSH 适配器：入口导出契约完整，inspect 报告就绪", async ()
   assert.equal(state.ready, true, `缺少：${state.missing.join(", ")}`);
 });
 
-test("CLI：host list 与 host inspect 退出码 0 并输出合法 JSON", async () => {
+test("CLI：host list 与 host inspect 退出码 0 并输出合法 JSON，且落入 cli 事件账", async () => {
+  const { createDataPathResolver } = await import("../lib/data-paths.js");
+  const { readGateEvents } = await import("../lib/gate-events.js");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-cli-events-"));
+  const env = { ...process.env, LDVH_DATA_DIR: sandbox };
   const cli = join(REPO_ROOT, "cli", "ldvh.mjs");
-  const list = await execFileAsync(process.execPath, [cli, "host", "list"]);
-  const listed = JSON.parse(list.stdout);
-  assert.equal(listed.ok, true);
-  assert.deepEqual(listed.hosts.map((h) => h.host), ["antigravity", "codex", "dsh"]);
+  try {
+    const list = await execFileAsync(process.execPath, [cli, "host", "list"], { env });
+    const listed = JSON.parse(list.stdout);
+    assert.equal(listed.ok, true);
+    assert.deepEqual(listed.hosts.map((h) => h.host), ["antigravity", "codex", "dsh"]);
 
-  const inspected = JSON.parse((await execFileAsync(process.execPath, [cli, "host", "inspect", "--host", "dsh"])).stdout);
-  assert.equal(inspected.ok, true);
-  assert.equal(inspected.host, "dsh");
+    const inspected = JSON.parse((await execFileAsync(process.execPath, [cli, "host", "inspect", "--host", "dsh"], { env })).stdout);
+    assert.equal(inspected.ok, true);
+    assert.equal(inspected.host, "dsh");
 
-  await assert.rejects(
-    execFileAsync(process.execPath, [cli, "host", "inspect", "--host", "nope"]),
-    (error) => error.code === 1 && JSON.parse(error.stdout).error.code === "unknown_host",
-  );
-  await assert.rejects(
-    execFileAsync(process.execPath, [cli, "host", "bogus"]),
-    (error) => error.code === 2,
-  );
+    await assert.rejects(
+      execFileAsync(process.execPath, [cli, "host", "inspect", "--host", "nope"], { env }),
+      (error) => error.code === 1 && JSON.parse(error.stdout).error.code === "unknown_host",
+    );
+    await assert.rejects(
+      execFileAsync(process.execPath, [cli, "host", "bogus"], { env }),
+      (error) => error.code === 2,
+    );
+
+    const events = await readGateEvents(createDataPathResolver(sandbox));
+    assert.equal(events.length, 4);
+    assert.ok(events.every((e) => e.source === "cli"));
+    assert.ok(events.every((e) => typeof e.durationMs === "number" && e.durationMs >= 0));
+    assert.ok(events.some((e) => e.tool === "cli:host/list" && e.status === "completed"));
+    assert.ok(events.some((e) => e.tool === "cli:host/inspect" && e.status === "invalid_request" && e.codes.includes("unknown_host")));
+    assert.ok(events.some((e) => e.tool === "cli:host/usage" && e.status === "invalid_request" && e.codes.includes("cli_usage")));
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
 });
 
 test("发布契约守卫：files 含 plugin-specs 不含 specs/ldvh-base，且根 dependencies 覆盖 web/api 运行依赖", async () => {

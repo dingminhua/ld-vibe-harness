@@ -410,8 +410,52 @@ test("删除一个 lint 面内文件不得被读成 lint 工具故障（lint 面
 	});
 });
 
+test("Git Gate 写入 git-gate 事件账（含拦截与放行），预检索引不落账", async () => {
+	const { createDataPathResolver } = await import("../lib/data-paths.js");
+	const { readGateEvents } = await import("../lib/gate-events.js");
+	await withTemp("ldvh-ggr-events.", async (base) => {
+		const dataDir = join(base, "data");
+		const root = await initGovernedRepo(base);
+		const badMsg = join(root, "bad-msg.txt");
+		await writeFile(badMsg, "bad header\n");
+		const goodMsg = join(root, "good-msg.txt");
+		await writeFile(goodMsg, [
+			"feat: 合法提交",
+			"",
+			"关键变更:",
+			`- ${GOVERNED_FIXTURE}: 测试载体`,
+			"",
+			"LDVH-Provider: deepseek-harness",
+			"LDVH-Model: test",
+		].join("\n"));
 
+		const env = gateEnv({ ...signatureEnv(), LDVH_DATA_DIR: dataDir });
 
+		// 1. commit-msg 拦截
+		const badCommit = await runNode(runnerArgs({ workspaceRoot: base, worktree: root, messageFile: badMsg }), { env });
+		assert.equal(badCommit.code, 1);
 
+		// 2. commit-msg 放行
+		const okCommit = await runNode(runnerArgs({ workspaceRoot: base, worktree: root, messageFile: goodMsg }), { env });
+		assert.equal(okCommit.code, 0, okCommit.stderr);
 
+		// 3. pre-commit 放行
+		const okPre = await runNode(preCommitArgs({ workspaceRoot: base, worktree: root }), { env });
+		assert.equal(okPre.code, 0, okPre.stderr);
+
+		// 4. preflight 不落账
+		const preflightRes = await runNode(
+			runnerArgs({ workspaceRoot: base, worktree: root, messageFile: badMsg }),
+			{ env: { ...env, LDVH_PREFLIGHT_INDEX: join(root, ".git", "index") } },
+		);
+		assert.equal(preflightRes.code, 1);
+
+		const events = await readGateEvents(createDataPathResolver(dataDir));
+		assert.equal(events.length, 3, `应仅记录 3 条非 preflight 事件，实际 ${events.length}`);
+		assert.ok(events.every((e) => e.source === "git-gate"));
+		assert.ok(events.some((e) => e.tool === "git-gate:commit-msg" && e.status === "rejected" && e.codes.includes("validation/header_invalid")));
+		assert.ok(events.some((e) => e.tool === "git-gate:commit-msg" && e.status === "completed"));
+		assert.ok(events.some((e) => e.tool === "git-gate:pre-commit" && e.status === "completed"));
+	});
+});
 

@@ -46,7 +46,7 @@ const FEDERATION_NAV_ITEMS: { to: string; labelKey: LocaleKey; icon: NavIcon; di
   { to: '/changes', labelKey: 'nav.changes', icon: NAV_ICONS.changes, disabled: true },
   { to: '/changelog', labelKey: 'nav.changelog', icon: OBJECT_TYPE_ICONS.changelog, disabled: true },
   { to: '/help', labelKey: 'nav.help', icon: NAV_ICONS.help },
-  { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: NAV_ICONS.diagnostics, disabled: true },
+  { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: NAV_ICONS.diagnostics },
   { to: '/settings', labelKey: 'nav.settings', icon: NAV_ICONS.settings },
 ];
 

@@ -73,10 +73,14 @@ export async function gitOk(root, args, options = {}) {
 }
 
 export async function runNode(args, options = {}) {
+	const env = options.env && Object.prototype.hasOwnProperty.call(options.env, "LDVH_DATA_DIR")
+		? options.env
+		: { ...process.env, ...(options.env ?? {}), LDVH_DATA_DIR: ISOLATED_DATA_DIR };
 	try {
 		const result = await execFileAsync(process.execPath, args, {
 			encoding: "utf8",
 			...options,
+			env,
 		});
 		return { ok: true, code: 0, stdout: result.stdout, stderr: result.stderr };
 	} catch (error) {
