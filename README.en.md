@@ -47,9 +47,9 @@ All hosts share one data directory, **`~/.ldvh`** by default, so a goal recorded
 
 ## Six business systems
 
-Goal planning (Goal) · Intent capture (Intent) · Dual-source recall (lightweight candidate index within budget, always-on Goal anchor, in-turn path-context reminders, progressive section read) · Gate consultation (unified prompt titles: 3-option pre-action/post-work review, 2-option web research consult after internal lookup) · Research absorption (controller-led verification & three-form Report: `research` / `summary` / `reference`, with optional `ldvh-researcher` helper) · Experience accumulation (verified pitfalls & recurring workarounds recorded asynchronously as `Pitfall`).
+Goal planning (Goal) · Intent capture (Intent) · Dual-source recall (lightweight candidate index within budget, always-on Goal anchor, in-turn path-context reminders, progressive section read) · Gate consultation (unified prompt titles: 3-option pre-action/post-work review, 2-option web research consult after internal lookup) · Research absorption (controller-led verification & immutable 3-form Report: `research` with `urls`, `summary` forbidding `urls` with internal anchors, `reference` for unverified notes skipping internal anchor checks; optional `ldvh-researcher` helper) · Experience accumulation (verified pitfalls & recurring workarounds recorded asynchronously as `Pitfall`).
 
-Four lines of defence: self-check → mechanical verification (controlled writes, read-back, Git Gate) → optional agent review → optional agent re-check.
+Four lines of defence: self-check → mechanical verification (controlled writes, read-back, Git Gate) → optional agent review → optional agent re-check (Human Gate grants survive failed validation retries until persisted).
 
 ## Quick start
 
@@ -72,7 +72,7 @@ Without `--apply`, `host setup` is a dry run.
 ## Web dashboard
 
 - **Local, LAN & Remote**: The daemon listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`. The Antigravity MCP App (`ui://ldvh/app.html`) is bundled as a self-contained single HTML file tunneling API calls via `ldvh_app_api_proxy`, so it works cleanly even on remote `antigravity.google.com`, with hot-reload and self-healing on sync/shutdown.
-- **Pages**: Focus (project/branch switcher, Goal, Intent health, recent activity), 5 fact-type views, Directory, Changes, Commits, Diagnostics (single unified ledger view reading `~/.ldvh/ldvh/gate-events.jsonl` across MCP / Hook / CLI / Git Gate, separating errors from pending gates), Settings (separate Recall Budget `10–50 KB` and Experience Accumulation cards, review gate switches, native OS folder picker, narrow-width responsive project cards), and a 5-chapter Help guide (`/help`).
+- **Pages**: Focus (project/branch switcher, Goal, Intent health, recent activity), 5 fact-type views, Directory, Changes, Commits, Diagnostics (single unified ledger view reading `~/.ldvh/ldvh/gate-events.jsonl` across MCP / Hook / CLI / Git Gate, separating errors from pending gates), Settings (separate Recall Budget `10–50 KB` and Experience Accumulation cards, review gate switches, native OS folder picker, three-row vertical project cards for narrow sidebars), and a 5-chapter Help guide (`/help`).
 - **Prebuilt API**: `pnpm run build:dsh` outputs precompiled `web/api-js` and `web/shared-js` for instant startup.
 
 | Focus Overview (Goal / Intent Health / Recent Activity) | Structured Facts Board (5 Fact Types) |
@@ -85,9 +85,9 @@ Without `--apply`, `host setup` is a dry run.
 
 - Exposes **26 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`. Runtime recall uses **16 bundled `plugin-specs/*.yaml`** (`specs/` stays in the git repo only and is excluded from the npm tarball).
 - In governed repos, AI-initiated commits query `ldvh_session_signature` and attach `LDVH-Provider` / `LDVH-Model` trailers, while Git Gate only enforces strict checks when `ldvh-base/`, `specs/`, or `plugin-specs/` are staged (leaving manual human commits and `git merge` unhindered).
-- **Terminology**: v2 standardized `Intent` (replacing `Spark`) and removed both `Milestone` and `Friction` (legacy folders are ignored harmlessly; ongoing work converges into `Intent` and recurring workarounds are persisted as `Pitfall`); see the Help page's Verify & FAQ chapter for legacy repo migration steps.
+- **Terminology**: v2 standardized `Intent` (replacing `Spark`), removed both `Milestone` and `Friction` (legacy folders are ignored harmlessly; ongoing work converges into `Intent` and recurring workarounds are persisted as `Pitfall`), and narrowed Report forms to `research` / `summary` / `reference` (removing `audit` and `action`; archive legacy files under `docs/`); see the Help page's Verify & FAQ chapter for legacy repo migration steps.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) and [CHANGELOG.md](CHANGELOG.md). Legacy code lives on the `backup/main-legacy` branch.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Development
 

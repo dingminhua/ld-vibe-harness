@@ -1261,8 +1261,8 @@ export const UI_LOCALES = {
     'help.facts.norm.what': '项目级长效规范，成体系约束架构、编码风格或交付流程。',
     'help.facts.norm.when': '某项约定已成熟到需要对整个仓库长期生效时。',
     'help.facts.norm.look': '约束边界、反重复机制与适用范围（创建/废弃须人工确认）。',
-    'help.facts.report.what': '面向不同证据来源的收敛产物，分为调研（research）、总结（summary）与参考（reference）三种形态。',
-    'help.facts.report.when': '调研外部资料/API 后写调研报告；系列工作完成后写总结报告；收到未验证的外部或对话参考信息时写参考报告。',
+    'help.facts.report.what': '面向不同证据来源的收敛产物，分为调研（research）、总结（summary）与参考（reference）三种形态（创建后不可变更）。',
+    'help.facts.report.when': '调研外部资料/API 后写调研报告（须带 urls 溯源）；系列工作完成后写总结报告（禁 urls，正文逐字摘录内部证据并附内部锚点）；收到未验证的外部或对话参考信息时写参考报告（禁 urls、confirmed_statements 必空、不做内部锚点校验）。',
     'help.facts.report.look': 'report_form 形态标记、已证实 / 未证实 / 缺口三态分类与对应形态的结构化溯源正文。',
     'help.facts.pitfall.what': '已验证失败机制与反复卡点有效临时规避的回溯记录，写明失败机制/卡点根因、触发条件与规避做法。',
     'help.facts.pitfall.when': '解决非显而易见的坑或形成有效临时规避后，由主控授权后台代理查重沉淀。',
@@ -1310,7 +1310,7 @@ export const UI_LOCALES = {
     'help.guards.layer4.body': '工作完成尚未交付时，请示或派发 ldvh-post-work-reviewer 逐条核对声称与实际 diff/测试输出。',
 
     'help.guards.humanGateTitle': '高风险人工门禁（Human Gate）',
-    'help.guards.humanGateLead': '以下 5 大项（6 种高风险动作）由 Hook 强制触发统一题面（LDVH Human Gate - 是否<动作>：<对象>？）的两选项中文审批（确认执行 / 拒绝取消，且子代理一律禁止触发），AI 不得绕过：',
+    'help.guards.humanGateLead': '以下 5 大项（6 种高风险动作）由 Hook 强制触发统一题面（LDVH Human Gate - 是否<动作>：<对象>？）的两选项中文审批（确认执行 / 拒绝取消，且子代理一律禁止触发），AI 不得绕过；确认执行后若写入因机械校验失败（零写入），本次授权自动保留供修正参数后直接重试，不再重复弹框，直至成功落盘才失效：',
     'help.guards.gate.1': '登记受管辖项目（ldvh_register_governed_project）',
     'help.guards.gate.2': '取消管辖项目（ldvh_unregister_governed_project）',
     'help.guards.gate.3': '创建新 Intent（ldvh_intent_write action=create）',
@@ -1363,7 +1363,7 @@ export const UI_LOCALES = {
     'help.entries.federation.title': '全部项目（Federation）',
     'help.entries.federation.body': '跨项目汇总视图，同时巡检所有已登记受管辖仓库的事实对象状态。',
     'help.entries.settings.title': '设置（Settings）',
-    'help.entries.settings.body': '提供独立的「自主召回预算」与「经验积累」卡片、把关请示开关、原生目录选择框及窄宽自适应的管辖项目卡片。',
+    'help.entries.settings.body': '提供独立的「自主召回预算」与「经验积累」卡片、把关请示开关、原生目录选择框及三层垂直布局的管辖项目卡片（适配窄侧栏）。',
 
     'help.workspace.hostsTitle': '多宿主能力矩阵（单核多壳）',
     'help.workspace.hostCol.name': '宿主',
@@ -1378,7 +1378,7 @@ export const UI_LOCALES = {
 
     'help.workspace.accessTitle': '多端访问方式',
     'help.workspace.access.mcpApp.title': 'Antigravity 桌面端与远程网页',
-    'help.workspace.access.mcpApp.body': '通过侧栏或全页「LDVH」入口打开（单文件自包含 HTML + ldvh_app_api_proxy 隧道代理），无需本地端口直连，在远程 antigravity.google.com 同样完整可用。',
+    'help.workspace.access.mcpApp.body': '通过侧栏或全页「LDVH」入口打开（单文件自包含 HTML + ldvh_app_api_proxy 隧道代理），无需本地端口直连，在远程 antigravity.google.com 同样完整可用。插件更新前端后须关闭并重开侧栏 LDVH 面板（必要时先刷新 MCP 服务）以重载新版 HTML；侧栏左下角刷新仅重拉数据。',
     'help.workspace.access.lan.title': '本机与局域网浏览器',
     'help.workspace.access.lan.body': '守护服务默认监听 0.0.0.0:3299（端口冲突自动顺延），同局域网设备可直接访问；也可点击侧栏左下角外链图标在系统浏览器新标签打开。',
 
@@ -1399,14 +1399,14 @@ export const UI_LOCALES = {
     'help.verify.check5.cta': '前往设置页检查',
 
     'help.verify.faqTitle': '高频问题排查',
-    'help.verify.faq1.q': '老项目里看不到以前的 Spark、Milestone 或 Friction 对象怎么办？',
-    'help.verify.faq1.a': 'LDVH 已统一为五类事实模型：把 ldvh-base/sparks/ 迁至 intents/（fact_type_key 改为 intent、intent 字段改为 purpose）即可恢复识别；已移除的 milestones/ 与 frictions/ 旧目录会自动忽略不报错，未完事项可迁入 Intent，已验证卡点规避可沉淀为 Pitfall。',
+    'help.verify.faq1.q': '老项目里看不到以前的 Spark、Milestone、Friction 或旧 action/audit 报告怎么办？',
+    'help.verify.faq1.a': 'LDVH 已统一为五类事实模型并将 Report 精简为 research / summary / reference 三形态：把 ldvh-base/sparks/ 迁至 intents/（fact_type_key 改为 intent、intent 字段改为 purpose）即可恢复识别；已移除的 milestones/ 与 frictions/ 旧目录会自动忽略，未完事项可迁入 Intent，已验证卡点规避可沉淀为 Pitfall；历史 action / audit 报告建议移出 ldvh-base/reports/ 归档至 docs/。',
     'help.verify.faq2.q': '项目明明已登记，为什么调用工具仍返回 not_governed？',
     'help.verify.faq2.a': '请确认已将最新插件同步到本机（node cli/ldvh.mjs host setup --host antigravity --apply）并刷新 MCP 服务；新版 hooks.json 与 hook-engine.js 已兼容懒加载 call_mcp_tool / mcp_tool 的上下文注入。',
     'help.verify.faq3.q': '远程访问 antigravity.google.com 时看板加载不了怎么办？',
     'help.verify.faq3.a': '请确认插件已更新并刷新 MCP 服务。新版 MCP App 已改为单文件自包含打包并通过 ldvh_app_api_proxy 隧道转发所有 API 请求，不再依赖浏览器直连 127.0.0.1:3299。',
     'help.verify.faq4.q': '修改了源码或帮助页后如何部署到本机 Antigravity？',
-    'help.verify.faq4.a': '在仓库根执行 npm run check（或于 web/ 执行 pnpm run build:dsh 构建最新静态资源与预编译 API），再执行 node cli/ldvh.mjs host setup --host antigravity --apply（自动热重载看板 Web API）；若改动了 server/、lib/ 或 hooks/，请在插件管理页刷新 MCP 服务。',
+    'help.verify.faq4.a': '在仓库根执行 npm run check（或于 web/ 执行 pnpm run build:dsh 构建最新静态资源与预编译 API），再执行 node cli/ldvh.mjs host setup --host antigravity --apply（自动热重载看板 Web API）；若改动了 server/、lib/ 或 hooks/，请在插件管理页刷新 MCP 服务。由于侧栏左下角刷新仅重拉数据，更新前端后须关闭并重开 Antigravity 侧栏 LDVH 面板以重载单文件 HTML。',
 
     'help.disclaimer': '本手册为操作指引，不构成规则源：规则以运行时规范（plugin-specs/，完整设计稿见仓库 specs/）为准，项目状态以事实源（ldvh-base/）为准。',
 
@@ -1958,7 +1958,7 @@ export const UI_LOCALES = {
     'help.quickstart.coding.solution': 'Four lines of defense, three-point gate consultation, background pitfall capture, and signed commits.',
     'help.quickstart.stepsTitle': '3-Step Onboarding',
     'help.quickstart.step1.title': 'Register a Governed Repository',
-    'help.quickstart.step1.body': 'Open Settings and click “Choose Folder” (native OS directory dialog) to pick a local Git repo, register it, and install Git Gate — or ask the AI inside that repo to register it with your approval.',
+    'help.quickstart.step1.body': 'Open Settings and click “Browse…” (native OS directory dialog) to pick a local Git repo, register it, and install Git Gate — or ask the AI inside that repo to register it with your approval.',
     'help.quickstart.step1.cta': 'Open Settings',
     'help.quickstart.step2.title': 'Establish Goal & Open Intents',
     'help.quickstart.step2.body': 'For new projects, state your Goal statement. For existing repos, let the AI absorb docs into a three-state Report first, then converge into Goal and trackable Intents.',
@@ -1997,8 +1997,8 @@ export const UI_LOCALES = {
     'help.facts.norm.what': 'Repository-wide convention governing architecture, coding style, or delivery rules.',
     'help.facts.norm.when': 'When a practice stabilizes enough to enforce across the entire project.',
     'help.facts.norm.look': 'Constraint scope, anti-duplication guards, and status (create & retire require Human Gate).',
-    'help.facts.report.what': 'Structured convergence artifact in three forms: research, summary, or reference.',
-    'help.facts.report.when': 'Write research after external/API verification, summary after completing a series of tasks, or reference for unverified notes from conversations/external hints.',
+    'help.facts.report.what': 'Structured convergence artifact in three forms: research, summary, or reference (immutable after creation).',
+    'help.facts.report.when': 'Write research after external/API verification (requires urls); summary after completing a series of tasks (forbids urls, quotes internal evidence with anchors); or reference for unverified notes from conversations/external hints (forbids urls, confirmed_statements must be empty, skips internal anchor checks).',
     'help.facts.report.look': 'report_form tag, confirmed / unconfirmed / gap findings, and form-specific structured body.',
     'help.facts.pitfall.what': 'Verified lesson learned recording root failure mechanisms or effective temporary workarounds for recurring snags.',
     'help.facts.pitfall.when': 'After solving a non-trivial bug or verifying a recurring workaround, recorded asynchronously after main-agent arming.',
@@ -2046,7 +2046,7 @@ export const UI_LOCALES = {
     'help.guards.layer4.body': 'Before closing out, ask or dispatch ldvh-post-work-reviewer to verify claims against real diffs and tests.',
 
     'help.guards.humanGateTitle': 'High-Risk Human Gates',
-    'help.guards.humanGateLead': 'These 5 groups (6 high-risk actions) trigger Hook-verified 2-option Human Gate approval with unified titles (LDVH Human Gate - 是否<动作>：<对象>？) and are blocked for subagents:',
+    'help.guards.humanGateLead': 'These 5 groups (6 high-risk actions) trigger Hook-verified 2-option Human Gate approval with unified titles (LDVH Human Gate - 是否<动作>：<对象>？) and are blocked for subagents. After approval, if a write is rejected by mechanical validation (zero write), the grant is retained for direct retry with fixed arguments and only expires once persisted:',
     'help.guards.gate.1': 'Register a governed project (ldvh_register_governed_project)',
     'help.guards.gate.2': 'Unregister a governed project (ldvh_unregister_governed_project)',
     'help.guards.gate.3': 'Create a new Intent (ldvh_intent_write action=create)',
@@ -2099,7 +2099,7 @@ export const UI_LOCALES = {
     'help.entries.federation.title': 'All Projects',
     'help.entries.federation.body': 'Cross-project summary covering all registered governed repositories.',
     'help.entries.settings.title': 'Settings',
-    'help.entries.settings.body': 'Separate Recall Budget and Experience Accumulation cards, review gate switches, native OS folder dialog, and narrow-width responsive project cards.',
+    'help.entries.settings.body': 'Separate Recall Budget and Experience Accumulation cards, review gate switches, native OS folder dialog, and three-row vertical project cards for narrow sidebars.',
 
     'help.workspace.hostsTitle': 'Multi-Host Capability Matrix',
     'help.workspace.hostCol.name': 'Host',
@@ -2114,7 +2114,7 @@ export const UI_LOCALES = {
 
     'help.workspace.accessTitle': 'Access Modes',
     'help.workspace.access.mcpApp.title': 'Antigravity Desktop & Remote Web',
-    'help.workspace.access.mcpApp.body': 'Open from the aux pane or full-page “LDVH” entry. Packaged as a self-contained single-file MCP App tunneling API calls via ldvh_app_api_proxy — works even on remote antigravity.google.com.',
+    'help.workspace.access.mcpApp.body': 'Open from the aux pane or full-page “LDVH” entry. Packaged as a self-contained single-file MCP App tunneling API calls via ldvh_app_api_proxy — works even on remote antigravity.google.com. After frontend updates, close and reopen the sidebar panel (refresh the MCP server first if needed) to reload the HTML; the sidebar refresh button only re-fetches data.',
     'help.workspace.access.lan.title': 'Local & LAN Browsers',
     'help.workspace.access.lan.body': 'Daemon listens on 0.0.0.0:3299 by default (random free port on conflict), reachable from LAN devices or via the sidebar external-link button.',
 
@@ -2131,18 +2131,18 @@ export const UI_LOCALES = {
     'help.verify.check4.title': '4. Human Gates & Git Gate Enforce',
     'help.verify.check4.body': 'Creating Intent/Norm prompts for confirmation; committing ldvh-base/ with an invalid message is blocked by Git Gate.',
     'help.verify.check5.title': '5. Native Folder Picker & Settings Work',
-    'help.verify.check5.body': 'Clicking “Choose Folder” in Settings opens the OS dialog and reports up-to-date Git Hook status.',
+    'help.verify.check5.body': 'Clicking “Browse…” in Settings opens the OS dialog and reports up-to-date Git Hook status.',
     'help.verify.check5.cta': 'Open Settings',
 
     'help.verify.faqTitle': 'Troubleshooting FAQ',
-    'help.verify.faq1.q': 'Why are legacy Spark, Milestone, or Friction files missing in my old repo?',
-    'help.verify.faq1.a': 'LDVH standardized on five fact types: move legacy ldvh-base/sparks/ to intents/ (fact_type_key: intent, rename intent: to purpose:). Removed milestones/ and frictions/ folders are ignored harmlessly; migrate open items to Intent and verified workarounds to Pitfall.',
+    'help.verify.faq1.q': 'Why are legacy Spark, Milestone, Friction, or action/audit reports missing?',
+    'help.verify.faq1.a': 'LDVH standardized on five fact types and three Report forms (research / summary / reference): move legacy ldvh-base/sparks/ to intents/ (fact_type_key: intent, rename intent: to purpose:). Removed milestones/ and frictions/ folders are ignored harmlessly; migrate open items to Intent, verified workarounds to Pitfall, and archive legacy action / audit reports under docs/.',
     'help.verify.faq2.q': 'Why did a registered repo return not_governed?',
     'help.verify.faq2.a': 'Run node cli/ldvh.mjs host setup --host antigravity --apply and refresh the MCP server so the latest hooks.json and call_mcp_tool / mcp_tool unwrapping take effect.',
     'help.verify.faq3.q': 'How does the dashboard work on remote antigravity.google.com?',
     'help.verify.faq3.a': 'The MCP App is bundled as a self-contained HTML document and tunnels all /ldvh/api requests through ldvh_app_api_proxy, requiring no direct connection to 127.0.0.1:3299.',
     'help.verify.faq4.q': 'How do I deploy local changes after editing web or core files?',
-    'help.verify.faq4.a': 'Run npm run check at repo root (or pnpm run build:dsh inside web/), then node cli/ldvh.mjs host setup --host antigravity --apply (auto hot-reloads the Web API), and refresh the MCP server if server/, lib/, or hooks/ changed.',
+    'help.verify.faq4.a': 'Run npm run check at repo root (or pnpm run build:dsh inside web/), then node cli/ldvh.mjs host setup --host antigravity --apply (auto hot-reloads the Web API), and refresh the MCP server if server/, lib/, or hooks/ changed. Because the sidebar refresh button only re-fetches data, close and reopen the sidebar LDVH panel to reload the single-file HTML.',
 
     'help.disclaimer': 'Usage handbook only — not a source of rules. Bundled specifications (plugin-specs/, full design docs in repo specs/) govern rules and ldvh-base/ governs project facts.',
 
