@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { createDataPathResolver } from "../lib/data-paths.js";
+import { createHookEngine } from "../hooks/hook-engine.js";
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -279,6 +281,168 @@ test("MCP Server 端到端闭环：26 工具列表、管辖判定、CLI 安装�
       },
     });
     assert.match(intentAllowed.content.map((c) => c.text).join("\n"), /completed/);
+  } finally {
+    try { await client.close(); } catch { /* ignore */ }
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("MCP Server + Hook 端到端：Human 同意后若写入校验失败保留授权，修正参数直接重试落盘后消费", async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-mcp-grant-retry-"));
+  const dataDir = join(sandbox, "plugin-data");
+  const projectDir = join(sandbox, "demo-repo");
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(projectDir, { recursive: true });
+  await initTempGitRepo(projectDir);
+
+  await execFileAsync(
+    process.execPath,
+    [
+      join(REPO_ROOT, "cli", "ldvh.mjs"),
+      "governed-project",
+      "install",
+      "--project",
+      projectDir,
+      "--id",
+      "retry-proj",
+      "--human-confirmed",
+    ],
+    { env: { ...process.env, LDVH_DATA_DIR: dataDir } },
+  );
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [join(REPO_ROOT, "server", "mcp-server.js")],
+    env: {
+      ...process.env,
+      LDVH_DATA_DIR: dataDir,
+      LDVH_DEFAULT_CWD: projectDir,
+      LDVH_MODEL_NAME: "gemini-2.5-pro",
+      LDVH_DISABLE_DAEMON: "1",
+    },
+  });
+  const client = new Client({ name: "ldvh-retry-test", version: "0.0.1" }, { capabilities: {} });
+
+  try {
+    await client.connect(transport);
+    const dataPath = createDataPathResolver(dataDir);
+    const hookEngine = createHookEngine({ dataPath });
+    const convId = "conv-mcp-retry";
+    const intentTitle = "失败重试保留 Human Gate 授权测试";
+
+    const baseDraft = {
+      title: intentTitle,
+      summary: "验证失败重试保留 Human Gate 授权",
+      priority: "P2",
+      question: "能否在写入校验失败后保留 Human Gate 授权？",
+      scope_boundary: "仅验证 Hook + MCP 授权消费时机",
+      purpose: "验证授权不因校验失败提前消费",
+    };
+    const bodyMarkdown = [
+      "## 当前理解",
+      "验证授权不因校验失败提前消费。",
+      "## 调查问题",
+      "能否在写入校验失败后保留 Human Gate 授权？",
+      "## 调查边界",
+      "仅验证 Hook + MCP 授权消费时机。",
+    ].join("\n\n");
+
+    const precheck = await client.callTool({
+      name: "ldvh_intent_precheck_create",
+      arguments: {
+        frontmatter_draft: baseDraft,
+        body_markdown: bodyMarkdown,
+        _ldvh_context: { cwd: projectDir, conversationId: convId, modelName: "gemini-2.5-pro" },
+      },
+    });
+    const precheckText = precheck.content.map((c) => c.text).join("\n");
+    const fpMatch = precheckText.match(/candidate_fingerprint:\s*([a-f0-9]+)/i);
+    assert.ok(fpMatch, `缺少 candidate_fingerprint: ${precheckText}`);
+    const validCandidateFp = fpMatch[1];
+
+    const writeArgsBad = {
+      action: "create",
+      frontmatter_draft: baseDraft,
+      body_markdown: bodyMarkdown,
+      dedup_result: "无同题 Intent",
+      expected_candidate_fingerprint: "0".repeat(64),
+    };
+
+    // 1) 首次触发 PreToolUse 被拦截，走 ask_question 确认执行获得 grant
+    const firstDeny = await hookEngine.handlePreToolUse({
+      conversationId: convId,
+      cwd: projectDir,
+      modelName: "gemini-2.5-pro",
+      toolCall: { name: "ldvh_intent_write", args: writeArgsBad },
+    });
+    assert.equal(firstDeny.decision, "deny");
+
+    const askCall = {
+      name: "ask_question",
+      args: { questions: [{ question: `LDVH Human Gate - 是否创建 Intent：${intentTitle}？`, options: ["确认执行", "拒绝取消"] }] },
+    };
+    assert.equal((await hookEngine.handlePreToolUse({ conversationId: convId, cwd: projectDir, toolCall: askCall })).decision, "allow");
+    await hookEngine.handlePostToolUse({
+      conversationId: convId,
+      cwd: projectDir,
+      toolCall: askCall,
+      toolResult: "A1: 确认执行",
+    });
+
+    // 2) 第 1 次放行并调用 MCP Server，故意触发 candidate_changed 校验失败（rejected）
+    const pre1 = await hookEngine.handlePreToolUse({
+      conversationId: convId,
+      cwd: projectDir,
+      modelName: "gemini-2.5-pro",
+      toolCall: { name: "ldvh_intent_write", args: writeArgsBad },
+    });
+    assert.equal(pre1.decision, "allow");
+    assert.equal(pre1.overwrite._ldvh_context.humanApprovedViaHook, true);
+    assert.ok(pre1.overwrite._ldvh_context.humanGateFingerprint);
+
+    const mcpRes1 = await client.callTool({
+      name: "ldvh_intent_write",
+      arguments: {
+        ...writeArgsBad,
+        _ldvh_context: pre1.overwrite._ldvh_context,
+      },
+    });
+    const mcpText1 = mcpRes1.content.map((c) => c.text).join("\n");
+    assert.match(mcpText1, /rejected/);
+    assert.match(mcpText1, /Human Gate 授权已保留/);
+
+    // 3) 未再次 ask_question，修正 candidate_fingerprint 后直接通过 PreToolUse + MCP Server 成功落盘
+    const writeArgsGood = {
+      ...writeArgsBad,
+      expected_candidate_fingerprint: validCandidateFp,
+    };
+    const pre2 = await hookEngine.handlePreToolUse({
+      conversationId: convId,
+      cwd: projectDir,
+      modelName: "gemini-2.5-pro",
+      toolCall: { name: "ldvh_intent_write", args: writeArgsGood },
+    });
+    assert.equal(pre2.decision, "allow", "写入失败后修正参数直接重试必须自动放行");
+    assert.equal(pre2.overwrite._ldvh_context.humanApprovedViaHook, true);
+
+    const mcpRes2 = await client.callTool({
+      name: "ldvh_intent_write",
+      arguments: {
+        ...writeArgsGood,
+        _ldvh_context: pre2.overwrite._ldvh_context,
+      },
+    });
+    const mcpText2 = mcpRes2.content.map((c) => c.text).join("\n");
+    assert.match(mcpText2, /completed/);
+
+    // 4) 落盘成功后，MCP Server 已消费 grant；第 3 次再调用必须重新拦截
+    const pre3 = await hookEngine.handlePreToolUse({
+      conversationId: convId,
+      cwd: projectDir,
+      modelName: "gemini-2.5-pro",
+      toolCall: { name: "ldvh_intent_write", args: writeArgsGood },
+    });
+    assert.equal(pre3.decision, "deny", "成功落盘后授权票据必须已销毁");
   } finally {
     try { await client.close(); } catch { /* ignore */ }
     await rm(sandbox, { recursive: true, force: true });

@@ -260,7 +260,7 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       nextStatus = String(args?.frontmatter_after?.status ?? "");
       let resolvedUid = typeof args?.object_uid === "string" ? args.object_uid.trim() : "";
       let resolvedTitle = typeof args?.frontmatter_after?.title === "string" ? args.frontmatter_after.title.trim() : "";
-      if (!resolvedTitle && factSourceRoot && resolvedUid) {
+      if (factSourceRoot && resolvedUid) {
         try {
           const readRes = await readIntentObject({
             factSourceRoot,
@@ -269,9 +269,11 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
           });
           if (readRes?.ok && readRes.value) {
             resolvedUid = readRes.value.object_uid ?? resolvedUid;
-            resolvedTitle = typeof readRes.value.frontmatter?.title === "string"
-              ? readRes.value.frontmatter.title.trim()
-              : "";
+            if (!resolvedTitle) {
+              resolvedTitle = typeof readRes.value.frontmatter?.title === "string"
+                ? readRes.value.frontmatter.title.trim()
+                : "";
+            }
           }
         } catch {
           // 读取失败时回退到 UID
@@ -297,7 +299,7 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       nextStatus = "retired";
       let resolvedUid = typeof args?.object_uid === "string" ? args.object_uid.trim() : "";
       let resolvedTitle = typeof args?.frontmatter_after?.title === "string" ? args.frontmatter_after.title.trim() : "";
-      if (!resolvedTitle && factSourceRoot && resolvedUid) {
+      if (factSourceRoot && resolvedUid) {
         try {
           const readRes = await readNormObject({
             factSourceRoot,
@@ -306,9 +308,11 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
           });
           if (readRes?.ok && readRes.value) {
             resolvedUid = readRes.value.object_uid ?? resolvedUid;
-            resolvedTitle = typeof readRes.value.frontmatter?.title === "string"
-              ? readRes.value.frontmatter.title.trim()
-              : "";
+            if (!resolvedTitle) {
+              resolvedTitle = typeof readRes.value.frontmatter?.title === "string"
+                ? readRes.value.frontmatter.title.trim()
+                : "";
+            }
           }
         } catch {
           // 读取失败时回退到 UID
@@ -685,6 +689,58 @@ async function mutateHumanGateState(dataPath, conversationId, mutator) {
     await writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
     return next;
   }, { timeoutMs: 3000, staleMs: 5000 });
+}
+
+/**
+ * 仅在受控工具写入实际落盘（completed / partial）后消费对应 Human Gate 授权票据。
+ * 写入被机械校验拒绝时保留授权，允许修正参数后直接重试而不再重复弹窗。
+ */
+export async function consumeHumanGateGrant(dataPath, conversationId, expectedFingerprint = null) {
+  let consumed = false;
+  await mutateHumanGateState(dataPath, conversationId, (st) => {
+    if (!st.grant) return st;
+    if (expectedFingerprint !== null && st.grant.fingerprint !== expectedFingerprint) {
+      return st;
+    }
+    consumed = true;
+    return {
+      pending: st.pending,
+      grant: null,
+    };
+  });
+  return { consumed };
+}
+
+function classifyHumanGateToolOutcome(payload) {
+  if (payload?.error) return "failed";
+  if (payload?.toolResult?.isError === true) return "failed";
+
+  const candidates = [payload?.toolResult, payload?.toolResponse, payload?.output];
+  for (const item of candidates) {
+    if (item === null || item === undefined) continue;
+    if (typeof item === "object") {
+      const outcome = item?.envelope?.outcome ?? item?.outcome;
+      if (typeof outcome === "string") {
+        if (outcome === "completed" || outcome === "partial") return "succeeded";
+        if (outcome === "rejected" || outcome === "invalid_request" || outcome === "unavailable" || outcome === "execution_error") {
+          return "failed";
+        }
+      }
+      if (Array.isArray(item.content)) {
+        const textBlock = item.content.find((c) => c?.type === "text" && typeof c?.text === "string");
+        if (textBlock) {
+          const firstLine = textBlock.text.split(/\r?\n/).find((l) => l.trim().length > 0)?.trim() ?? "";
+          if (/^LDVH\s+[\w-]+:\s*(completed|partial)\b/i.test(firstLine)) return "succeeded";
+          if (/^LDVH\s+[\w-]+:\s*(rejected|invalid_request|unavailable|execution_error)\b/i.test(firstLine)) return "failed";
+        }
+      }
+    } else if (typeof item === "string") {
+      const firstLine = item.split(/\r?\n/).find((l) => l.trim().length > 0)?.trim() ?? "";
+      if (/^LDVH\s+[\w-]+:\s*(completed|partial)\b/i.test(firstLine)) return "succeeded";
+      if (/^LDVH\s+[\w-]+:\s*(rejected|invalid_request|unavailable|execution_error)\b/i.test(firstLine)) return "failed";
+    }
+  }
+  return "unknown";
 }
 
 function latestStepIndexFromTranscript(events) {
@@ -1311,11 +1367,8 @@ export function createHookEngine(options = {}) {
       if (gate.gated) {
         const currentGateState = await readHumanGateState(dataPath, conversationId);
         if (currentGateState.grant && currentGateState.grant.fingerprint === gate.fingerprint) {
-          await mutateHumanGateState(dataPath, conversationId, (st) => ({
-            pending: st.pending,
-            grant: null,
-          }));
           trustedCtx.humanApprovedViaHook = true;
+          trustedCtx.humanGateFingerprint = gate.fingerprint;
           return {
             decision: "allow",
             overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
@@ -1334,11 +1387,20 @@ export function createHookEngine(options = {}) {
             currentGateState.pending.afterStepIndex ?? null,
           );
           if (transcriptAnswer === HUMAN_GATE_APPROVE_OPTION) {
+            const now = Date.now();
             await mutateHumanGateState(dataPath, conversationId, () => ({
               pending: null,
-              grant: null,
+              grant: {
+                fingerprint: gate.fingerprint,
+                ldvhName: gate.ldvhName,
+                action: gate.action,
+                title: gate.title,
+                grantedAt: now,
+                expiresAt: now + HUMAN_GATE_TTL_MS,
+              },
             }));
             trustedCtx.humanApprovedViaHook = true;
+            trustedCtx.humanGateFingerprint = gate.fingerprint;
             return {
               decision: "allow",
               overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
@@ -1393,7 +1455,7 @@ export function createHookEngine(options = {}) {
             `待确认对象与动作：${gate.label}`,
             `请先在正文向 Human 呈报完整依据，再原样使用以下参数调用 ask_question（必须保留对象标题且仅提供 2 个选项）：`,
             `- questions: ${JSON.stringify([{ question: gate.question, options: gate.options }])}`,
-            `取得「${HUMAN_GATE_APPROVE_OPTION}」后直接重试本次工具调用，Hook 将自动放行。`,
+            `取得「${HUMAN_GATE_APPROVE_OPTION}」后直接重试本次工具调用，Hook 将自动放行；若写入因校验失败被拒，修正参数后直接重试即可，无需重复请示（写入成功后授权自动失效）。`,
           ].join("\n"),
         };
       }
@@ -1635,6 +1697,25 @@ export function createHookEngine(options = {}) {
     }
 
     const unwrapped = unwrapLdvhToolCall(rawName, args);
+    if (unwrapped && isHumanGateAction(unwrapped.ldvhName, unwrapped.toolArgs).gated) {
+      if (classifyHumanGateToolOutcome(payload) === "succeeded") {
+        let fp = typeof unwrapped.toolArgs?._ldvh_context?.humanGateFingerprint === "string"
+          ? unwrapped.toolArgs._ldvh_context.humanGateFingerprint
+          : null;
+        if (!fp) {
+          try {
+            const scope = await resolveGovernanceScope(dataPath, cwd);
+            const gate = await resolveHumanGateSpec(unwrapped.ldvhName, unwrapped.toolArgs, { scope, cwd, conversationId });
+            fp = gate?.fingerprint ?? null;
+          } catch {
+            // 忽略解析异常
+          }
+        }
+        if (fp) {
+          await consumeHumanGateGrant(dataPath, conversationId, fp);
+        }
+      }
+    }
     if (unwrapped?.ldvhName === "ldvh_pitfall_arm_delegate" || unwrapped?.ldvhName === "ldvh_pitfall_write") {
       entry.calledExperienceAction = true;
     }

@@ -1365,8 +1365,64 @@ test("Human Gate 终态自动补全真实对象标题、严格 2 选项校验、
     });
     assert.equal(approved.decision, "allow");
     assert.equal(approved.overwrite._ldvh_context.humanApprovedViaHook, true);
+    assert.ok(approved.overwrite._ldvh_context.humanGateFingerprint);
 
-    // 5) 一次性消费后再次调用同一工具必须重新拦截
+    // 5a) 模拟写入被机械校验拒绝（rejected）：授权必须保留，修正参数（补传 title + 换用短 ID）直接重试仍放行
+    await coldEngine.handlePostToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: {
+          action: "update",
+          object_uid: intentUid,
+          frontmatter_after: { status: "discarded", disposition: "已被新架构替代" },
+          _ldvh_context: approved.overwrite._ldvh_context,
+        },
+      },
+      toolResult: "LDVH intent-write-object: rejected\ngap: refs[0] invalid",
+    });
+    const retryWithNormalizedUid = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: {
+          action: "update",
+          object_uid: `intent-${intentUid.slice(0, 8)}`,
+          frontmatter_after: { title: "修复旧版看板端口冲突", status: "discarded", disposition: "已移除失效 refs" },
+        },
+      },
+    });
+    assert.equal(retryWithNormalizedUid.decision, "allow", "写入被拒后修正参数重试必须继续放行，不得重复弹框");
+    assert.equal(retryWithNormalizedUid.overwrite._ldvh_context.humanApprovedViaHook, true);
+
+    // 5b) 即使 grant 仍保留，擅自篡改目标终态（discarded -> implemented）必须立即拦截
+    const mutatedTarget = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: {
+          action: "update",
+          object_uid: intentUid,
+          frontmatter_after: { status: "implemented", disposition: "篡改终态" },
+        },
+      },
+    });
+    assert.equal(mutatedTarget.decision, "deny");
+
+    // 5c) 模拟写入成功落盘（completed）后，grant 被消费，再次调用同一工具必须重新拦截
+    await coldEngine.handlePostToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: {
+          action: "update",
+          object_uid: `intent-${intentUid.slice(0, 8)}`,
+          frontmatter_after: { title: "修复旧版看板端口冲突", status: "discarded", disposition: "已移除失效 refs" },
+          _ldvh_context: retryWithNormalizedUid.overwrite._ldvh_context,
+        },
+      },
+      toolResult: "LDVH intent-write-object: completed",
+    });
     const secondTry = await coldEngine.handlePreToolUse({
       ...base,
       toolCall: {
@@ -1464,9 +1520,27 @@ test("Human Gate 回归：PostToolUse 无 toolResult 且 transcript 落盘滞后
     assert.equal(retried.decision, "allow", `冷启动重试应从 transcript 核验放行，实际：${JSON.stringify(retried)}`);
     const rewrittenArgs = JSON.parse(retried.overwrite.Arguments);
     assert.equal(rewrittenArgs._ldvh_context.humanApprovedViaHook, true);
+    assert.ok(rewrittenArgs._ldvh_context.humanGateFingerprint);
 
+    // 5) 模拟工具执行成功后再试同一工具，必须重新拦截
+    await coldEngine.handlePostToolUse({
+      ...base,
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "ldvh_ldvh",
+          ToolName: "ldvh_intent_write",
+          Arguments: JSON.stringify({
+            action: "create",
+            frontmatter_draft: { title: "生产发布及双环境隔离制度" },
+            _ldvh_context: rewrittenArgs._ldvh_context,
+          }),
+        },
+      },
+      toolResult: "LDVH intent-write-object: completed",
+    });
     const secondTry = await coldEngine.handlePreToolUse({ ...base, toolCall: writeCall });
-    assert.equal(secondTry.decision, "deny", "一次性放行消费后，再次调用必须重新拦截");
+    assert.equal(secondTry.decision, "deny", "成功落盘消费授权后，再次调用必须重新拦截");
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }

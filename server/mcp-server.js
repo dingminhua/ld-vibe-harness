@@ -13,7 +13,7 @@ import {
 import { collectLdvhTools } from "./tool-registry.js";
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
-import { createHookEngine, createHookSharedState } from "../hooks/hook-engine.js";
+import { consumeHumanGateGrant, createHookEngine, createHookSharedState } from "../hooks/hook-engine.js";
 import { computePluginCodeFingerprint, startLocalDaemon } from "./local-daemon.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import {
@@ -205,6 +205,9 @@ function buildExecFromArguments(rawArgs) {
           origin: isSubagent ? "subagent" : "root",
           hasHookChannel,
           humanApprovedViaHook: ctxObj.humanApprovedViaHook === true,
+          humanGateFingerprint: typeof ctxObj.humanGateFingerprint === "string" && ctxObj.humanGateFingerprint.length > 0
+            ? ctxObj.humanGateFingerprint
+            : null,
           explicitHumanConfirmed,
           transcriptPath: typeof ctxObj.transcriptPath === "string" ? ctxObj.transcriptPath : null,
         },
@@ -579,15 +582,34 @@ export async function createLdvhMcpServer(options = {}) {
       throw error;
     }
     const envelope = value?.envelope ?? null;
+    const outcome = envelope?.outcome ?? "completed";
+    let renderedValue = value;
+    if (header.humanApprovedViaHook === true && header.humanGateFingerprint) {
+      if (outcome === "completed" || outcome === "partial") {
+        await consumeHumanGateGrant(registry.dataPath, header.id, header.humanGateFingerprint).catch(() => {});
+      } else if (outcome === "rejected" || outcome === "invalid_request") {
+        const prevFollowUp = Array.isArray(envelope?.follow_up) ? envelope.follow_up : [];
+        renderedValue = {
+          ...value,
+          envelope: {
+            ...envelope,
+            follow_up: [
+              ...prevFollowUp,
+              "Human Gate 授权已保留（本次尚未落盘），修正上述校验问题后请直接重试写入，无需再次向 Human 请示。",
+            ],
+          },
+        };
+      }
+    }
     const gaps = Array.isArray(envelope?.gaps) ? envelope.gaps : [];
     await record(
-      envelope?.outcome ?? "completed",
+      outcome,
       gaps.slice(0, 3).map((g) => (typeof g === "string" ? g.split(":")[0] : "gap")),
       gaps.length > 0 ? String(typeof gaps[0] === "string" ? gaps[0] : JSON.stringify(gaps[0])) : "",
     );
     return {
       isError: false,
-      content: renderToolResult(descriptor, cleanArgs, value),
+      content: renderToolResult(descriptor, cleanArgs, renderedValue),
     };
   });
 
