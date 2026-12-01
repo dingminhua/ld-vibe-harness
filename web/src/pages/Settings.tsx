@@ -750,76 +750,74 @@ export default function Settings() {
               return (
                 <div
                   key={project.id}
-                  className="flex flex-col gap-3 rounded-md border border-ldvh-border bg-ldvh-bg/50 p-4"
+                  className="flex flex-col gap-2.5 rounded-md border border-ldvh-border bg-ldvh-bg/50 p-4"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-[min(100%,18rem)] max-w-full flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: project.color ? projectColorVar(project.color as ProjectColorKey) : 'rgb(var(--ldvh-accent))' }}
-                        />
-                        <span className="ldvh-card-title break-all text-sm font-semibold">{project.id}</span>
-                        {isDefault && (
-                          <span className="shrink-0 whitespace-nowrap rounded border border-ldvh-accent/40 bg-ldvh-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-ldvh-accent">
-                            {isEn ? 'Default' : '默认'}
-                          </span>
-                        )}
-                        <span className="ldvh-meta shrink-0 whitespace-nowrap rounded border border-ldvh-border px-1.5 py-0.5">
-                          fact: {factState}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: project.color ? projectColorVar(project.color as ProjectColorKey) : 'rgb(var(--ldvh-accent))' }}
+                      />
+                      <span className="ldvh-card-title break-all text-sm font-semibold">{project.id}</span>
+                      {isDefault && (
+                        <span className="shrink-0 whitespace-nowrap rounded border border-ldvh-accent/40 bg-ldvh-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-ldvh-accent">
+                          {isEn ? 'Default' : '默认'}
                         </span>
-                        <span className="ldvh-meta shrink-0 whitespace-nowrap rounded border border-ldvh-border px-1.5 py-0.5">
-                          hook: {hookState}
-                        </span>
-                      </div>
-                      <div className="ldvh-meta mt-1 truncate" title={project.path}>
-                        {project.path}
-                      </div>
-                      {project.status?.error?.message && (
-                        <div className="mt-1 break-words text-xs text-rose-500">{project.status.error.message}</div>
                       )}
+                      <span className="ldvh-meta shrink-0 whitespace-nowrap rounded border border-ldvh-border px-1.5 py-0.5">
+                        fact: {factState}
+                      </span>
+                      <span className="ldvh-meta shrink-0 whitespace-nowrap rounded border border-ldvh-border px-1.5 py-0.5">
+                        hook: {hookState}
+                      </span>
                     </div>
+                    <div className="ldvh-meta mt-1 truncate" title={project.path}>
+                      {project.path}
+                    </div>
+                    {project.status?.error?.message && (
+                      <div className="mt-1 break-words text-xs text-rose-500">{project.status.error.message}</div>
+                    )}
+                  </div>
 
-                    <div className="flex max-w-full flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleProjectInspect(project)}
-                        className="whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-primary hover:border-ldvh-accent/50 disabled:opacity-50"
-                      >
-                        {isEn ? 'Inspect' : '检查'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleProjectInstallHook(project)}
-                        className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-primary hover:border-ldvh-accent/50 disabled:opacity-50"
-                      >
-                        <Wrench size={12} className="shrink-0" />
-                        {isEn ? 'Install / Repair Hook' : '安装 / 修复 Hook'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleUninstallHook(project)}
-                        className="whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-secondary hover:text-ldvh-text-primary disabled:opacity-50"
-                      >
-                        {isEn ? 'Uninstall Hook' : '卸载 Hook'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleUnregister(project)}
-                        className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
-                      >
-                        <Trash2 size={12} className="shrink-0" />
-                        {isEn ? 'Unregister' : '取消管辖'}
-                      </button>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleProjectInspect(project)}
+                      className="whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-primary hover:border-ldvh-accent/50 disabled:opacity-50"
+                    >
+                      {isEn ? 'Inspect' : '检查'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleProjectInstallHook(project)}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-primary hover:border-ldvh-accent/50 disabled:opacity-50"
+                    >
+                      <Wrench size={12} className="shrink-0" />
+                      {isEn ? 'Install / Repair Hook' : '安装 / 修复 Hook'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleUninstallHook(project)}
+                      className="whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-secondary hover:text-ldvh-text-primary disabled:opacity-50"
+                    >
+                      {isEn ? 'Uninstall Hook' : '卸载 Hook'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleUnregister(project)}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
+                    >
+                      <Trash2 size={12} className="shrink-0" />
+                      {isEn ? 'Unregister' : '取消管辖'}
+                    </button>
                   </div>
 
                   {/* 项目色标 */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-ldvh-border/50 pt-2.5">
                     <span className="ldvh-caption mr-1 shrink-0 whitespace-nowrap">{isEn ? 'Color:' : '颜色：'}</span>
                     {PROJECT_COLOR_KEYS.map((colorKey) => {
                       const active = project.color === colorKey;
