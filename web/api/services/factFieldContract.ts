@@ -1,4 +1,4 @@
-export const FACT_TYPES = ['pitfall', 'intent', 'report', 'friction', 'norm', 'milestone'] as const
+export const FACT_TYPES = ['pitfall', 'intent', 'report', 'norm', 'milestone'] as const
 
 export type FactType = (typeof FACT_TYPES)[number]
 export type FieldExpectation = 'string' | 'number' | 'array' | 'object'
@@ -41,18 +41,6 @@ export const FACT_FIELD_CONTRACT: Record<FactType, FactFieldContract> = {
     trigger_signal: field('pitfall-trigger-signal', 'string', false),
     disposition: field('pitfall-disposition', 'string', false),
     report_body: field('pitfall-report-body', 'string', false),
-  },
-  friction: {
-    ...common,
-    phenomenon: field('friction-phenomenon', 'string', true),
-    attribution: field('friction-attribution', 'string', false),
-    attribution_ref: objectField('friction-attribution-ref', false, {
-      requiredKeys: ['object_uid'],
-      nonEmptyKeys: ['object_uid'],
-    }),
-    occurrence: field('friction-occurrence', 'object', false),
-    disposition: field('friction-disposition', 'string', false),
-    report_body: field('friction-report-body', 'string', false),
   },
   intent: {
     object_uid: field('object-uid', 'string', false),
@@ -113,7 +101,6 @@ export const FACT_LIST_FIELD_NAMES: Record<FactType, readonly string[]> = {
   pitfall: Object.keys(FACT_FIELD_CONTRACT.pitfall).filter((field) => field !== 'report_body' ),
   intent: Object.keys(FACT_FIELD_CONTRACT.intent).filter((field) => field !== 'report_body' ),
   report: Object.keys(FACT_FIELD_CONTRACT.report).filter((field) => field !== 'report_body' ),
-  friction: Object.keys(FACT_FIELD_CONTRACT.friction).filter((field) => field !== 'report_body' ),
   norm: Object.keys(FACT_FIELD_CONTRACT.norm).filter((field) => field !== 'report_body' ),
   milestone: Object.keys(FACT_FIELD_CONTRACT.milestone).filter((field) => field !== 'report_body' ),
 }
@@ -122,7 +109,6 @@ export const FACT_TERMINAL_STATUSES: Record<FactType, readonly string[]> = {
   pitfall: ['discarded'],
   intent: ['implemented', 'discarded'],
   report: ['retired'],
-  friction: ['resolved', 'voided'],
   norm: ['retired'],
   milestone: ['achieved', 'retired'],
 }
@@ -131,7 +117,6 @@ export const FACT_TYPE_DIR_NAMES: Record<FactType, string> = {
   pitfall: 'pitfalls',
   intent: 'intents',
   report: 'reports',
-  friction: 'frictions',
   norm: 'norms',
   milestone: 'milestones',
 }

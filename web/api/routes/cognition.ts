@@ -21,8 +21,6 @@ import yaml from 'js-yaml'
 
 const router = Router()
 
-type InboxKind = 'plan_confirmation' | 'closure_confirmation' | 'friction_repair'
-type InboxObjectType = 'friction'
 type RecentActivityKind = 'created' | 'updated'
 type RecentActivityWindow = '1d' | '3d' | '7d'
 
@@ -35,45 +33,6 @@ const INTENT_TERMINAL_STATUSES = new Set(['implemented', 'discarded'])
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 
 type CognitionIssue = { section: string; code: string; message: string; object_ref?: string }
-
-const IDENTITY_PROJECTION_KEYS = new Set([
-  'object_uid',
-  'object_id',
-  'fact_type_key',
-  'title',
-  'title_en',
-  'title_zh',
-  'status',
-  'phase',
-  'updated_at',
-  'priority',
-  'read_status',
-  'read_issues',
-  'field_issues',
-  'unparsed_structures',
-  'current_snapshot_projection',
-  'group',
-  'outcome',
-  'has_result_draft',
-])
-
-interface InboxBuildItem {
-  type: InboxObjectType
-  inboxKind: InboxKind
-  object_id: string
-  object_uid?: string
-  title: string
-  title_en?: string
-  title_zh?: string
-  priority?: string
-  updated_at?: string
-  refs?: Array<{ object_uid: string; title?: string; type?: string }>
-  read_status: string
-  projection: Record<string, unknown>
-  field_issues: Array<Record<string, unknown>>
-  unparsed_structures: Array<Record<string, unknown>>
-  read_issues: Array<Record<string, unknown>>
-}
 
 interface RecentActivityBuildItem {
   type: ObjectType | 'goal'
@@ -131,44 +90,10 @@ function priorityRank(priority: unknown): number {
   return Number(match[1])
 }
 
-function canonicalPath(type: InboxObjectType, objectId: string): string {
-  const directories: Record<InboxObjectType, string> = {
-    friction: 'frictions',
-  }
-  const directory = directories[type]
-  if (directory === undefined) throw new Error(`未知收件类型：${String(type)}`)
-  return `ldvh-base/${directory}/${objectId}.md`
-}
-
 function factKey(type: string, objectId: string, objectUid?: string): string {
   return canonicalUid(objectUid)
     ? `uid:${objectUid}`
     : `legacy:${type}:${objectId}`
-}
-
-function projectFrictionOccurrence(raw: Record<string, unknown>): { occurrence?: Record<string, unknown> } {
-  return typeof raw.occurrence === 'object' && raw.occurrence !== null
-    ? { occurrence: raw.occurrence as Record<string, unknown> }
-    : {}
-}
-
-function compareCardBuild(
-  a: Pick<InboxBuildItem, 'priority' | 'updated_at' | 'object_id'>,
-  b: Pick<InboxBuildItem, 'priority' | 'updated_at' | 'object_id'>,
-): number {
-  const ra = priorityRank(a.priority)
-  const rb = priorityRank(b.priority)
-  if (ra !== rb) return ra - rb
-  const ua = a.updated_at
-  const ub = b.updated_at
-  if (ua && ub) {
-    const timeDelta = compareTimestamps(ua, ub)
-    if (timeDelta !== 0) return timeDelta
-    return a.object_id.localeCompare(b.object_id)
-  }
-  if (ua && !ub) return -1
-  if (!ua && ub) return 1
-  return a.object_id.localeCompare(b.object_id)
 }
 
 function toIssue(record: Record<string, unknown>): CognitionIssue {
@@ -261,9 +186,6 @@ function buildRecentActivityItem(
     status,
     ...(priorityRank(raw.priority) < 4 && typeof raw.priority === 'string' ? { priority: raw.priority } : {}),
     ...(type === 'intent' && typeof raw.serves === 'string' && raw.serves.trim() ? { serves: raw.serves } : {}),
-    ...(type === 'friction' && typeof raw.occurrence === 'object' && raw.occurrence !== null
-      ? { occurrence: raw.occurrence as { count?: number; first_at?: string; last_at?: string } }
-      : {}),
     read_status: String(raw.read_status ?? 'unknown'),
     field_issues: Array.isArray(raw.field_issues) ? raw.field_issues as Array<Record<string, unknown>> : [],
     unparsed_structures: Array.isArray(raw.unparsed_structures) ? raw.unparsed_structures as Array<Record<string, unknown>> : [],
@@ -404,11 +326,10 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const project = await requestProject(req)
     const factScope = { worktreeLocator: project.path, governedProjectId: project.id }
 
-    const [pitfallResult, intentResult, studyResult, frictionResult, normResult, milestoneResult] = await Promise.all([
+    const [pitfallResult, intentResult, studyResult, normResult, milestoneResult] = await Promise.all([
       listObjects('pitfall', undefined, undefined, factScope),
       listObjects('intent', undefined, undefined, factScope),
       listObjects('report', undefined, undefined, factScope),
-      listObjects('friction', undefined, undefined, factScope),
       listObjects('norm', undefined, undefined, factScope),
       listObjects('milestone', undefined, undefined, factScope),
     ])
@@ -424,34 +345,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       }
       intentHealth = buildIntentHealth(data.items, parseTimestamp(generatedAt))
     }
-    const builds: InboxBuildItem[] = []
-    let acceptedFrictionCount = 0
-    if (!frictionResult.ok || !('data' in frictionResult)) {
-      const message = frictionResult.ok ? 'Friction 列表读取失败' : (frictionResult as { error: string }).error
-      issues.push({ section: 'inbox', code: 'friction_list_unavailable', message })
-    } else {
-      const data = frictionResult.data as { items: Array<Record<string, unknown>>; collection_issues?: Array<Record<string, unknown>> }
-      for (const issue of Array.isArray(data.collection_issues) ? data.collection_issues : []) issues.push(toIssue(issue))
-      for (const raw of data.items) {
-        if (raw.status === 'accepted') acceptedFrictionCount += 1
-      }
-      for (const raw of data.items) {
-        if (raw.status !== 'open') continue
-        const object_id = String(raw.object_id ?? '')
-        builds.push({
-          type: 'friction', inboxKind: 'friction_repair', object_id, title: String(raw.title ?? object_id),
-          ...(typeof raw.object_uid === 'string' ? { object_uid: raw.object_uid } : {}),
-          ...(typeof raw.title_en === 'string' ? { title_en: raw.title_en } : {}),
-          ...(typeof raw.title_zh === 'string' ? { title_zh: raw.title_zh } : {}),
-          updated_at: getLatestChangeLogAt(raw.change_log),
-          read_status: String(raw.read_status ?? 'unknown'), projection: raw,
-          field_issues: Array.isArray(raw.field_issues) ? (raw.field_issues as Array<Record<string, unknown>>) : [],
-          unparsed_structures: Array.isArray(raw.unparsed_structures) ? (raw.unparsed_structures as Array<Record<string, unknown>>) : [],
-          read_issues: Array.isArray(raw.read_issues) ? (raw.read_issues as Array<Record<string, unknown>>) : [],
-        })
-      }
-    }
-    builds.sort(compareCardBuild)
 
     const recentStart = new Date(generatedAt).getTime() - RECENT_ACTIVITY_WINDOWS[recentWindow] * 24 * 60 * 60 * 1000
     const recentBuilds: RecentActivityBuildItem[] = []
@@ -459,7 +352,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       ['pitfall', pitfallResult],
       ['intent', intentResult],
       ['report', studyResult],
-      ['friction', frictionResult],
       ['norm', normResult],
       ['milestone', milestoneResult],
     ]
@@ -496,37 +388,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     }
     recentBuilds.sort(compareRecentActivity)
 
-    const items = builds.map((build) => {
-      const card = Object.fromEntries(
-        Object.entries(build.projection).filter(([key]) => !IDENTITY_PROJECTION_KEYS.has(key)),
-      )
-      const entry: Record<string, unknown> = {
-        type: build.type,
-        id: build.object_id,
-        ...(build.object_uid ? { object_uid: build.object_uid } : {}),
-        title: build.title,
-        ...(build.title_en !== undefined ? { title_en: build.title_en } : {}),
-        ...(build.title_zh !== undefined ? { title_zh: build.title_zh } : {}),
-        relativeTime: getRelativeTime(build.updated_at ?? '', locale),
-        typeColor: getTypeColor(build.type),
-        inboxKind: build.inboxKind,
-        read_status: build.read_status,
-        card,
-      }
-      {
-        entry.status = String(build.projection.status ?? '')
-        Object.assign(entry, projectFrictionOccurrence(build.projection))
-      }
-      if (build.refs !== undefined) entry.refs = build.refs
-      if (priorityRank(build.priority) < 4 && typeof build.priority === 'string') entry.priority = build.priority
-      if (build.updated_at) entry.updatedAt = build.updated_at
-      if (build.read_status === 'readable') entry.canonical_path = canonicalPath(build.type, build.object_id)
-      if (build.field_issues.length > 0) entry.field_issues = build.field_issues
-      if (build.unparsed_structures.length > 0) entry.unparsed_structures = build.unparsed_structures
-      if (build.read_issues.length > 0) entry.read_issues = build.read_issues
-      return entry
-    })
-
     const recentActivityView = buildRecentActivityView(recentBuilds)
     const recentItems = recentActivityView.items.map((build) => ({
       type: build.type,
@@ -554,8 +415,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     res.json({
       generatedAt,
       scope: { governedProjectId: project.id },
-      inbox: { items, total: items.length },
-      frictionLedger: { acceptedCount: acceptedFrictionCount },
       recentActivity: {
         window: recentWindow,
         windowStart: new Date(recentStart).toISOString(),

@@ -21,7 +21,7 @@ async function initTempGitRepo(rootDir) {
   await execFileAsync("git", ["commit", "-m", "chore: init"], { cwd: rootDir });
 }
 
-test("MCP Server 端到端闭环：34 工具列表、管辖判定、CLI 安装、Goal 读写与双模式 Human Gate", async () => {
+test("MCP Server 端到端闭环：30 工具列表、管辖判定、CLI 安装、Goal 读写与双模式 Human Gate", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-mcp-e2e-"));
   const dataDir = join(sandbox, "plugin-data");
   const projectDir = join(sandbox, "demo-repo");
@@ -47,10 +47,10 @@ test("MCP Server 端到端闭环：34 工具列表、管辖判定、CLI 安装�
     const listRes = await client.listTools();
     const modelTools = listRes.tools.filter((t) => !(t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app"));
     const appOnlyTools = listRes.tools.filter((t) => t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app");
-    assert.equal(modelTools.length, 34, `预期恰好 34 个模型可见工具，实际 ${modelTools.length}`);
+    assert.equal(modelTools.length, 30, `预期恰好 30 个模型可见工具，实际 ${modelTools.length}`);
     assert.deepEqual(appOnlyTools.map((t) => t.name), ["ldvh_app_api_proxy"]);
     const names = new Set(modelTools.map((tool) => tool.name));
-    for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results", "ldvh_read_specification_candidates", "ldvh_read_specification_content"]) {
+    for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results", "ldvh_read_specification_candidates", "ldvh_read_specification_content", "ldvh_friction_list", "ldvh_friction_read", "ldvh_friction_write", "ldvh_friction_record_observation"]) {
       assert.equal(names.has(removed), false, `${removed} 已被清理，不应再出现`);
     }
     assert.ok(names.has("ldvh_open_dashboard"), "缺少 ldvh_open_dashboard");

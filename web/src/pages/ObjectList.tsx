@@ -10,7 +10,6 @@ import ObjectPriorityFilter from '@/components/ObjectPriorityFilter';
 import ObjectServesFilter from '@/components/ObjectServesFilter';
 import ObjectUpdatedMeta from '@/components/ObjectUpdatedMeta';
 import PriorityIcon from '@/components/PriorityIcon';
-import FrictionOccurrenceBadge from '@/components/FrictionOccurrenceBadge';
 import MilestoneOrderBadge from '@/components/MilestoneOrderBadge';
 import { MilestoneCriterionSurface, MilestoneServingWorkZone } from '@/components/MilestoneCardParts';
 import SummaryText from '@/components/SummaryText';
@@ -180,8 +179,6 @@ export function ObjectCardFrame({
           <PriorityIcon source={obj} type={obj.type} locale={locale} size="xs" />
           { }
           {obj.type === 'intent' && servesOrder !== undefined && <MilestoneOrderBadge value={servesOrder} />}
-          { }
-          {obj.type === 'friction' && <FrictionOccurrenceBadge value={obj.occurrence} />}
           { }
           {obj.type === 'milestone' && <MilestoneOrderBadge value={obj.order} />}
           <span
@@ -389,20 +386,6 @@ function ResearchTerminalCardContent({ obj }: { obj: ObjectItem }) {
 
 export function ResearchCardContent({ obj }: { obj: ObjectItem }) {
   if (obj.status === 'retired') return <ResearchTerminalCardContent obj={obj} />;
-  return null;
-}
-
-function FrictionTerminalCardContent({ obj }: { obj: ObjectItem }) {
-  const { t } = useI18n();
-  const reason = typeof obj.disposition === 'string' && obj.disposition.trim()
-    ? obj.disposition.trim()
-    : t('objectList.dispositionMissing');
-
-  return <TerminalFactPanel tone="retired" content={formatReasonText(reason)} />;
-}
-
-export function FrictionCardContent({ obj }: { obj: ObjectItem }) {
-  if (obj.status === 'voided' || obj.status === 'accepted') return <FrictionTerminalCardContent obj={obj} />;
   return null;
 }
 
@@ -685,14 +668,6 @@ export default function ObjectList() {
       return (
         <ObjectCardFrame key={obj.id} obj={obj} locale={locale} onOpen={openObject} showNonActiveReason={false}>
           <ResearchCardContent obj={obj} />
-        </ObjectCardFrame>
-      );
-    }
-
-    if (currentType === 'friction') {
-      return (
-        <ObjectCardFrame key={obj.id} obj={obj} locale={locale} onOpen={openObject} showNonActiveReason={false}>
-          <FrictionCardContent obj={obj} />
         </ObjectCardFrame>
       );
     }

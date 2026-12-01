@@ -32,7 +32,6 @@ const FALLBACK_STATUSES_BY_TYPE: Record<string, string[]> = {
   pitfall: ['active', 'discarded'],
   intent: ['open', 'implemented', 'discarded'],
   report: ['active', 'retired'],
-  friction: ['open', 'resolved', 'voided', 'accepted'],
   norm: ['active', 'retired'],
   milestone: ['active', 'achieved', 'retired'],
 };

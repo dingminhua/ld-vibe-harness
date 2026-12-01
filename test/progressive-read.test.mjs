@@ -19,7 +19,6 @@ import { registerMilestoneTools } from "../lib/milestone-tools.js";
 import { registerIntentTools } from "../lib/intent-tools.js";
 import { registerNormTools } from "../lib/norm-tools.js";
 import { registerPitfallTools } from "../lib/pitfall-tools.js";
-import { registerFrictionTools } from "../lib/friction-tools.js";
 import { registerReportTools } from "../lib/report-tools.js";
 import { registerProject } from "../lib/governed-projects.js";
 import { createDataPathResolver } from "../lib/data-paths.js";
@@ -118,7 +117,7 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
   const base = join(projectDir, "ldvh-base");
   try {
     await mkdir(dataDir, { recursive: true });
-    for (const sub of ["milestones", "intents", "norms", "pitfalls", "frictions", "reports"]) {
+    for (const sub of ["milestones", "intents", "norms", "pitfalls", "reports"]) {
       await mkdir(join(base, sub), { recursive: true });
     }
     const uids = {
@@ -126,7 +125,6 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
       intent: "22222222-2222-4222-8222-222222222222",
       norm: "33333333-3333-4333-8333-333333333333",
       pitfall: "44444444-4444-4444-8444-444444444444",
-      friction: "55555555-5555-4555-8555-555555555555",
       report: "66666666-6666-4666-8666-666666666666",
     };
 
@@ -285,35 +283,6 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
       "",
     ].join("\n"), "utf8");
 
-    await writeFile(join(base, "frictions", `friction-${uids.friction}.md`), [
-      "---",
-      `object_uid: ${uids.friction}`,
-      "fact_type_key: friction",
-      "title: 测试摩擦",
-      "status: open",
-      "phenomenon: 测试偶发超时",
-      "occurrence:",
-      "  count: 3",
-      "  first_at: 2026-11-30T00:00:00.000Z",
-      "  last_at: 2026-11-30T00:00:00.000Z",
-      "created_at: 2026-11-30T00:00:00.000Z",
-      "change_log:",
-      "  - at: 2026-11-30T00:00:00.000Z",
-      "    provider: test",
-      "    model: test",
-      "    summary: init",
-      "---",
-      "",
-      "# 测试摩擦",
-      "",
-      "## 现象",
-      "测试偶发超时",
-      "",
-      "## 入账依据",
-      "三次日志。",
-      "",
-    ].join("\n"), "utf8");
-
     await writeFile(join(base, "reports", `report-${uids.report}.md`), [
       "---",
       `object_uid: ${uids.report}`,
@@ -366,7 +335,6 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
     registerIntentTools(ctx, deps);
     registerNormTools(ctx, deps);
     registerPitfallTools(ctx, deps);
-    registerFrictionTools(ctx, deps);
     registerReportTools(ctx, deps);
 
     const exec = { agent: { session: { header: { cwd: projectDir } } } };
@@ -377,7 +345,6 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
       { tool: "ldvh_intent_read", baseArgs: { object_uid: uids.intent }, section: "当前理解" },
       { tool: "ldvh_norm_read", baseArgs: { object_uid: uids.norm }, section: "核心规则体系" },
       { tool: "ldvh_pitfall_read", baseArgs: { object_uid: uids.pitfall }, section: "根因" },
-      { tool: "ldvh_friction_read", baseArgs: { object_uid: uids.friction }, section: "现象" },
       { tool: "ldvh_report_read", baseArgs: { object_uid: uids.report }, section: "关键发现" },
     ];
 

@@ -57,7 +57,6 @@ import EvidenceBlock from '@/components/EvidenceBlock';
 import CopyPathButton from '@/components/CopyPathButton';
 import ObjectReferenceCopyButton from '@/components/ObjectReferenceCopyButton';
 import ObjectIdentityActions from '@/components/ObjectIdentityActions';
-import FrictionOccurrenceBadge from '@/components/FrictionOccurrenceBadge';
 import MilestoneOrderBadge from '@/components/MilestoneOrderBadge';
 import ObjectUpdatedMeta from '@/components/ObjectUpdatedMeta';
 import PriorityIcon from '@/components/PriorityIcon';
@@ -78,7 +77,7 @@ import { usePanel } from '@/utils/panelContext';
 import { useProjectScope } from '@/utils/projectContext';
 import { getFactReadMeta, isReadableFact, reconstructFactYaml, sortedResearchFrontmatterYaml, type FactCarrier, type FactReadMeta } from '@/utils/factReadMeta';
 import { getObjectUpdatedAt } from '@/utils/factChangeLog';
-import { ChangeLogReadingNode, FrictionReadingLayout, GoalReadingLayout, NormReadingLayout, PitfallReadingLayout, PitfallTextNodeContent, IntentReadingLayout, MilestoneReadingLayout } from '@/pages/object-detail/FactReadingLayouts';
+import { ChangeLogReadingNode, GoalReadingLayout, NormReadingLayout, PitfallReadingLayout, PitfallTextNodeContent, IntentReadingLayout, MilestoneReadingLayout } from '@/pages/object-detail/FactReadingLayouts';
 import { FactAssociationsSection } from '@/pages/object-detail/FactAssociationsSection';
 import { fieldIssue } from '@/pages/object-detail/fieldIssues';
 import {
@@ -102,7 +101,7 @@ import {
   type RelatedContentEntry,
 } from '@/pages/object-detail/model';
 import { LDVH_ERROR_BODY_CLASS, LDVH_ERROR_SURFACE_CLASS, LDVH_ERROR_TEXT_CLASS, LDVH_ERROR_TITLE_CLASS, LDVH_INFO_CHIP_HUE_CLASS, LDVH_WARN_CHIP_HUE_CLASS, LDVH_WARN_SURFACE_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
-export { FrictionReadingLayout, GoalReadingLayout, NormReadingLayout, PitfallReadingLayout, IntentReadingLayout, MilestoneReadingLayout } from '@/pages/object-detail/FactReadingLayouts';
+export { GoalReadingLayout, NormReadingLayout, PitfallReadingLayout, IntentReadingLayout, MilestoneReadingLayout } from '@/pages/object-detail/FactReadingLayouts';
 
 const RESEARCH_READING_NODE_FIELDS = new Set([
   'research_question', 'research_purpose', 'stopping_reason',
@@ -314,8 +313,6 @@ export function FactReadingContent({
         />
       ) : objType === 'pitfall' ? (
         <PitfallReadingLayout obj={obj} relatedEntries={relatedEntries} locale={locale} />
-      ) : objType === 'friction' ? (
-        <FrictionReadingLayout obj={obj} relatedEntries={relatedEntries} locale={locale} />
       ) : objType === 'norm' ? (
         <NormReadingLayout obj={obj} locale={locale} />
       ) : objType === 'milestone' ? (
@@ -652,8 +649,6 @@ export function ObjectIdentityHeader({
             )}
             { }
             <PriorityIcon source={source} type={objectType} locale={locale} size="xs" />
-            { }
-            {objectType === 'friction' && <FrictionOccurrenceBadge value={source.occurrence} />}
             { }
             {objectType === 'milestone' && <MilestoneOrderBadge value={source.order} />}
             {extraBadges}

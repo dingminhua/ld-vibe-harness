@@ -62,7 +62,6 @@ const FACT_TYPES: {
   { type: 'norm', to: '/objects/norm', path: 'ldvh-base/norms/', what: 'help.facts.norm.what', when: 'help.facts.norm.when', look: 'help.facts.norm.look' },
   { type: 'report', to: '/objects/report', path: 'ldvh-base/reports/', what: 'help.facts.report.what', when: 'help.facts.report.when', look: 'help.facts.report.look' },
   { type: 'pitfall', to: '/objects/pitfall', path: 'ldvh-base/pitfalls/', what: 'help.facts.pitfall.what', when: 'help.facts.pitfall.when', look: 'help.facts.pitfall.look' },
-  { type: 'friction', to: '/objects/friction', path: 'ldvh-base/frictions/', what: 'help.facts.friction.what', when: 'help.facts.friction.when', look: 'help.facts.friction.look' },
 ];
 
 const SYSTEMS: {
@@ -127,15 +126,6 @@ const SYSTEMS: {
     mechanism: 'help.systems.experience.mechanism',
     limit: 'help.systems.experience.limit',
     objects: [{ to: '/objects/pitfall', type: 'pitfall' }],
-  },
-  {
-    key: 'friction',
-    icon: 'friction',
-    title: 'help.systems.friction.title',
-    duty: 'help.systems.friction.duty',
-    mechanism: 'help.systems.friction.mechanism',
-    limit: 'help.systems.friction.limit',
-    objects: [{ to: '/objects/friction', type: 'friction' }],
   },
 ];
 

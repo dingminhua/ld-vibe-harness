@@ -1,6 +1,6 @@
 {
   "version": "recall-criteria/v1",
-  "fingerprint": "e3873eb480dadc84528e78b3e48d27bd0e8c248aec9404ae0e781f7fe6ca489f",
+  "fingerprint": "11dd6ec1fac38d065fca37982890658db6580380d3b24a0870b0344c40a6d805",
   "types": {
     "goal": {
       "specId": "20",
@@ -121,7 +121,6 @@
             "norm",
             "pitfall",
             "report",
-            "friction",
             "milestone"
           ]
         },
@@ -131,7 +130,6 @@
             "norm",
             "pitfall",
             "report",
-            "friction",
             "milestone",
             "intent"
           ]
@@ -163,47 +161,6 @@
         "踩坑经验"
       ],
       "relations": []
-    },
-    "friction": {
-      "specId": "26",
-      "notApplicable": {
-        "默认候选状态": false,
-        "核心语义字段": false,
-        "类型词别名": false,
-        "关系展开": false
-      },
-      "defaultStatuses": [
-        "open",
-        "accepted"
-      ],
-      "coreFields": [
-        "title",
-        "phenomenon",
-        "attribution"
-      ],
-      "typeAliases": [
-        "摩擦账本",
-        "摩擦"
-      ],
-      "relations": [
-        {
-          "relationKey": "informs",
-          "targets": [
-            "intent",
-            "norm",
-            "pitfall",
-            "report",
-            "friction",
-            "milestone"
-          ]
-        },
-        {
-          "relationKey": "paired-with",
-          "targets": [
-            "pitfall"
-          ]
-        }
-      ]
     }
   }
 }

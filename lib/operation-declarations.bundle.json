@@ -1,6 +1,6 @@
 {
   "version": "operation-declarations/v1",
-  "fingerprint": "fb3b2ae6972945b2190d1f2f66a5eba274e4466f788a0f9d13fdcd617589efba",
+  "fingerprint": "08d99637d46fa88641bed808d6bf8908f1933458fcdebaeba64fadf26bd82954",
   "generated_from": "specs/",
   "declarations": {
     "collect-subagent-results": {
@@ -20,33 +20,6 @@
       "result_contract": "helper-service-contract::8. 最小共同响应语义",
       "source": "helper-service-contract",
       "source_path": "specs/05-LDVH CLI 确定性服务规范.md"
-    },
-    "friction-list-objects": {
-      "operation_key": "friction-list-objects",
-      "summary": "枚举 Friction 事实对象的账本投影（标题、现象、状态、归因与发生次数）",
-      "effect": "read",
-      "arguments_contract": "friction-fact-type::13. 受控操作",
-      "result_contract": "friction-fact-type::15. 验证与证据边界",
-      "source": "friction-fact-type",
-      "source_path": "specs/26-Friction-摩擦账本.md"
-    },
-    "friction-read-object": {
-      "operation_key": "friction-read-object",
-      "summary": "按 object_uid 精确读取一个 Friction 事实对象的身份块、正文与文件指纹",
-      "effect": "read",
-      "arguments_contract": "friction-fact-type::13. 受控操作",
-      "result_contract": "friction-fact-type::15. 验证与证据边界",
-      "source": "friction-fact-type",
-      "source_path": "specs/26-Friction-摩擦账本.md"
-    },
-    "friction-write-object": {
-      "operation_key": "friction-write-object",
-      "summary": "对 Friction 事实对象执行受控创建、销账与 CAS 更新（含写后回读）",
-      "effect": "may_change_state",
-      "arguments_contract": "friction-fact-type::13. 受控操作",
-      "result_contract": "friction-fact-type::15. 验证与证据边界",
-      "source": "friction-fact-type",
-      "source_path": "specs/26-Friction-摩擦账本.md"
     },
     "goal-read-object": {
       "operation_key": "goal-read-object",

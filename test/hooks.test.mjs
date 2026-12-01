@@ -91,7 +91,6 @@ test("hooks.json 合法且全部脚本与子代理文件真实存在", async () 
     "ldvh-post-work-reviewer.md",
     "ldvh-researcher.md",
     "ldvh-experience-recorder.md",
-    "ldvh-friction-recorder.md",
   ]) {
     await access(join(REPO_ROOT, "agents", agentFile));
   }
@@ -708,18 +707,17 @@ test("PreInvocation：召回命中附一行可见回显，并带两积累协助�
     assert.ok(step, "应注入系统消息");
     assert.equal(step.metadata, undefined, "PreInvocation 不得携带 metadata.user_markdown 以防宿主静默丢弃");
     assert.match(step.systemMessage, /LDVH 自主召回|LDVH 常驻索引/);
-    assert.match(step.systemMessage, /【经验与摩擦 · 当场判据】/);
+    assert.match(step.systemMessage, /【经验积累 · 当场判据】/);
     assert.match(step.systemMessage, /ldvh_pitfall_arm_delegate/);
-    assert.match(step.systemMessage, /ldvh_friction_record_observation/);
 
-    await writePluginSettings(dataPath, { experienceAccumulationEnabled: false, frictionDiscoveryEnabled: false });
+    await writePluginSettings(dataPath, { experienceAccumulationEnabled: false });
     const off = await engine.handlePreInvocation({
       conversationId: "conv-echo-off",
       cwd: governedDir,
       lastUserInput: "修改合成方向规范甲",
       invocationNum: 1,
     });
-    assert.doesNotMatch(off.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", /【经验与摩擦 · 当场判据】/);
+    assert.doesNotMatch(off.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", /【经验积累 · 当场判据】/);
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }
@@ -885,17 +883,15 @@ test("Stop Hook 收口护栏：多文件改动/踩坑修复/多次报错各触�
     await writePluginSettings(dataPath, {
       postWorkReviewAskEnabled: true,
       experienceAccumulationEnabled: true,
-      frictionDiscoveryEnabled: true,
     });
 
     // 1) 纯问答（无文件修改且无报错）直接放行
     await engine.handlePreInvocation({ conversationId: "c-qa", cwd: governedDir, lastUserInput: "纯问答", invocationNum: 1 });
     assert.deepEqual(await engine.handleStop({ conversationId: "c-qa", cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
 
-    // 2) 修改 2 个文件 + 经历报错后修复 + 累计 2 次错误，未调用对应工具 -> 触发一次 continue
+    // 2) 修改 2 个文件 + 经历报错后修复，未调用对应工具 -> 触发一次 continue
     const conv = "c-work";
     await engine.handlePreInvocation({ conversationId: conv, cwd: governedDir, lastUserInput: "修复两个文件", invocationNum: 1 });
-    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "exit 1", toolCall: { name: "run_command", args: { CommandLine: "npm test" } } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "exit 1", toolCall: { name: "run_command", args: { CommandLine: "npm test" } } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "edit_file", args: { Path: join(governedDir, "README.md") } } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "write_file", args: { Path: join(governedDir, "a.js") } } });
@@ -904,40 +900,51 @@ test("Stop Hook 收口护栏：多文件改动/踩坑修复/多次报错各触�
     assert.equal(firstStop.decision, "continue");
     assert.match(firstStop.reason, /post-work/);
     assert.match(firstStop.reason, /ldvh_pitfall_arm_delegate/);
-    assert.match(firstStop.reason, /ldvh-friction-recorder/);
 
     // 3) 同回合再次 Stop（stopGuardTriggered=true）或 continuationActive=true 必须直接放行防死循环
     assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
     assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, continuationActive: true, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
 
-    // 4) 新回合重置信号，主控通过 invoke_subagent 转发经验/摩擦代理即视为已履行，Stop 直接放行
+    // 4) 新回合重置信号，主控通过 invoke_subagent 转发经验代理即视为已履行，Stop 直接放行
     await engine.handlePreInvocation({ conversationId: conv, cwd: governedDir, lastUserInput: "第二回合", invocationNum: 1 });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "boom", toolCall: { name: "run_command", args: {} } });
-    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, error: "boom2", toolCall: { name: "run_command", args: {} } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "edit_file", args: { Path: join(governedDir, "README.md") } } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "write_file", args: { Path: join(governedDir, "b.js") } } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_review_ask", Arguments: { point: "post-work" } } } });
     await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-experience-recorder", conversationId: "c-exp" } } });
-    await engine.handlePostToolUse({ conversationId: conv, cwd: governedDir, toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-friction-recorder", conversationId: "c-fri" } } });
     assert.deepEqual(await engine.handleStop({ conversationId: conv, cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
 
-    // 5) 子代理会话永不触发 Stop continue；PreToolUse 严禁子代理直接调 ldvh_friction_write，允许 ldvh_friction_record_observation
+    // 5) 子代理会话永不触发 Stop continue；PreToolUse 禁止子代理调用 ldvh_pitfall_arm_delegate
     engine.state.subagents.set("c-sub", { parentId: conv, scopeState: "governed" });
-    const subFrictionWrite = await engine.handlePreToolUse({
+    const subArmDeny = await engine.handlePreToolUse({
       conversationId: "c-sub",
       cwd: governedDir,
-      toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_friction_write", Arguments: { action: "create" } } },
+      toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_pitfall_arm_delegate", Arguments: { object_summary: "x" } } },
     });
-    assert.equal(subFrictionWrite.decision, "deny");
-    const subObs = await engine.handlePreToolUse({
-      conversationId: "c-sub",
-      cwd: governedDir,
-      toolCall: { name: "call_mcp_tool", args: { ServerName: "ldvh_ldvh", ToolName: "ldvh_friction_record_observation", Arguments: { phenomenon: "x", evidence: "y", group: "g" } } },
-    });
-    assert.equal(subObs.decision, "allow");
+    assert.equal(subArmDeny.decision, "deny");
     await engine.handlePostToolUse({ conversationId: "c-sub", cwd: governedDir, error: "err1", toolCall: { name: "run_command", args: {} } });
     await engine.handlePostToolUse({ conversationId: "c-sub", cwd: governedDir, error: "err2", toolCall: { name: "run_command", args: {} } });
     assert.deepEqual(await engine.handleStop({ conversationId: "c-sub", cwd: governedDir, terminationReason: "NO_TOOL_CALL" }), { decision: "allow" });
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("旧仓兼容：settings.yaml 含历史 frictionDiscoveryEnabled 字段时静默忽略不报错", async () => {
+  const { readPluginSettings } = await import("../lib/data-paths.js");
+  const { resolveCaptureSwitches } = await import("../lib/capture-notice.js");
+  const { resolveIdleSettings } = await import("../lib/idle-settings.js");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-legacy-settings-"));
+  try {
+    const dataPath = createDataPathResolver(sandbox);
+    await mkdir(dataPath("ldvh"), { recursive: true });
+    await writeFile(dataPath("ldvh", "settings.yaml"), "webEnabled: true\nexperienceAccumulationEnabled: true\nfrictionDiscoveryEnabled: false\n", "utf8");
+    const loaded = await readPluginSettings(dataPath);
+    assert.equal(loaded.experienceAccumulationEnabled, true);
+    assert.deepEqual(resolveCaptureSwitches(loaded), { experienceEnabled: true });
+    const idle = resolveIdleSettings(loaded);
+    assert.equal(idle.tasks["experience-accumulation"], true);
+    assert.equal(idle.tasks["friction-discovery"], undefined);
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }

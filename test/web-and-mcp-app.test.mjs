@@ -388,19 +388,19 @@ test("事件账直读：Hook 与 MCP 事件进入 gate-events.jsonl 后，诊断
   }
 });
 
-test("MCP 服务每次工具调用都落事件账，且摩擦观察带会话上下文能解析项目并晋升", async () => {
+test("MCP 服务每次工具调用都落事件账，且会话上下文能准确解析受管辖项目", async () => {
   const { readGateEvents } = await import("../lib/gate-events.js");
   const { installProject } = await import("../lib/governed-projects.js");
-  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-friction-e2e-")));
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), "ldvh-mcp-events-e2e-")));
   const dataDir = join(sandbox, "ldvh-data");
-  const projectDir = join(sandbox, "friction-repo");
+  const projectDir = join(sandbox, "demo-repo");
   await mkdir(dataDir, { recursive: true });
   await mkdir(projectDir, { recursive: true });
   await initTempGitRepo(projectDir);
   const dataPath = createDataPathResolver(dataDir);
   const installed = await installProject(
     dataPath,
-    { id: "friction-demo", path: projectDir },
+    { id: "events-demo", path: projectDir },
     { runnerPath: join(REPO_ROOT, "lib", "git-gate-runner.js"), workspaceRoot: REPO_ROOT },
   );
   assert.equal(installed.ok, true);
@@ -410,50 +410,21 @@ test("MCP 服务每次工具调用都落事件账，且摩擦观察带会话上�
     args: [join(REPO_ROOT, "server", "mcp-server.js")],
     env: { ...process.env, PLUGIN_ROOT: REPO_ROOT, LDVH_DATA_DIR: dataDir, LDVH_DEFAULT_CWD: projectDir },
   });
-  const client = new Client({ name: "ldvh-friction-test-client", version: "1.0.0" });
-  const context = { cwd: projectDir, conversationId: "friction-conv", providerName: "antigravity", modelName: "subagent-friction-model", isSubagent: true };
+  const client = new Client({ name: "ldvh-mcp-events-test-client", version: "1.0.0" });
+  const context = { cwd: projectDir, conversationId: "mcp-events-conv", providerName: "antigravity", modelName: "test-model" };
   try {
     await client.connect(transport);
     const scope = await client.callTool({ name: "ldvh_resolve_governance_scope", arguments: { _ldvh_context: context } });
     assert.match(scope.content.map((c) => c.text).join("\n"), /governed/);
 
-    const observe = (n) => client.callTool({
-      name: "ldvh_friction_record_observation",
-      arguments: {
-        phenomenon: `第 ${n} 次 CI 构建耗时超过 8 分钟`,
-        evidence: `build log line ${n}: total 8m12s`,
-        group: "ci-slow",
-        title: "CI 构建过慢",
-        basis: "同一阻碍反复出现，拖慢每次验证",
-        attribution: "CI 流水线配置",
-        anchor: `turn ${n}`,
-        _ldvh_context: context,
-      },
-    });
-    const texts = [];
-    for (let n = 1; n <= 3; n += 1) {
-      const res = await observe(n);
-      texts.push(res.content.map((c) => c.text).join("\n"));
-    }
-    for (const text of texts) {
-      assert.doesNotMatch(text, /no_project/, `不应再因拿不到会话而报 no_project：\n${text}`);
-      assert.match(text, /result: recorded/);
-    }
-    assert.match(texts[2], /promotion: \{[^}]*"skipped":false/, `第 3 次应进入晋升流程：\n${texts[2]}`);
-    assert.doesNotMatch(texts[2], /"failed":true/, `晋升不应因会话签名缺失而失败：\n${texts[2]}`);
-
-    const { readdir, readFile } = await import("node:fs/promises");
-    const frictionDir = join(projectDir, "ldvh-base", "frictions");
-    const frictionFiles = (await readdir(frictionDir)).filter((f) => f.startsWith("friction-") && f.endsWith(".md"));
-    assert.equal(frictionFiles.length, 1, `第 3 次观察后应自动晋升生成 1 份 Friction 账目，实际：${frictionFiles.join(",")}`);
-    const frictionContent = await readFile(join(frictionDir, frictionFiles[0]), "utf8");
-    assert.match(frictionContent, /provider:\s*antigravity/, "自动晋升生成的 Friction 账目 change_log 必须使用子代理 provider");
-    assert.match(frictionContent, /model:\s*subagent-friction-model/, "自动晋升生成的 Friction 账目 change_log 必须使用子代理 model");
+    const listed = await client.callTool({ name: "ldvh_pitfall_list", arguments: { _ldvh_context: context } });
+    assert.match(listed.content.map((c) => c.text).join("\n"), /completed/);
 
     const events = await readGateEvents(dataPath);
-    assert.ok(events.length >= 4, `每次工具调用都应落账，实际 ${events.length} 条`);
+    assert.ok(events.length >= 2, `每次工具调用都应落账，实际 ${events.length} 条`);
     assert.ok(events.every((event) => event.source === "mcp"));
-    assert.ok(events.some((event) => event.tool === "ldvh_friction_record_observation"));
+    assert.ok(events.some((event) => event.tool === "ldvh_resolve_governance_scope"));
+    assert.ok(events.some((event) => event.tool === "ldvh_pitfall_list"));
   } finally {
     try { await client.close(); } catch { /* ignore */ }
     await rm(sandbox, { recursive: true, force: true });

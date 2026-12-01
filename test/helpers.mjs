@@ -198,7 +198,6 @@ const CORPUS_DIRS = [
 	"ldvh-base/intents",
 	"ldvh-base/norms",
 	"ldvh-base/pitfalls",
-	"ldvh-base/frictions",
 	"specs",
 ];
 

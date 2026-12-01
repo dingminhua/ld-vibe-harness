@@ -67,12 +67,6 @@ const OBJECT_STATUS_LOCALES: Record<string, Record<string, { zh: string; en: str
     active: { zh: '活跃', en: 'Active' },
     retired: { zh: '已废弃', en: 'Retired' },
   },
-  friction: {
-    open: { zh: '待修', en: 'Open' },
-    resolved: { zh: '已销账', en: 'Resolved' },
-    voided: { zh: '已废弃', en: 'Voided' },
-    accepted: { zh: '已接受', en: 'Accepted' },
-  },
   norm: {
     active: { zh: '生效中', en: 'Active' },
     retired: { zh: '已退役', en: 'Retired' },
@@ -109,7 +103,6 @@ export const TYPE_LOCALES: Record<string, { zh: string; en: string }> = {
   pitfall: { zh: '经验', en: 'Pitfall' },
   intent: { zh: '意图', en: 'Intent' },
   report: { zh: '报告', en: 'Report' },
-  friction: { zh: '摩擦', en: 'Friction' },
   norm: { zh: '规范', en: 'Norm' },
   goal: { zh: '目标', en: 'Goal' },
   milestone: { zh: '里程碑', en: 'Milestone' },
@@ -355,8 +348,6 @@ unresolved_materials: { zh: '未解析材料', en: 'Unresolved Materials' },
   evidence: { zh: '证据', en: 'Evidence' },
   phenomenon: { zh: '现象', en: 'Phenomenon' },
   attribution: { zh: '归因', en: 'Attribution' },
-  friction_basis: { zh: '入账依据', en: 'Ledger Basis' },
-  friction_disposition: { zh: '处置', en: 'Disposition' },
   direction_key: { zh: '方向键', en: 'Direction Key' },
   norm_positioning: { zh: '方向定位与适用范围', en: 'Direction Positioning & Scope' },
   norm_rules: { zh: '核心规则体系', en: 'Core Rule System' },
@@ -400,12 +391,7 @@ export function getFieldLabel(fieldKey: string, locale: string, type?: string): 
   return locale === 'en' ? entry.en : entry.zh;
 }
 
-export const TYPE_FIELD_LABEL_LOCALES: Record<string, Record<string, { zh: string; en: string }>> = {
-  friction: {
-    disposition: { zh: '去向说明', en: 'Disposition' },
-    occurrence: { zh: '重复观察', en: 'Occurrence' },
-  },
-};
+export const TYPE_FIELD_LABEL_LOCALES: Record<string, Record<string, { zh: string; en: string }>> = {};
 
 export const FIELD_VALUE_LOCALES: Record<string, Record<string, { zh: string; en: string }>> = {
   criterion_kind: {
@@ -616,7 +602,6 @@ const COMMIT_SCOPE_LOCALES: Record<string, { zh: string; en: string }> = {
   tests: { zh: 'Tests', en: 'Tests' }, config: { zh: '配置', en: 'Config' },
   intent: { zh: '意图', en: 'Intent' }, report: { zh: '报告', en: 'Report' },
   pitfall: { zh: '经验', en: 'Pitfall' },
-  friction: { zh: '摩擦', en: 'Friction' },
   norm: { zh: '规范', en: 'Norm' },
 };
 
@@ -682,28 +667,6 @@ export function getObjectStatusHint(type: string, status: string, locale: string
         : '不再跟踪，或已被合并/拆分到其他意图'
     }
   }
-  if (type === 'friction') {
-    if (status === 'open') {
-      return locale === 'en'
-        ? 'An unpaid ledger entry: pending fix, counted toward accumulation and metrics'
-        : '待修的账：参与攒账与度量，尚待修复';
-    }
-    if (status === 'resolved') {
-      return locale === 'en'
-        ? 'Fixed and settled; the remedy is traceable via its informs relation'
-        : '已修复销账：解药经 informs 关系可追溯';
-    }
-    if (status === 'voided') {
-      return locale === 'en'
-        ? 'Misfiled entry: kept for traceability, but out of dedup, metrics and decision inputs'
-        : '已废弃：载体保留可追溯，但不参与查重、度量与迭代决策输入';
-    }
-    if (status === 'accepted') {
-      return locale === 'en'
-        ? 'Accepted as unpayable: real obstacle with no elimination path; recorded once and no longer reported'
-        : '已接受（不可清偿）：阻碍真实但消除途径不存在或不在可动范围；记录一次，不再重复报告';
-    }
-  }
   if (type === 'norm') {
     if (status === 'active') {
       return locale === 'en'
@@ -756,7 +719,6 @@ export const UI_LOCALES = {
     'nav.pitfalls': '经验',
     'nav.intents': '意图',
     'nav.studies': '报告',
-    'nav.frictions': '摩擦',
     'nav.norms': '规范',
 
     'goalDetail.openDetail': '查看目标详情',
@@ -801,39 +763,6 @@ export const UI_LOCALES = {
     'diagnostics.subtitle': '只读观察机制自身的失效形态——这里的数据不写回任何事实源。',
     'diagnostics.loadFailed': '数据加载失败',
     'diagnostics.tab.gate': '写入关卡',
-    'diagnostics.tab.observations': '摩擦观察',
-    'diagnostics.tab.cleanup': '日志清理',
-    'diagnostics.cleanup.retention': '保留期限',
-    'diagnostics.cleanup.retentionHint': '早于该期限的记录会被清理。删除前会自动备份。',
-    'diagnostics.cleanup.keepDays': '保留近 {n} 天',
-    'diagnostics.cleanup.targets': '清理范围',
-    'diagnostics.cleanup.targetsHint': '各类日志默认只勾流水类；观察材料丢了就是丢证据，须显式勾选。',
-    'diagnostics.cleanup.t.frictionObservations': '摩擦观察',
-    'diagnostics.cleanup.n.frictionObservations': '未达阈值的观察条目——清理会重置「攒到几分」的进度。',
-    'diagnostics.cleanup.removeCount': '删 {count}',
-    'diagnostics.cleanup.keepCount': '留 {count}',
-    'diagnostics.cleanup.preview': '预览将删除的条数',
-    'diagnostics.cleanup.clean': '执行清理',
-    'diagnostics.cleanup.working': '处理中…',
-    'diagnostics.cleanup.willRemove': '早于 {cutoff} 的记录将被删除，合计 {count} 条',
-    'diagnostics.cleanup.doneDetail': '已清理 {count} 条，备份存于 {path}',
-    'diagnostics.cleanup.backupAt': '备份位置',
-    'diagnostics.cleanup.notListed': '不在清理范围的内容',
-    'diagnostics.cleanup.notListedHint': '事实源（ldvh-base/）不在此处——它不受日志清理影响。历史水位文件（friction-discovery-watermarks）也不在清理清单：该载体已随闲时机制退役（2026-11-17），只剩存量文件，无机制再读它。',
-    'diagnostics.observations.entries': '观察条目',
-    'diagnostics.observations.projects': '按管辖项目分载：{count} 个文件',
-    'diagnostics.observations.groups': '观察组',
-    'diagnostics.observations.threshold': '达 {n} 条即晋升为待修账目',
-    'diagnostics.observations.ready': '已达阈值',
-    'diagnostics.observations.pending': '待攒中',
-    'diagnostics.observations.groupsTitle': '观察组：同一阻碍被看过几次',
-    'diagnostics.observations.groupsHint': '观察材料不是事实对象，此处只作「攒到几分」的进度呈现，不构成账目、不可点入详情。',
-    'diagnostics.observations.recentTitle': '最近的观察条目',
-    'diagnostics.observations.recentHint': '仅呈现现象／时间／来源／状态四项（36 §8.8 第 2 条）；证据全文与晋升目标不在呈现面内。',
-    'diagnostics.observations.readyBadge': '可晋升',
-    'diagnostics.observations.empty': '暂无条目',
-    'diagnostics.observations.noBufferDir': '观察目录尚未建立',
-    'diagnostics.observations.noBufferDirHint': '这是正常初态：还没有任何观察落地。摩擦发现首次写入观察时会自动建立该目录。',
     'diagnostics.gate.calls': '工具调用',
     'diagnostics.gate.failed': '未完成调用',
     'diagnostics.gate.failureRate': '未完成占比 {rate}%',
@@ -978,7 +907,6 @@ export const UI_LOCALES = {
     'cognition.inbox.collapse': '收起',
     'cognition.inbox.expandSection': '展开待决定事项',
     'cognition.inbox.collapseSection': '收起待决定事项',
-    'cognition.frictionLedger.accepted': '已接受（不可清偿）{count} 笔',
     'cognition.inbox.unavailable': '本模块部分数据不可用',
     'cognition.active.expandSection': '展开推进中事项',
     'cognition.active.collapseSection': '收起推进中事项',
@@ -987,7 +915,6 @@ export const UI_LOCALES = {
     'cognition.active.copiedModuleSummary': '已复制模块摘要',
     'cognition.kind.plan_confirmation': '待批准计划',
     'cognition.kind.closure_confirmation': '待确认关闭',
-    'cognition.kind.friction_repair': '待修摩擦',
     'cognition.copyModuleSummary': '复制模块摘要',
     'cognition.copiedModuleSummary': '已复制模块摘要',
     'cognition.updatedAt': '更新于 {time}',
@@ -1105,7 +1032,6 @@ export const UI_LOCALES = {
     'objectDetail.reviewElement.未覆盖': '未覆盖',
     'objectDetail.reviewElement.发现': '发现',
     'objectDetail.reviewElement.保证边界': '保证边界',
-    'objectList.frictionPhenomenonMissing': '现象缺失',
     'objectList.objectProblems': '读取范围完整，但部分候选存在问题，无法呈现；请查看诊断。',
     'objectList.coveragePartial': '读取范围不完整；以下卡片只来自已取得且可以呈现的对象，不能据此判断项目中只有这些对象。',
     'objectList.coverageUnavailable': '当前技术条件不足，无法可靠确定列表的读取范围；页面不会把它显示成完整空列表。',
@@ -1328,7 +1254,7 @@ export const UI_LOCALES = {
     'help.quickstart.vibe.solution': '用 Goal / Milestone / Intent / Norm 沉淀项目上下文，每轮动手前自动召回注入。',
     'help.quickstart.coding.title': '协调 Coding（防失控）',
     'help.quickstart.coding.problem': 'AI 自己写自己说改好了；踩过的坑下周重踩；反复卡壳没人记账；关键约定被顺手改掉。',
-    'help.quickstart.coding.solution': '四层防线 + 三处把关请示 + 经验异步沉淀 + 摩擦累计晋升 + Git Gate 受控提交。',
+    'help.quickstart.coding.solution': '四层防线 + 三处把关请示 + 经验异步沉淀 + Git Gate 受控提交。',
     'help.quickstart.stepsTitle': '3 步跑通流程',
     'help.quickstart.step1.title': '登记受管辖项目',
     'help.quickstart.step1.body': '前往「设置」页点击「选择目录」（调起系统原生文件夹选择框）选中本地 Git 仓库，一键完成登记并安装 Git Gate；也可在项目目录中直接让 AI 发起登记（需你人工确认）。',
@@ -1337,7 +1263,7 @@ export const UI_LOCALES = {
     'help.quickstart.step2.body': '新项目直接向 AI 说明目标与达成条件；老项目建议先让 AI 调研现有文档产出 Report（三态证据），再收敛成 Goal 与可核对的 Milestone。',
     'help.quickstart.step2.cta': '查看项目目标',
     'help.quickstart.step3.title': '按需开启把关与积累开关',
-    'help.quickstart.step3.body': '在「设置」页可按需开关行动前审查、收口前复核、遇难题联网请示、静默执行模式，以及经验积累、摩擦发现与每轮召回预算档位（10–50 KB）。',
+    'help.quickstart.step3.body': '在「设置」页可按需开关行动前审查、收口前复核、遇难题联网请示、静默执行模式，以及经验积累与每轮召回预算档位（10–50 KB）。',
     'help.quickstart.step3.cta': '前往诊断页',
     'help.quickstart.promptsTitle': '常用开箱提示词（点击即可复制）',
     'help.quickstart.copy': '复制提示词',
@@ -1348,14 +1274,14 @@ export const UI_LOCALES = {
     'help.quickstart.prompt2.text': '帮我把当前项目的目标收敛成可判定的 Goal，并拆解成带达成条件的 Milestone，逐条给我确认。',
     'help.quickstart.prompt3.label': '老项目先调研再对齐',
     'help.quickstart.prompt3.text': '先调研当前仓库现有文档与架构现状，产出带已证实、未证实与缺口的三态 Report，再据此对齐 Goal 与 Milestone。',
-    'help.quickstart.prompt4.label': '沉淀踩坑经验或记录摩擦',
-    'help.quickstart.prompt4.text': '刚才这个坑的失败机制已经验证清楚，请按 LDVH 流程授权后台代理沉淀为 Pitfall（或记一条摩擦观察）。',
+    'help.quickstart.prompt4.label': '沉淀踩坑经验',
+    'help.quickstart.prompt4.text': '刚才这个坑的失败机制或临时规避已经验证清楚，请按 LDVH 流程授权后台代理沉淀为 Pitfall。',
     'help.quickstart.prompt5.label': '按受控规范提交改动',
     'help.quickstart.prompt5.text': '按 LDVH 受控提交流程先查询会话签名，预检暂存区后使用中文标题、关键变更与签名 trailer 提交当前改动。',
 
-    'help.panel.facts.title': '事实与系统：七类事实与七大业务系统',
+    'help.panel.facts.title': '事实与系统：六类事实与六大业务系统',
     'help.facts.lead': 'LDVH v2 已将术语彻底统一（Intent 取代旧版 Spark，Milestone 取代旧版 SubGoal）。一切治理状态落盘在仓库内的 ldvh-base/，随 Git 演进。',
-    'help.facts.objectsTitle': '七类结构化事实对象',
+    'help.facts.objectsTitle': '六类结构化事实对象',
     'help.facts.whatLabel': '定位',
     'help.facts.whenLabel': '何时产生',
     'help.facts.lookLabel': '查看重点',
@@ -1379,11 +1305,8 @@ export const UI_LOCALES = {
     'help.facts.pitfall.what': '已验证踩坑经验的回溯记录，写明失败机制、触发条件与规避做法。',
     'help.facts.pitfall.when': '解决非显而易见的坑后，由主控授权后台代理查重沉淀。',
     'help.facts.pitfall.look': '失败根因、触发前提与规避清单（后续行动前会自动召回）。',
-    'help.facts.friction.what': '系统性阻碍的改进账本，先记轻量观察，达阈值后自动晋升。',
-    'help.facts.friction.when': '规则冲突、工具卡点或重复返工连续出现时。',
-    'help.facts.friction.look': '卡点影响、累计命中次数与当前账目解决状态。',
 
-    'help.facts.systemsTitle': '七大业务系统如何联动',
+    'help.facts.systemsTitle': '六大业务系统如何联动',
     'help.systems.dutyLabel': '职责',
     'help.systems.mechanismLabel': '运作机制',
     'help.systems.limitLabel': '边界与不保证',
@@ -1411,10 +1334,6 @@ export const UI_LOCALES = {
     'help.systems.experience.duty': '沉淀已验证的失败机制与规避办法，防止同类坑重踩。',
     'help.systems.experience.mechanism': '主控调用 ldvh_pitfall_arm_delegate 授权后，后台派发 ldvh-experience-recorder 先查重再新建 Pitfall（严禁子代理修改或删除旧经验）。',
     'help.systems.experience.limit': '经验条目不自动上升为强制 Norm；需要全局约束时应另行起草 Norm。',
-    'help.systems.friction.title': '摩擦销账',
-    'help.systems.friction.duty': '把反复出现的系统性阻碍与流程卡点记账并推动销账。',
-    'help.systems.friction.mechanism': '主控只转发阻碍材料并后台派发 ldvh-friction-recorder，由代理查重后调用 ldvh_friction_record_observation 写入临时缓冲；同类累计满 3 次由工具以代理签名自动晋升为待修 Friction。',
-    'help.systems.friction.limit': '晋升为 Friction 仅代表问题已立账，何时排期修复由你拍板。',
 
     'help.panel.guards.title': '防线与署名：四层防线、人工门禁与可信判断',
     'help.guards.lead': '好流程靠的不只是 AI 自觉，还有写前校验、写后回读、人工终闸与不可伪造的签名机制。',
@@ -1478,7 +1397,7 @@ export const UI_LOCALES = {
     'help.entries.commits.title': '提交（Commits）',
     'help.entries.commits.body': '查看 Git 提交历史、关键变更摘要、LDVH-Provider/Model 签名与推送状态。',
     'help.entries.diagnostics.title': '诊断（Diagnostics）',
-    'help.entries.diagnostics.body': '直读 ~/.ldvh/ldvh/gate-events.jsonl 事件账与摩擦观察累计进度，排查拦截与 Hook 触发。',
+    'help.entries.diagnostics.body': '直读 ~/.ldvh/ldvh/gate-events.jsonl 事件账，排查拦截与 Hook 触发。',
     'help.entries.federation.title': '全部项目（Federation）',
     'help.entries.federation.body': '跨项目汇总视图，同时巡检所有已登记受管辖仓库的事实对象状态。',
     'help.entries.settings.title': '设置（Settings）',
@@ -1510,7 +1429,7 @@ export const UI_LOCALES = {
     'help.verify.check2.title': '2. 自主双源召回正常触发',
     'help.verify.check2.body': '在受管辖仓库发送带行动意图的指令时，对话流中会看到「LDVH 自主召回：已注入 X 条事实候选、Y 条规范候选」行内提示。',
     'help.verify.check3.title': '3. 诊断页事件账有真实记录',
-    'help.verify.check3.body': '打开诊断页应能看到来自 hook 与 mcp 的真实调用/拦截记录（写入 ~/.ldvh/ldvh/gate-events.jsonl），以及摩擦观察累计进度。',
+    'help.verify.check3.body': '打开诊断页应能看到来自 hook 与 mcp 的真实调用/拦截记录（写入 ~/.ldvh/ldvh/gate-events.jsonl）。',
     'help.verify.check3.cta': '打开诊断页核查',
     'help.verify.check4.title': '4. 人工门禁与受控提交生效',
     'help.verify.check4.body': '尝试新建 Intent/Norm 时应弹出人工确认；暂存 ldvh-base/ 并用不规范提交信息执行 git commit 应被 Git Gate 拦截。',
@@ -1538,7 +1457,6 @@ export const UI_LOCALES = {
     'nav.pitfalls': 'Pitfalls',
     'nav.intents': 'Intents',
     'nav.studies': 'Reports',
-    'nav.frictions': 'Frictions',
     'nav.norms': 'Norms',
 
     'goalDetail.openDetail': 'Open goal detail',
@@ -1583,39 +1501,6 @@ export const UI_LOCALES = {
     'diagnostics.subtitle': 'Read-only observation of how the mechanism itself fails. Nothing here writes back to any fact source.',
     'diagnostics.loadFailed': 'Failed to load data',
     'diagnostics.tab.gate': 'Write Gate',
-    'diagnostics.tab.observations': 'Friction Observations',
-    'diagnostics.tab.cleanup': 'Log Cleanup',
-    'diagnostics.cleanup.retention': 'Retention window',
-    'diagnostics.cleanup.retentionHint': 'Records older than this are removed. A backup is taken first.',
-    'diagnostics.cleanup.keepDays': 'Keep last {n} day(s)',
-    'diagnostics.cleanup.targets': 'What to clean',
-    'diagnostics.cleanup.targetsHint': 'Only append-only logs are checked by default; observation material is evidence once deleted, so it must be selected explicitly.',
-    'diagnostics.cleanup.t.frictionObservations': 'Friction observations',
-    'diagnostics.cleanup.n.frictionObservations': 'Observations below threshold — cleaning resets accumulation progress.',
-    'diagnostics.cleanup.removeCount': '−{count}',
-    'diagnostics.cleanup.keepCount': '+{count}',
-    'diagnostics.cleanup.preview': 'Preview removals',
-    'diagnostics.cleanup.clean': 'Clean now',
-    'diagnostics.cleanup.working': 'Working…',
-    'diagnostics.cleanup.willRemove': 'Records older than {cutoff} will be removed — {count} total',
-    'diagnostics.cleanup.doneDetail': 'Removed {count} records; backup at {path}',
-    'diagnostics.cleanup.backupAt': 'Backup location',
-    'diagnostics.cleanup.notListed': 'Not in cleanup scope',
-    'diagnostics.cleanup.notListedHint': 'The fact source (ldvh-base/) is not here — log cleanup never touches it. The legacy watermark file (friction-discovery-watermarks) is also not listed: that carrier was retired with the idle mechanism (2026-11-17); only the leftover file remains, nothing reads it.',
-    'diagnostics.observations.entries': 'Observations',
-    'diagnostics.observations.projects': 'Per-project carriers: {count} file(s)',
-    'diagnostics.observations.groups': 'Observation groups',
-    'diagnostics.observations.threshold': 'Promoted to a ledger entry at {n}',
-    'diagnostics.observations.ready': 'At threshold',
-    'diagnostics.observations.pending': 'Accumulating (pending)',
-    'diagnostics.observations.groupsTitle': 'Observation groups: how many times one obstacle was seen',
-    'diagnostics.observations.groupsHint': 'Observation material is not a fact object. This is progress toward the threshold only — not a ledger entry, and not openable as a detail page.',
-    'diagnostics.observations.recentTitle': 'Recent observations',
-    'diagnostics.observations.recentHint': 'Only phenomenon / time / source / status are shown (36 §8.8 item 2). Evidence text and promotion target are outside the presentation surface.',
-    'diagnostics.observations.readyBadge': 'Ready',
-    'diagnostics.observations.empty': 'No entries',
-    'diagnostics.observations.noBufferDir': 'The observation directory does not exist yet',
-    'diagnostics.observations.noBufferDirHint': 'This is the normal initial state: no observation has landed yet. The directory is created when friction discovery first writes one.',
     'diagnostics.gate.calls': 'Tool calls',
     'diagnostics.gate.failed': 'Not completed',
     'diagnostics.gate.failureRate': '{rate}% not completed',
@@ -1760,7 +1645,6 @@ export const UI_LOCALES = {
     'cognition.inbox.collapse': 'Collapse',
     'cognition.inbox.expandSection': 'Expand pending decisions',
     'cognition.inbox.collapseSection': 'Collapse pending decisions',
-    'cognition.frictionLedger.accepted': '{count} accepted as unpayable',
     'cognition.inbox.unavailable': 'Some data for this module is unavailable',
     'cognition.active.title': 'Work in Progress',
     'cognition.active.truncated': '{total} active items in total; showing the first {shown} by order, {hidden} not shown',
@@ -1773,7 +1657,6 @@ export const UI_LOCALES = {
     'cognition.active.copiedModuleSummary': 'Module summary copied',
     'cognition.kind.plan_confirmation': 'Plan awaiting approval',
     'cognition.kind.closure_confirmation': 'Closure awaiting confirmation',
-    'cognition.kind.friction_repair': 'Friction awaiting repair',
     'cognition.copyModuleSummary': 'Copy module summary',
     'cognition.copiedModuleSummary': 'Module summary copied',
     'cognition.updatedAt': 'Updated {time}',
@@ -1891,7 +1774,6 @@ export const UI_LOCALES = {
     'objectDetail.reviewElement.未覆盖': 'Not covered',
     'objectDetail.reviewElement.发现': 'Findings',
     'objectDetail.reviewElement.保证边界': 'Assurance boundary',
-    'objectList.frictionPhenomenonMissing': 'Phenomenon missing',
     'objectList.objectProblems': 'Read coverage is complete, but some candidates have issues and cannot be displayed. Review the diagnostics.',
     'objectList.coveragePartial': 'Read coverage is incomplete. The cards shown come only from successfully read objects; this does not prove these are the only objects in the project.',
     'objectList.coverageUnavailable': 'Technical conditions did not produce a reliable list scope. The page will not present this as a complete empty list.',
@@ -2114,7 +1996,7 @@ export const UI_LOCALES = {
     'help.quickstart.vibe.solution': 'Capture context as Goal, Milestone, Intent, and Norm facts and recall them automatically before each action.',
     'help.quickstart.coding.title': 'Coordinate Coding (Keep Control)',
     'help.quickstart.coding.problem': 'AI declares itself “done”, repeats last week’s pitfalls, ignores recurring blockers, and alters conventions silently.',
-    'help.quickstart.coding.solution': 'Four lines of defense, three-point gate consultation, background pitfall capture, friction write-off, and signed commits.',
+    'help.quickstart.coding.solution': 'Four lines of defense, three-point gate consultation, background pitfall capture, and signed commits.',
     'help.quickstart.stepsTitle': '3-Step Onboarding',
     'help.quickstart.step1.title': 'Register a Governed Repository',
     'help.quickstart.step1.body': 'Open Settings and click “Choose Folder” (native OS directory dialog) to pick a local Git repo, register it, and install Git Gate — or ask the AI inside that repo to register it with your approval.',
@@ -2123,7 +2005,7 @@ export const UI_LOCALES = {
     'help.quickstart.step2.body': 'For new projects, state what you want and how “done” is judged. For existing repos, let the AI absorb docs into a three-state Report first, then converge into Goal and Milestones.',
     'help.quickstart.step2.cta': 'View Goal',
     'help.quickstart.step3.title': 'Tune Review & Accumulation Switches',
-    'help.quickstart.step3.body': 'In Settings, toggle pre-action review, post-work review, web research consult, silent-run mode, experience/friction capture, and the per-turn recall budget (10–50 KB).',
+    'help.quickstart.step3.body': 'In Settings, toggle pre-action review, post-work review, web research consult, silent-run mode, experience capture, and the per-turn recall budget (10–50 KB).',
     'help.quickstart.step3.cta': 'Open Diagnostics',
     'help.quickstart.promptsTitle': 'Ready-to-Use Prompts (Click to Copy)',
     'help.quickstart.copy': 'Copy prompt',
@@ -2134,14 +2016,14 @@ export const UI_LOCALES = {
     'help.quickstart.prompt2.text': 'Tighten our goal into a decidable Goal statement and break it down into Milestones with success criteria for my confirmation.',
     'help.quickstart.prompt3.label': 'Existing Repo: Research First',
     'help.quickstart.prompt3.text': 'Inspect the existing docs and codebase first, produce a three-state Report (confirmed, unconfirmed, gaps), then align Goal and Milestones.',
-    'help.quickstart.prompt4.label': 'Capture Pitfall or Friction',
-    'help.quickstart.prompt4.text': 'The failure mechanism is verified — please arm the background agent to record a Pitfall (or log a Friction observation).',
+    'help.quickstart.prompt4.label': 'Capture Pitfall',
+    'help.quickstart.prompt4.text': 'The failure mechanism or workaround is verified — please arm the background agent to record a Pitfall.',
     'help.quickstart.prompt5.label': 'Controlled Signed Commit',
     'help.quickstart.prompt5.text': 'Follow the LDVH controlled-commit flow: query ldvh_session_signature, precheck staged changes, and commit with Chinese title, key changes, and signature trailers.',
 
-    'help.panel.facts.title': 'Facts & Systems: 7 Fact Types and 7 Business Systems',
+    'help.panel.facts.title': 'Facts & Systems: 6 Fact Types and 6 Business Systems',
     'help.facts.lead': 'LDVH v2 unifies terminology (Intent replaces Spark; Milestone replaces SubGoal). All governed state lives in ldvh-base/ inside your Git repository.',
-    'help.facts.objectsTitle': 'Seven Structured Fact Types',
+    'help.facts.objectsTitle': 'Six Structured Fact Types',
     'help.facts.whatLabel': 'Role',
     'help.facts.whenLabel': 'When Created',
     'help.facts.lookLabel': 'What to Check',
@@ -2165,11 +2047,8 @@ export const UI_LOCALES = {
     'help.facts.pitfall.what': 'Verified lesson learned recording failure mechanism, trigger, and avoidance steps.',
     'help.facts.pitfall.when': 'After solving a non-trivial bug, recorded asynchronously after main-agent arming.',
     'help.facts.pitfall.look': 'Root failure mechanism, trigger conditions, and prevention steps (recalled before future edits).',
-    'help.facts.friction.what': 'Ledger of systemic blockers: lightweight observations accumulate until promoted.',
-    'help.facts.friction.when': 'When rule conflicts, tool blockers, or repeated rework keep happening.',
-    'help.facts.friction.look': 'What it blocks, occurrence count, and resolution status.',
 
-    'help.facts.systemsTitle': 'How the Seven Business Systems Work Together',
+    'help.facts.systemsTitle': 'How the Six Business Systems Work Together',
     'help.systems.dutyLabel': 'Duty',
     'help.systems.mechanismLabel': 'Mechanism',
     'help.systems.limitLabel': 'Boundary',
@@ -2197,10 +2076,6 @@ export const UI_LOCALES = {
     'help.systems.experience.duty': 'Preserve verified failure mechanisms and avoidance patterns.',
     'help.systems.experience.mechanism': 'Main agent calls ldvh_pitfall_arm_delegate; ldvh-experience-recorder deduplicates and creates only (cannot edit/delete old pitfalls).',
     'help.systems.experience.limit': 'A Pitfall is advisory experience, not a mandatory Norm.',
-    'help.systems.friction.title': 'Friction Settlement',
-    'help.systems.friction.duty': 'Track recurring systemic obstacles until they are addressed.',
-    'help.systems.friction.mechanism': 'Main agent forwards obstacle evidence to ldvh-friction-recorder, which deduplicates and calls ldvh_friction_record_observation; at threshold (>=3) the tool auto-promotes to Friction with the subagent signature.',
-    'help.systems.friction.limit': 'Promotion books the debt; scheduling the fix remains your decision.',
 
     'help.panel.guards.title': 'Guards & Signing: Four Defenses, Human Gates, and Trust',
     'help.guards.lead': 'Reliable delivery relies on pre-write checks, post-write read-back, Human Gates, and verifiable commit trailers.',
@@ -2264,7 +2139,7 @@ export const UI_LOCALES = {
     'help.entries.commits.title': 'Commits',
     'help.entries.commits.body': 'Browse commit history, key changes, LDVH-Provider/Model trailers, and push status.',
     'help.entries.diagnostics.title': 'Diagnostics',
-    'help.entries.diagnostics.body': 'Read ~/.ldvh/ldvh/gate-events.jsonl and friction observation counters directly.',
+    'help.entries.diagnostics.body': 'Read ~/.ldvh/ldvh/gate-events.jsonl directly to inspect hook triggers and gate blocks.',
     'help.entries.federation.title': 'All Projects',
     'help.entries.federation.body': 'Cross-project summary covering all registered governed repositories.',
     'help.entries.settings.title': 'Settings',
@@ -2296,7 +2171,7 @@ export const UI_LOCALES = {
     'help.verify.check2.title': '2. Dual-Source Recall Injects Inline',
     'help.verify.check2.body': 'Action-oriented prompts display the inline “LDVH 自主召回” / recall summary line in the chat stream.',
     'help.verify.check3.title': '3. Diagnostics Shows Real Event Ledger',
-    'help.verify.check3.body': 'Diagnostics displays real hook and mcp events from ~/.ldvh/ldvh/gate-events.jsonl plus friction counters.',
+    'help.verify.check3.body': 'Diagnostics displays real hook and mcp events from ~/.ldvh/ldvh/gate-events.jsonl.',
     'help.verify.check3.cta': 'Open Diagnostics',
     'help.verify.check4.title': '4. Human Gates & Git Gate Enforce',
     'help.verify.check4.body': 'Creating Intent/Norm prompts for confirmation; committing ldvh-base/ with an invalid message is blocked by Git Gate.',

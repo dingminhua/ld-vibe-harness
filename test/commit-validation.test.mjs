@@ -32,7 +32,6 @@ import {
 	LOAD_BEARING_MARKER,
 	LOAD_BEARING_RESOLUTION_LABEL,
 	LOAD_BEARING_RULES, checkRemovalBasisDeclarations, collectRemovalBasisDeclarations, extractSectionText,
-	checkFrictionCommitTargets, extractFrictionCommitTargets, isFrictionCarrierPath
 } from "../lib/commit-validation.js";
 
 const validMessage = [
@@ -396,9 +395,6 @@ test("GATE_RULES registers every rule the validator emits, each with severity an
 		"git/index_empty",
 		"facts/norm_direction_collision",
 		"facts/norm_carrier_unparseable",
-		"git/friction_commit_malformed",
-		"git/friction_commit_unresolvable",
-		"git/friction_commit_unverifiable",
 		"validation/docs_reference_dangling",
 		"validation/load_bearing_declaration_removed",
 		"validation/load_bearing_resolution_missing",
@@ -759,7 +755,7 @@ test("checkDocsReferences waives the prefix only when the longer token really ex
 test("isSpecOrFactCarrierPath limits the rule to spec/fact carriers and both protected READMEs", () => {
 	assert.equal(isSpecOrFactCarrierPath("specs/00-x.md"), true);
 	assert.equal(isSpecOrFactCarrierPath("specs/attachments/a.md"), true);
-	assert.equal(isSpecOrFactCarrierPath("ldvh-base/frictions/f.md"), true);
+	assert.equal(isSpecOrFactCarrierPath("ldvh-base/pitfalls/p.md"), true);
 	assert.equal(isSpecOrFactCarrierPath("README.md"), true);
 	assert.equal(isSpecOrFactCarrierPath("plugin/README.md"), true);
 	assert.equal(isSpecOrFactCarrierPath("plugin/README.en.md"), false);
@@ -953,85 +949,6 @@ test("标签落在代码跨度内属提及、不构成依据申报（本轮实�
 	const both = collectRemovalBasisDeclarations("§7.2 依据：甲 与 `§7.2 依据：乙`");
 	assert.deepEqual(both, ["甲 与 `§7.2 依据：乙`"], "以第一个**裸写**标签为锚，其余留在引用文本内");
 });
-
-
-const FRICTION_OK = `---
-title: 示例摩擦
-status: resolved
-relations:
-  - relation_key: informs
-    target:
-      commit: ${"a".repeat(40)}
-object_uid: 11111111-2222-3333-4444-555555555555
----
-## 现象
-单句现象。
-`;
-
-test("摩擦载体：提取 commit 形态目标（含 evidence_locator）", () => {
-	const content = `---
-title: t
-status: resolved
-relations:
-  - relation_key: informs
-    target:
-      commit: ${"b".repeat(40)}
-  - relation_key: informs
-    target:
-      object_uid: 99999999-8888-7777-6666-555555555555
-    evidence_locator:
-      commit: ${"c".repeat(40)}
-object_uid: 11111111-2222-3333-4444-555555555555
----
-## 现象
-x
-`;
-	assert.deepEqual(extractFrictionCommitTargets(content), ["b".repeat(40), "c".repeat(40)]);
-	assert.deepEqual(extractFrictionCommitTargets("---\ntitle: t\nstatus: observing\n---\n## 现象\nx\n"), []);
-	assert.deepEqual(extractFrictionCommitTargets(FRICTION_OK.replace("commit:", "object_uid:")), []);
-});
-
-test("摩擦载体：commit 目标不可解析即拦下（事故形态复现）", async () => {
-	const missing = await checkFrictionCommitTargets(
-		[{ path: "ldvh-base/frictions/friction-x.md", content: FRICTION_OK }],
-		{ resolves: async () => false }
-	);
-	assert.equal(missing.ok, false);
-	assert.deepEqual(missing.issues.map((i) => i.rule), ["git/friction_commit_unresolvable"]);
-
-	const present = await checkFrictionCommitTargets(
-		[{ path: "ldvh-base/frictions/friction-x.md", content: FRICTION_OK }],
-		{ resolves: async (hash) => hash === "a".repeat(40) }
-	);
-	assert.equal(present.ok, true);
-	assert.equal(present.checked, 1);
-});
-
-test("摩擦载体：格式不合法的 commit 单独报错，不混同为不可解析", async () => {
-	const bad = FRICTION_OK.replace("a".repeat(40), "1f1b276");
-	const outcome = await checkFrictionCommitTargets(
-		[{ path: "ldvh-base/frictions/friction-x.md", content: bad }],
-		{ resolves: async () => true }
-	);
-	assert.equal(outcome.ok, false);
-	assert.deepEqual(outcome.issues.map((i) => i.rule), ["git/friction_commit_malformed"]);
-});
-
-test("摩擦载体：无 resolver 时 fail-closed（不能因「只是提交时查一下」而放松）", async () => {
-	const outcome = await checkFrictionCommitTargets(
-		[{ path: "ldvh-base/frictions/friction-x.md", content: FRICTION_OK }],
-		{}
-	);
-	assert.equal(outcome.ok, false);
-	assert.deepEqual(outcome.issues.map((i) => i.rule), ["git/friction_commit_unverifiable"]);
-});
-
-test("摩擦载体路径判定只认 frictions/ 下的 friction-*.md", () => {
-	assert.equal(isFrictionCarrierPath("ldvh-base/frictions/friction-abc.md"), true);
-	assert.equal(isFrictionCarrierPath("ldvh-base/frictions/notes.md"), false);
-	assert.equal(isFrictionCarrierPath("ldvh-base/pitfalls/pitfall-abc.md"), false);
-});
-
 
 const UID_A = "11111111-1111-4111-8111-111111111111";
 const UID_B = "22222222-2222-4222-8222-222222222222";

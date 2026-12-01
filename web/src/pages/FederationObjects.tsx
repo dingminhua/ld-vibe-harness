@@ -4,7 +4,6 @@ import { Loader2, RefreshCw } from 'lucide-react';
 import ProjectIssuesNotice from '@/components/ProjectIssuesNotice';
 import {
   ObjectCardFrame,
-  FrictionCardContent,
   NormCardContent,
   PitfallCardContent,
   IntentCardContent,
@@ -18,7 +17,7 @@ import { getTypeLabel } from '@/i18n/locales';
 import { projectColorVar, resolvedProjectColorKey } from '@/shared/projectColors';
 import { LDVH_ERROR_SURFACE_CLASS, LDVH_ERROR_TITLE_CLASS } from '@/utils/semanticColors';
 
-const OBJECT_TYPES = ['pitfall', 'intent', 'report', 'friction', 'norm', 'milestone'] as const;
+const OBJECT_TYPES = ['pitfall', 'intent', 'report', 'norm', 'milestone'] as const;
 
 function ProjectFilterChips({
   projects,
@@ -112,7 +111,6 @@ export default function FederationObjects() {
     if (currentType === 'pitfall') return <PitfallCardContent obj={item} />;
     if (currentType === 'intent') return <IntentCardContent obj={item} />;
     if (currentType === 'report') return <ResearchCardContent obj={item} />;
-    if (currentType === 'friction') return <FrictionCardContent obj={item} />;
     if (currentType === 'norm') return <NormCardContent obj={item} />;
     if (currentType === 'milestone') return <MilestoneCardContent obj={item} />;
     return null;

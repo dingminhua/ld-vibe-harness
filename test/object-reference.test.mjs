@@ -77,8 +77,8 @@ test("objectRef: a missing uid renders as empty, never as a partial reference", 
 });
 
 test("promptObjectRef keeps the FULL uid for executors that must echo it back", () => {
-  const item = { object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7", fact_type_key: "friction", title: "CI 平均 8 分钟" };
-  assert.equal(promptObjectRef(item), "friction-996e207a CI 平均 8 分钟 (996e207a-3ca2-494b-bcbe-3f00d7c0c3b7)");
+  const item = { object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7", fact_type_key: "pitfall", title: "CI 平均 8 分钟" };
+  assert.equal(promptObjectRef(item), "pitfall-996e207a CI 平均 8 分钟 (996e207a-3ca2-494b-bcbe-3f00d7c0c3b7)");
 });
 
 

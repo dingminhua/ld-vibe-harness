@@ -16,8 +16,6 @@ export default function StatusBadge({ status, statusLabel, objectType = '', size
   const { locale } = useI18n();
   const color = (objectType === 'intent' && status === 'discarded')
     || (objectType === 'pitfall' && status === 'discarded')
-    || (objectType === 'friction' && status === 'voided')
-    || (objectType === 'friction' && status === 'accepted')
     || (objectType === 'norm' && status === 'retired')
     || (objectType === 'report' && status === 'retired')
     ? '#6b7280'

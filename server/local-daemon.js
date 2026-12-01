@@ -25,7 +25,6 @@ const BOOLEAN_SETTING_KEYS = new Set([
   "researchConsultAskEnabled",
   "reviewAskSilentRunEnabled",
   "experienceAccumulationEnabled",
-  "frictionDiscoveryEnabled",
 ]);
 
 function defaultRepoRoot() {

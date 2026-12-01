@@ -110,7 +110,7 @@ test("loadFacts：载入事实源，类型名取 fact_type_key（不从目录猜
 	);
 	assert.ok(facts.length > 0, "事实源不得为空（否则后续断言全部失去前提）");
 	const types = new Set(facts.map((f) => f.type));
-	for (const expected of ["friction", "norm", "pitfall", "report", "intent"]) {
+	for (const expected of ["norm", "pitfall", "report", "intent"]) {
 		assert.ok(types.has(expected), `应含类型 ${expected}，实际 ${[...types].join(",")}`);
 	}
 	for (const t of types) {
@@ -694,16 +694,6 @@ test("排序比较器：每层键都须真的被样本覆盖（无并列组 = �
 		"目标/规范/经验高优先：同证据下 pitfall 须压过更新的 report",
 	);
 
-	const openHit = mk({ weakHit: false, tier: 1, hits: 1, status: "open", type: "friction", path: "a.md", updatedAt: "2026-01-01T00:00:00.000Z" });
-	const acceptedHit = mk({ weakHit: false, tier: 1, hits: 1, status: "accepted", type: "friction", path: "b.md", updatedAt: "2026-12-31T00:00:00.000Z" });
-	assert.equal(
-		compareFactHits(openHit, acceptedHit) < 0, true,
-		"26 §12 召回分层段：同证据强度时 open 先于 accepted（次序是本类型自定规则，不得反向）",
-	);
-	assert.equal(
-		compareFactHits(acceptedHit, openHit) > 0, true,
-		"26 §12 召回分层段：反向比较须对称（accepted 不得排到 open 之前）",
-	);
 	const weakNorm = mk({ weakHit: true, tier: 1, hits: 99, status: "active", type: "norm", path: "c.md" });
 	const strongPitfall = mk({ weakHit: false, tier: 4, hits: 1, status: "active", type: "pitfall", path: "d.md" });
 	assert.equal(
@@ -826,13 +816,13 @@ test("默认事实类型须为 Pitfall（03 §6.1 标准路径的明示要求）
 
 test("调用方可显式覆盖默认类型", async () => {
 	const r = await recallForAction({
-		action: "这条 friction 该销账吗",
+		action: "这段 pitfall 该废弃吗",
 		root: ROOT,
 		limit: 3,
 		budgetBytes: 24000,
-		types: ["friction"],
+		types: ["pitfall"],
 	});
-	for (const f of r.facts) assert.equal(f.type, "friction", "显式 types 应生效");
+	for (const f of r.facts) assert.equal(f.type, "pitfall", "显式 types 应生效");
 	const specOnly = await recallForAction({ action: "把 34 号规范改名", root: ROOT, limit: 3, types: [] });
 	assert.equal(specOnly.facts.length, 0, "types: [] 应只要规范");
 });
@@ -1093,24 +1083,24 @@ test("trigger_signal 须参与匹配（不得读进变量却不用）", async (t
 	}
 });
 
-test("默认候选状态须按类型取，不得统一写死 active（20–26 各自规定）", async (t) => {
+test("默认候选状态须按类型取，不得统一写死 active（20–25 各自规定）", async (t) => {
 	if (await skipWithoutCorpus(t)) return;
 	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.intent], ["open"], "22：默认候选只含 open");
-	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.friction], ["open", "accepted"], "26：默认候选含 open 与 accepted");
+	assert.equal(Object.hasOwn(DEFAULT_STATUSES_BY_TYPE, "friction"), false, "26 已移除：默认状态表不得再含 friction");
 	assert.equal(Object.hasOwn(DEFAULT_STATUSES_BY_TYPE, "adr"), false, "adr 已撤除（无现行编号）：默认状态表不得再含 adr");
 	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.norm], ["active"], "23：默认含 active");
 	assert.deepEqual([...DEFAULT_STATUSES_BY_TYPE.pitfall], ["active"], "25 §12 / 2026-11-03：Pitfall 无 draft，默认候选只含 active");
 
-	const friction = await recallForAction({
-		action: "这条 friction 该销账吗",
+	const pitfall = await recallForAction({
+		action: "pitfall",
 		root: ROOT,
 		limit: 5,
 		budgetBytes: 40000,
-		types: ["friction"],
+		types: ["pitfall"],
 	});
-	assert.ok(friction.facts.length > 0, "friction 默认候选须非空");
-	for (const f of friction.facts) {
-		assert.ok(["open", "accepted"].includes(f.status), `friction 默认只应含 open/accepted，实际含 ${f.status}`);
+	assert.ok(pitfall.facts.length > 0, "pitfall 默认候选须非空");
+	for (const f of pitfall.facts) {
+		assert.equal(f.status, "active", `pitfall 默认只应含 active，实际含 ${f.status}`);
 	}
 
 	const spark = await recallForAction({
@@ -1508,29 +1498,20 @@ question: 火花乙的问题是什么？
 scope_boundary: 何时停止
 purpose: 为何保留
 summary: 火花乙的当前理解`, "# 结构测试 火花乙\n\n## 当前理解\n\n火花乙的当前理解");
-		await write("frictions", "33333333-3333-4333-8333-333333333333", `title: 结构测试 摩擦甲
-status: open
+		await write("reports", "33333333-3333-4333-8333-333333333333", `title: 结构测试 报告甲
+status: active
 object_uid: 33333333-3333-4333-8333-333333333333
-fact_type_key: friction
-phenomenon: 摩擦甲的现象是结构测试
+fact_type_key: report
+research_question: 报告甲的问题是结构测试
 relations:
   - relation_key: informs
     target:
-      object_uid: 11111111-1111-4111-8111-111111111111
-occurrence:
-  count: 5
-  first_at: 2026-10-01T00:00:00.000Z
-  last_at: 2026-10-20T00:00:00.000Z
-attribution: 归因落在结构层`, "## 现象\n\n摩擦甲的现象是结构测试\n\n## 入账依据\n\n测试");
-		await write("frictions", "44444444-4444-4444-8444-444444444444", `title: 结构测试 摩擦乙
-status: open
+      object_uid: 11111111-1111-4111-8111-111111111111`, "## 结论\n\n报告甲的结论是结构测试");
+		await write("reports", "44444444-4444-4444-8444-444444444444", `title: 结构测试 报告乙
+status: active
 object_uid: 44444444-4444-4444-8444-444444444444
-fact_type_key: friction
-phenomenon: 摩擦乙的现象是结构测试
-occurrence:
-  count: 1
-  first_at: 2026-10-01T00:00:00.000Z
-  last_at: 2026-10-01T00:00:00.000Z`, "## 现象\n\n摩擦乙的现象是结构测试\n\n## 入账依据\n\n测试");
+fact_type_key: report
+research_question: 报告乙的问题是结构测试`, "## 结论\n\n报告乙的结论是结构测试");
 		return await fn(project);
 	} finally {
 		await rm(project, { recursive: true, force: true });
@@ -1572,17 +1553,16 @@ test("结构化解析：块标量不得被读成字面量 `|`（旧行式解析�
 	}
 });
 
-test("结构化解析：relations / occurrence 须解析成结构，不得压成字符串", async () => {
+test("结构化解析：relations 须解析成结构，不得压成字符串", async () => {
 	await withStructuralFixture(async (project) => {
 		const facts = await loadFacts(joinPath(project, "ldvh-base"));
-		const friction = facts.find((f) => f.ref === "33333333-3333-4333-8333-333333333333");
-		assert.deepEqual(friction.structural.relationKeys, ["informs"], "关系键须可读");
+		const report = facts.find((f) => f.ref === "33333333-3333-4333-8333-333333333333");
+		assert.deepEqual(report.structural.relationKeys, ["informs"], "关系键须可读");
 		assert.deepEqual(
-			friction.structural.relationTargets,
+			report.structural.relationTargets,
 			["11111111-1111-4111-8111-111111111111"],
 			"关系目标须可读（旧解析器只留下 `relation_key: informs`，target 整段丢失）",
 		);
-		assert.equal(friction.structural.occurrenceCount, 5, "occurrence.count 须可读（旧解析器读成空串）");
 	});
 });
 
@@ -1604,15 +1584,15 @@ test("结构命中：短指称「类型短名-前8位」与裸前8位都须命�
 		const q = (action) => recallForAction({
 			action, root: project, limit: 5, budgetBytes: 400000, includeSpecs: false,
 		});
-		const FRICTION = "33333333-3333-4333-8333-333333333333";
+		const REPORT = "33333333-3333-4333-8333-333333333333";
 		for (const [form, label] of [
-			["friction-33333333", "类型短名 + 前 8 位"],
+			["report-33333333", "类型短名 + 前 8 位"],
 			["33333333", "裸前 8 位"],
-			[FRICTION, "完整 36 位"],
+			[REPORT, "完整 36 位"],
 		]) {
 			const r = await q(form);
 			assert.ok(
-				r.facts.some((f) => f.ref === FRICTION),
+				r.facts.some((f) => f.ref === REPORT),
 				`${label}（${form}）须命中该条`,
 			);
 		}
@@ -1624,16 +1604,16 @@ test("结构命中：短指称不认前缀之外的形态（7 位、9 位、错�
 		const q = (action) => recallForAction({
 			action, root: project, limit: 5, budgetBytes: 400000, includeSpecs: false,
 		});
-		const FRICTION = "33333333-3333-4333-8333-333333333333";
-		const positive = await q("friction-33333333");
+		const REPORT = "33333333-3333-4333-8333-333333333333";
+		const positive = await q("report-33333333");
 		assert.ok(
-			positive.facts.some((f) => f.ref === FRICTION),
+			positive.facts.some((f) => f.ref === REPORT),
 			"对照：正确的短指称须命中。此项失败说明结构层整体失效，下面的否定断言无意义",
 		);
 		for (const bad of ["3333333", "333333333", "intent-33333333"]) {
 			const r = await q(bad);
 			assert.ok(
-				!r.facts.some((f) => f.ref === FRICTION),
+				!r.facts.some((f) => f.ref === REPORT),
 				`${bad} 不得命中——短指称只认恰好 8 位，且类型前缀须与该对象类型一致`,
 			);
 		}
@@ -1755,8 +1735,8 @@ test("facet：priority 收窄须改变候选池，且被筛掉者进未检查范
 test("facet：未声明该字段的对象不匹配（facet 问的是「谁声明了 X」）", async () => {
 	await withStructuralFixture(async (project) => {
 		const r = await recallForAction({
-			action: "摩擦 现象", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
-			types: ["friction"], relationKey: "informs",
+			action: "结构测试", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
+			types: ["report"], relationKey: "informs",
 		});
 		assert.deepEqual(
 			r.facts.map((f) => f.ref),
@@ -1769,11 +1749,10 @@ test("facet：未声明该字段的对象不匹配（facet 问的是「谁声明
 test("候选卡：须带类型专属结构字段（F2 投影，02 §9.1）", async () => {
 	await withStructuralFixture(async (project) => {
 		const r = await recallForAction({
-			action: "摩擦 现象", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
-			types: ["friction"],
+			action: "结构测试", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
+			types: ["report"],
 		});
 		const heavy = r.facts.find((f) => f.ref === "33333333-3333-4333-8333-333333333333");
-		assert.equal(heavy.structural.occurrenceCount, 5, "卡上须带 occurrence.count");
 		assert.deepEqual(heavy.structural.relationKeys, ["informs"], "卡上须带声明的边");
 		const spark = await recallForAction({
 			action: "火花乙", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
@@ -1790,8 +1769,8 @@ test("候选卡：须带类型专属结构字段（F2 投影，02 §9.1）", asy
 test("facet 与 types/statuses 同为硬过滤：不得被读成「排序靠后」", async () => {
 	await withStructuralFixture(async (project) => {
 		const r = await recallForAction({
-			action: "摩擦 现象", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
-			types: ["friction"], relationKey: "informs",
+			action: "结构测试", root: project, limit: 10, budgetBytes: 400000, includeSpecs: false,
+			types: ["report"], relationKey: "informs",
 		});
 		const inUnchecked = (r.unchecked?.facts ?? []).some(
 			(f) => f.ref === "44444444-4444-4444-8444-444444444444",
@@ -1810,7 +1789,7 @@ test("结构命中：夹带在主题查询里时不得抢占排序优势（修�
 			bare.facts.some((f) => f.hitReason.startsWith("结构命中：")),
 			"纯指称查询的结构命中须占优先位（它就是查询的主题）",
 		);
-		const mixed = await q("结构测试 摩擦现象 销账 P0");
+		const mixed = await q("结构测试 报告甲 P0");
 		const priorityFirst = mixed.facts.filter((f) => /^结构命中：/.test(f.hitReason));
 		assert.equal(
 			priorityFirst.length, 0,
@@ -2094,7 +2073,7 @@ test("确定性同义词补漏：守门隔离泛词、覆盖单字弱命中截�
 		"结果", "情况", "工作", "任务", "规则", "记录", "项目", "事实", "载体", "条目",
 		"文件", "代码", "报错", "错误", "检查", "验证", "测试", "修改", "更新", "实现",
 	]);
-	const allSyn = expandQuerySynonyms(["commit", "hook", "recall", "pitfall", "friction", "signature"], "受控提交 方向规范 短路径 文件锁", { blockedTokens: blocked });
+	const allSyn = expandQuerySynonyms(["commit", "hook", "recall", "pitfall", "signature"], "受控提交 方向规范 短路径 文件锁", { blockedTokens: blocked });
 	for (const s of allSyn.synonyms) {
 		assert.equal(blocked.has(s), false, `同义词表不得产出泛词：${s}`);
 	}
@@ -2216,6 +2195,54 @@ test("recallByFilePaths：合规无 scope 字段 Norm 正文可命中、通用�
 		assert.match(matched.text, new RegExp(`uid=${normUid}`));
 		assert.match(matched.text, /路径上下文命中/);
 		assert.match(matched.text, /另有 1 条路径候选未展开/);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("旧仓兼容：磁盘残留 ldvh-base/frictions/*.md 时静默忽略不报错、不降级", async () => {
+	const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
+	const { tmpdir } = await import("node:os");
+	const root = await mkdtemp(joinPath(tmpdir(), "ldvh-legacy-frictions-"));
+	try {
+		await mkdir(joinPath(root, "ldvh-base", "pitfalls"), { recursive: true });
+		await mkdir(joinPath(root, "ldvh-base", "frictions"), { recursive: true });
+		const pitfallUid = "11111111-1111-4111-8111-111111111111";
+		await writeFile(joinPath(root, "ldvh-base", "pitfalls", `pitfall-${pitfallUid}.md`), [
+			"---",
+			`object_uid: ${pitfallUid}`,
+			"fact_type_key: pitfall",
+			"title: 正常经验条目",
+			"status: active",
+			"scope: test/legacy",
+			"---",
+			"## 症状",
+			"示例",
+		].join("\n"), "utf8");
+		await writeFile(joinPath(root, "ldvh-base", "frictions", "friction-99999999-9999-4999-8999-999999999999.md"), [
+			"---",
+			"object_uid: 99999999-9999-4999-8999-999999999999",
+			"fact_type_key: friction",
+			"title: 历史摩擦残留",
+			"status: open",
+			"---",
+			"## 现象",
+			"历史残留",
+		].join("\n"), "utf8");
+
+		const facts = await loadFacts(joinPath(root, "ldvh-base"));
+		assert.equal(facts.length, 1);
+		assert.equal(facts[0].type, "pitfall");
+
+		const recalled = await recallForAction({
+			action: "正常经验条目 历史摩擦残留",
+			root,
+			includeSpecs: false,
+			includeCarriers: false,
+		});
+		assert.equal(recalled.ok, true);
+		assert.equal(recalled.facts.every((f) => f.type !== "friction"), true);
+		assert.equal(JSON.stringify(recalled.limitations ?? {}).includes("未登记事实类型"), false);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

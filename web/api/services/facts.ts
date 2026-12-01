@@ -10,7 +10,7 @@ import { resolveCurrentWebProject, WebGovernanceError } from './governanceScope.
 import { FACT_LIST_FIELD_NAMES } from './factFieldContract.js'
 import { getGitCommit } from './git.js'
 
-export const ACTIVE_OBJECT_TYPES = ['pitfall', 'intent', 'report', 'friction', 'norm', 'milestone'] as const
+export const ACTIVE_OBJECT_TYPES = ['pitfall', 'intent', 'report', 'norm', 'milestone'] as const
 export const OBJECT_TYPES = ACTIVE_OBJECT_TYPES
 export type ObjectType = (typeof OBJECT_TYPES)[number]
 
@@ -454,7 +454,7 @@ export async function listObjects(type: ObjectType, _baseDir?: string, status?: 
   }
 }
 
-const OBJECT_ID_PATTERN = /^(pitfall|intent|report|friction|norm|milestone)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
+const OBJECT_ID_PATTERN = /^(pitfall|intent|report|norm|milestone)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
 
 export async function showObject(id: string, scope?: LocalFactScope): Promise<WebFactResult | WebFactError> {
   const match = OBJECT_ID_PATTERN.exec(id)

@@ -80,13 +80,13 @@ test("行业清单：六份根清单与 DSH 子包清单都是合法 JSON 且关
   assert.equal(dsh.dsh?.bundle?.patch, "./cordis.patch.yml");
 });
 
-test("3 个通用 skills 与 5 个子代理说明存在且带 frontmatter", async () => {
+test("3 个通用 skills 与 4 个子代理说明存在且带 frontmatter", async () => {
   for (const name of ["ldvh-onboarding", "ldvh-controlled-commit", "ldvh-governance-flow"]) {
     const text = await readFile(join(REPO_ROOT, "skills", name, "SKILL.md"), "utf8");
     assert.match(text, /^---\r?\nname: /, `${name} 缺少 frontmatter`);
   }
   const agents = await readdir(join(REPO_ROOT, "agents"));
-  assert.equal(agents.filter((file) => file.endsWith(".md")).length, 5);
+  assert.equal(agents.filter((file) => file.endsWith(".md")).length, 4);
 });
 
 test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清掉废弃文件、联接依赖", async () => {

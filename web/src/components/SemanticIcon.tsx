@@ -25,11 +25,9 @@ import {
   MapPinned,
   Milestone,
   PackageCheck,
-  Receipt,
   Rocket,
   Ruler,
   ShieldCheck,
-  Snail,
   Sparkles,
   Sprout,
   Target,
@@ -77,7 +75,6 @@ export const OBJECT_TYPE_ICONS: Record<string, SemanticIconComponent> = {
   pitfall: Lightbulb,
   intent: Sparkles,
   report: FileSearchCornerIcon,
-  friction: Snail,
   norm: Ruler,
   goal: Target,
   milestone: Milestone,
@@ -114,7 +111,6 @@ export const SYSTEM_ICONS: Record<string, SemanticIconComponent> = {
   researchAbsorb: Telescope,
   dualRecall: Combine,
   experience: Library,
-  friction: Receipt,
 };
 
 // eslint-disable-next-line react-refresh/only-export-components

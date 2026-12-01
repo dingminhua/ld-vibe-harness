@@ -34,7 +34,6 @@ export const COMMON_AUXILIARY_META_KEYS = ['priority'];
 export const AUXILIARY_META_KEYS_BY_TYPE: Record<string, string[]> = {
   intent: [],
   pitfall: [],
-  friction: [],
   milestone: [],
 };
 
@@ -43,10 +42,6 @@ const FIELD_ORDER_BY_TYPE: Record<string, string[]> = {
   pitfall: [
     'scope', 'trigger_signal', 'report_body',
     'disposition', 'change_log', 'urls',
-  ],
-  friction: [
-    'phenomenon', 'attribution', 'occurrence', 'disposition', 'report_body',
-    'change_log', 'relations',
   ],
   norm: [
     'direction_key', 'report_body',

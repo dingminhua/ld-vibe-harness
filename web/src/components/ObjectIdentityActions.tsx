@@ -47,10 +47,10 @@ export default function ObjectIdentityActions({
         />
       ))}
       {actionBadges}
-      {(showCopyAction && (objectType === 'pitfall' || objectType === 'intent' || objectType === 'report' || objectType === 'friction' || objectType === 'norm' || objectType === 'milestone' || objectType === 'goal')) && (
+      {(showCopyAction && (objectType === 'pitfall' || objectType === 'intent' || objectType === 'report' || objectType === 'norm' || objectType === 'milestone' || objectType === 'goal')) && (
         <ObjectReferenceCopyButton projectId={projectId} objectId={target} label={copyLabel} copiedLabel={copiedLabel} />
       )}
-      {(showCopyAction && objectType !== 'pitfall' && objectType !== 'intent' && objectType !== 'report' && objectType !== 'friction' && objectType !== 'norm' && objectType !== 'milestone' && objectType !== 'goal') && (
+      {(showCopyAction && objectType !== 'pitfall' && objectType !== 'intent' && objectType !== 'report' && objectType !== 'norm' && objectType !== 'milestone' && objectType !== 'goal') && (
         <CopyPathButton path={target} label={copyLabel} copiedLabel={copiedLabel} />
       )}
     </div>

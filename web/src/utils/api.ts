@@ -240,43 +240,6 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 
-export type CognitionInboxKind = 'friction_repair';
-
-export interface CognitionInboxCard extends Record<string, unknown> {
-  summary?: string
-  serves?: string
-  scope?: string
-  change_log?: unknown[]
-}
-
-interface CognitionInboxItemBase {
-  id: string;
-  object_uid?: string;
-  title: string;
-  title_en?: string;
-  title_zh?: string;
-  relativeTime: string;
-  typeColor: string;
-  inboxKind: CognitionInboxKind;
-  read_status: string;
-  card: CognitionInboxCard;
-  priority?: string;
-  updatedAt?: string;
-  canonical_path?: string;
-  field_issues?: FieldIssue[];
-  unparsed_structures?: UnparsedStructure[];
-  read_issues?: Array<Record<string, unknown>>;
-  occurrence?: Record<string, unknown>;
-}
-
-export interface CognitionFrictionInboxItem extends CognitionInboxItemBase {
-  type: 'friction';
-  status: 'open';
-  inboxKind: 'friction_repair';
-}
-
-export type CognitionInboxItem = CognitionFrictionInboxItem;
-
 export type CognitionRecentActivityWindow = '1d' | '3d' | '7d';
 export type CognitionRecentActivityKind = 'created' | 'updated';
 
@@ -350,7 +313,6 @@ export interface CognitionIssue {
 export interface CognitionData {
   generatedAt: string;
   scope: { governedProjectId: string };
-  inbox: { items: CognitionInboxItem[]; total: number };
   recentActivity: {
     window: CognitionRecentActivityWindow;
     windowStart: string;
@@ -361,7 +323,6 @@ export interface CognitionData {
     environmentUsage: CognitionRecentActivityAttributionUsage[];
   };
   intentHealth?: CognitionIntentHealth;
-  frictionLedger?: { acceptedCount: number };
   issues?: CognitionIssue[];
 }
 
@@ -888,70 +849,4 @@ export interface ObservationGroupRow {
   firstAt: string | null;
   lastAt: string | null;
   latestPhenomenon: string | null;
-}
-
-export interface FrictionObservationReport {
-  ok: boolean;
-  generatedAt: string;
-  scope: {
-    ldvhHome: string;
-    bufferDir: string;
-    bufferDirExists: boolean;
-    files: string[];
-    threshold: number;
-    limits: string[];
-  };
-  totals: {
-    entries: number;
-    byStatus: { status: string; count: number }[];
-    projects: number;
-  };
-  groups: ObservationGroupRow[];
-  recent: ObservationRow[];
-}
-
-export interface ExperienceBufferRow {
-  at: string | null;
-  anchor: string | null;
-  phenomenon: string | null;
-  status: string | null;
-}
-
-
-export async function fetchFrictionObservationReport(): Promise<FrictionObservationReport> {
-  return request<FrictionObservationReport>('/diagnostics/observations');
-}
-
-export interface LogTargetPreview {
-  id: string;
-  label: string;
-  note: string;
-  exists: boolean;
-  removing: number;
-  keeping: number;
-  unparsable: number;
-  bytes: number;
-}
-
-export interface CleanupPlan {
-  ok: boolean;
-  cutoff: string;
-  retentionDays: number;
-  targets: LogTargetPreview[];
-  backupDir: string | null;
-  applied?: { id: string; removed: number; kept: number; error?: string }[];
-  backupPath?: string | null;
-}
-
-export async function fetchCleanupPreview(days: number, targets: string[]): Promise<CleanupPlan> {
-  const qs = new URLSearchParams({ days: String(days), targets: targets.join(',') });
-  return request<CleanupPlan>(`/diagnostics/logs/preview?${qs.toString()}`);
-}
-
-export async function runCleanup(days: number, targets: string[]): Promise<CleanupPlan> {
-  return request<CleanupPlan>('/diagnostics/logs/clean', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ days, targets }),
-  });
 }

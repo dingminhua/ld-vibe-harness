@@ -23,7 +23,6 @@ interface PluginSettings {
   researchConsultAskEnabled: boolean;
   reviewAskSilentRunEnabled: boolean;
   experienceAccumulationEnabled: boolean;
-  frictionDiscoveryEnabled: boolean;
 }
 
 interface RuntimeInfo {
@@ -61,7 +60,6 @@ const DEFAULT_SETTINGS: PluginSettings = {
   researchConsultAskEnabled: false,
   reviewAskSilentRunEnabled: false,
   experienceAccumulationEnabled: true,
-  frictionDiscoveryEnabled: true,
 };
 
 function deriveProjectIdFromPath(projectPath: string): string {
@@ -416,14 +414,6 @@ export default function Settings() {
         : '允许主控或授权的经验记录子代理将排障踩坑沉淀为 Pitfall 经验卡片。',
     },
     {
-      key: 'frictionDiscoveryEnabled',
-      group: 'agent',
-      title: isEn ? 'Friction discovery' : '发现摩擦（Friction 记录）',
-      desc: isEn
-        ? 'Record workflow / tooling friction observations into ldvh-base/frictions/.'
-        : '允许记录规则冲突、工具缺陷或流程阻碍到 ldvh-base/frictions/。',
-    },
-    {
       key: 'preActionReviewAskEnabled',
       group: 'review',
       title: isEn ? 'Pre-action review gate' : '行动前审查请示',
@@ -606,7 +596,7 @@ export default function Settings() {
         <p className="ldvh-caption mt-0.5">
           {isEn
             ? 'Control maximum context size injected by PreInvocation hook and agent learning behavior.'
-            : '控制每轮对话自主召回注入的上下文上限（KB）及代理积累/摩擦记录能力。'}
+            : '控制每轮对话自主召回注入的上下文上限（KB）及代理经验积累能力。'}
         </p>
 
         <div className="mt-4">

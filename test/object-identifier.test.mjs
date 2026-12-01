@@ -145,7 +145,7 @@ test("限定类型时只在那个类型目录内找", async () => {
   await withSeededFactRoot(async (factRoot) => {
     const hit = await resolveShortId({ factSourceRoot: factRoot, shortId: "71930c4a", declaredType: "intent" });
     assert.equal(hit.ok, true);
-    const miss = await resolveShortId({ factSourceRoot: factRoot, shortId: "71930c4a", declaredType: "friction" });
+    const miss = await resolveShortId({ factSourceRoot: factRoot, shortId: "71930c4a", declaredType: "pitfall" });
     assert.equal(miss.ok, false);
     assert.equal(miss.error.code, IDENTIFIER_ERRORS.NOT_FOUND);
   });
@@ -163,7 +163,7 @@ test("碰撞时拒绝并列出全部候选，不自动裁决", async () => {
   const collide = "aaaaaaaa-1111-4222-8333-444444444444";
   const injected = async (dir) => {
     if (dir.endsWith("/intents")) return [`intent-${collide}.md`];
-    if (dir.endsWith("/frictions")) return [`friction-${collide}.md`];
+    if (dir.endsWith("/pitfalls")) return [`pitfall-${collide}.md`];
     return [];
   };
   const r = await resolveShortId({ factSourceRoot: "/nowhere", shortId: "aaaaaaaa" }, { readdir: injected });
@@ -183,9 +183,8 @@ test("目录缺失不算错误（该类型尚无对象）", async () => {
 });
 
 
-test("FACT_TYPE_DIRECTORIES 与七个 writer 的 *_DIRECTORY 常量一致", async () => {
+test("FACT_TYPE_DIRECTORIES 与五个 writer 的 *_DIRECTORY 常量一致", async () => {
   const writers = {
-    friction: ["friction-writer.js", "FRICTION_DIRECTORY"],
     norm: ["norm-writer.js", "NORM_DIRECTORY"],
     pitfall: ["pitfall-writer.js", "PITFALL_DIRECTORY"],
     report: ["report-writer.js", "REPORT_DIRECTORY"],
@@ -254,17 +253,16 @@ test("读取入口：四种形态读到的正文逐字节一致", async () => {
 test("读取入口：类型前缀与实际类型不符时给出 type_prefix_mismatch", async () => {
   const { readIntentObject } = await import("../lib/intent-writer.js");
   await withSeededFactRoot(async (factRoot) => {
-    const r = await readIntentObject({ factSourceRoot: factRoot, objectUid: `friction-${UID}`, currentProjectId: "dsh-ldvh" });
+    const r = await readIntentObject({ factSourceRoot: factRoot, objectUid: `pitfall-${UID}`, currentProjectId: "dsh-ldvh" });
     assert.equal(r.ok, false);
     assert.match(r.error.message, /type_prefix_mismatch/);
   });
 });
 
 
-test("六个 writer 的 update 入口复用统一 uid 解析，不再各自持有 canonical-only 门", () => {
-  const writers = ["friction", "norm", "pitfall", "report", "intent", "milestone"];
+test("五个 writer 的 update 入口复用统一 uid 解析，不再各自持有 canonical-only 门", () => {
+  const writers = ["norm", "pitfall", "report", "intent", "milestone"];
   const exportedResolver = {
-    friction: "resolveFrictionObjectUid",
     norm: "resolveNormObjectUid",
     pitfall: "resolvePitfallObjectUid",
     report: "resolveResearchObjectUid",

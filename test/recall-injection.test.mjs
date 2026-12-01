@@ -1041,7 +1041,7 @@ test("34 §8.2 第 3 项：有候选的档位必有用法（正控制，防判�
 test("兜底通道：兜底行不得使小预算档的候选数倒挂于更小预算档", async () => {
 	const probe = async (b) => {
 		const r = await buildRecallInjection({
-			userText: "这条 friction 该销账吗",
+			userText: "这条 pitfall 该废弃吗",
 			projectRoot: ROOT,
 			budgetBytes: b,
 		});
@@ -1119,12 +1119,12 @@ test("34 §8.2 第 3 项：用法是否出现须机械可观察（render.usagePr
 	}
 });
 
-test("runtime-carrier：全量 19 份 plugin-specs/*.yaml 的 LineCounter 行号严格对齐真实文本且不含尾空行", async () => {
+test("runtime-carrier：全量 17 份 plugin-specs/*.yaml 的 LineCounter 行号严格对齐真实文本且不含尾空行", async () => {
 	const { readdir, readFile } = await import("node:fs/promises");
 	const { parseRuntimeCarrier, readRuntimeCarrier } = await import("../lib/runtime-carrier-reader.js");
 	const carrierDir = join(ROOT, "plugin-specs");
 	const files = (await readdir(carrierDir)).filter((f) => /\.ya?ml$/i.test(f)).sort();
-	assert.equal(files.length, 19);
+	assert.equal(files.length, 17);
 
 	for (const file of files) {
 		const raw = await readFile(join(carrierDir, file), "utf8");

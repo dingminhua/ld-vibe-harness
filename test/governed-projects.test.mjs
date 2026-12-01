@@ -23,7 +23,7 @@ import { git, initRepo, pluginRoot, runnerPath, withTemp } from "./helpers.mjs";
 
 const execFileAsync = promisify(execFile);
 
-const FACT_DIRECTORIES = ["intents", "pitfalls", "reports", "frictions", "norms"];
+const FACT_DIRECTORIES = ["intents", "pitfalls", "reports", "norms"];
 
 const dshHome = (home) => (...segments) => join(home, ...segments);
 
@@ -66,12 +66,12 @@ test("inspectCandidate reports fact source and hook state for a fresh repo", asy
 });
 
 
-test("initializeFactSource creates the five fact directories and reports ready", async () => {
+test("initializeFactSource creates the four fact directories and reports ready", async () => {
 	await withTemp("ldvh-gp.", async (base) => {
 		const root = await initRepo(base);
 		const status = await initializeFactSource(root);
 		assert.equal(status.state, "ready");
-		assert.deepEqual(FACT_DIRECTORIES, ["intents", "pitfalls", "reports", "frictions", "norms"]);
+		assert.deepEqual(FACT_DIRECTORIES, ["intents", "pitfalls", "reports", "norms"]);
 		for (const name of FACT_DIRECTORIES) {
 			const stat = await lstat(join(root, "ldvh-base", name));
 			assert.ok(stat.isDirectory(), `${name} must be a directory inside ldvh-base`);

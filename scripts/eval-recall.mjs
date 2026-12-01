@@ -16,7 +16,6 @@ async function seedEvalRepo(root) {
   await mkdir(join(root, "ldvh-base", "milestones"), { recursive: true });
   await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
   await mkdir(join(root, "ldvh-base", "pitfalls"), { recursive: true });
-  await mkdir(join(root, "ldvh-base", "frictions"), { recursive: true });
   await mkdir(join(root, "ldvh-base", "reports"), { recursive: true });
 
   await writeFile(join(root, "ldvh-base", "goal.md"), [
@@ -79,20 +78,6 @@ async function seedEvalRepo(root) {
     "Node.js realpathSync 在 Windows 不展开 8.3 短名，需使用 realpathSync.native。",
   ].join("\n"), "utf8");
 
-  await writeFile(join(root, "ldvh-base", "frictions", "friction-44444444.md"), [
-    "---",
-    "object_uid: friction-44444444",
-    "fact_type_key: friction",
-    "title: 支付回调偶发超时需要重试",
-    "status: open",
-    "scope: src/payment/signature.ts 重试策略",
-    "created_at: 2026-11-28T00:00:00.000Z",
-    "---",
-    "",
-    "## 现象",
-    "超时重试提示。",
-  ].join("\n"), "utf8");
-
   await writeFile(join(root, "ldvh-base", "reports", "report-55555555.md"), [
     "---",
     "object_uid: report-55555555",
@@ -137,7 +122,7 @@ async function runEval() {
     assert.match(anchor.text, /打造高可靠多宿主 AI 协作治理底座/);
     assert.match(anchor.text, /发布 0\.1\.0 并保障双源召回高精度/);
 
-    // 场景 4：同路径/同线索下，Norm / Pitfall 严格排在更晚创建的 Friction / Report 之前
+    // 场景 4：同路径/同线索下，Norm / Pitfall 严格排在更晚创建的 Report 之前
     const priorityRecall = await recallForAction({
       action: "修改 signature 逻辑",
       root: sandbox,
@@ -149,10 +134,8 @@ async function runEval() {
     const rankedTypes = priorityRecall.facts.map((f) => f.type);
     const normIdx = rankedTypes.indexOf("norm");
     const reportIdx = rankedTypes.indexOf("report");
-    const frictionIdx = rankedTypes.indexOf("friction");
     assert.ok(normIdx !== -1, "应命中 norm");
     assert.ok(reportIdx === -1 || normIdx < reportIdx, "Norm 必须排在 Report 之前");
-    assert.ok(frictionIdx === -1 || normIdx < frictionIdx, "Norm 必须排在 Friction 之前");
 
     // 场景 5：驼峰拆词 + 纯路径上下文（只说“修一下这个报错”）
     const contextOnly = await buildRecallInjection({

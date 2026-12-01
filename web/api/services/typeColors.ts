@@ -3,7 +3,6 @@ export const TYPE_COLORS: Record<string, string> = {
   pitfall: '#ef4444',
   intent: '#eab308',
   research: '#14b8a6',
-  friction: '#f97316',
   norm: '#8b5cf6',
   goal: '#10b981',
   milestone: '#84cc16',

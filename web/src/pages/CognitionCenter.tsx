@@ -1,29 +1,21 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { AlertCircle, ChevronDown, ChevronUp, HeartPulse, History, Inbox } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronUp, HeartPulse, History } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import ProjectScopeBar from '@/components/ProjectScopeBar';
 import GoalSection from '@/components/GoalSection';
 import ObjectReferenceCopyButton from '@/components/ObjectReferenceCopyButton';
 import ObjectUpdatedMeta from '@/components/ObjectUpdatedMeta';
-import FrictionOccurrenceBadge from '@/components/FrictionOccurrenceBadge';
-import {
-  FrictionCardContent,
-  ObjectCardFrame,
-} from '@/pages/ObjectList';
 import StatusBadge from '@/components/StatusBadge';
 import PriorityIcon from '@/components/PriorityIcon';
 import { ObjectTypeIcon } from '@/components/SemanticIcon';
 import {
   fetchCognition,
   type CognitionData,
-  type CognitionInboxItem,
-  type CognitionInboxKind,
   type CognitionIssue,
   type CognitionRecentActivityItem,
   type CognitionRecentActivityAttributionUsage,
   type CognitionRecentActivityWindow,
   type CognitionIntentHealthItem,
-  type ObjectItem,
 } from '@/utils/api';
 import { usePanel } from '@/utils/panelContext';
 import { useProjectScope } from '@/utils/projectContext';
@@ -34,7 +26,6 @@ import { getDefaultIntentHealthAgeFilter, type IntentHealthAgeFilter } from '@/u
 import { LDVH_ERROR_TEXT_CLASS } from '@/utils/semanticColors';
 import FieldReadNotes from '@/components/FieldReadNotes';
 
-const INBOX_FIRST_SCREEN_LIMIT = 8;
 const RECENT_ACTIVITY_FIRST_SCREEN_LIMIT = 6;
 const RECENT_ACTIVITY_MAX_VISIBLE = Number.MAX_SAFE_INTEGER;
 const INTENT_HEALTH_FIRST_SCREEN_LIMIT = 6;
@@ -43,11 +34,6 @@ const INTENT_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 const RECENT_ACTIVITY_WINDOWS: CognitionRecentActivityWindow[] = ['1d', '3d', '7d'];
 const INTENT_HEALTH_AGE_FILTERS: IntentHealthAgeFilter[] = ['all', '3d', '7d'];
 
-
-const INBOX_KIND_LABEL_KEYS: Record<CognitionInboxKind, LocaleKey> = {
-  friction_repair: 'cognition.kind.friction_repair',
-};
-
 type Translate = ReturnType<typeof useI18n>['t'];
 
 function formatHumanObjectReference(type: string, title: string, locale: string): string {
@@ -55,26 +41,6 @@ function formatHumanObjectReference(type: string, title: string, locale: string)
 }
 
 /* eslint-disable @typescript-eslint/no-unused-vars*/
-function buildModuleSummary(data: CognitionData, locale: string, t: Translate): string {
-  const lines: string[] = [];
-  lines.push(t('cognition.inbox.title'));
-  const counts: Record<CognitionInboxKind, number> = {
-    friction_repair: 0,
-  };
-  for (const item of data.inbox.items) counts[item.inboxKind] += 1;
-  const countParts = (Object.keys(counts) as CognitionInboxKind[])
-    .filter((kind) => counts[kind] > 0)
-    .map((kind) => `${t(INBOX_KIND_LABEL_KEYS[kind])} ${counts[kind]}`);
-  lines.push(`total: ${data.inbox.total}${countParts.length > 0 ? ` (${countParts.join(', ')})` : ''}`);
-  if (data.frictionLedger && data.frictionLedger.acceptedCount > 0) {
-    lines.push(t('cognition.frictionLedger.accepted', { count: String(data.frictionLedger.acceptedCount) }));
-  }
-  for (const item of data.inbox.items) {
-    lines.push(`- ${formatHumanObjectReference(item.type, getLocalizedObjectTitle(item, locale, item.id), locale)} · ${t(INBOX_KIND_LABEL_KEYS[item.inboxKind])}`);
-  }
-  return lines.join('\n');
-}
-
 function buildRecentActivitySummary(data: CognitionData, locale: string, t: Translate): string {
   const recent = data.recentActivity;
   const lines = [
@@ -110,59 +76,7 @@ function buildIntentHealthSummary(data: CognitionData, locale: string, t: Transl
 
 /* eslint-enable @typescript-eslint/no-unused-vars*/
 
-type CognitionCardItem = CognitionInboxItem;
-
-function InboxItemReadNotes({ item, locale }: { item: CognitionCardItem; locale: string }) {
-  return <FieldReadNotes source={item} locale={locale} className="mt-2" />;
-}
-
-function InboxCardContent({ item }: { item: CognitionInboxItem }) {
-  if (item.type === 'friction') return <FrictionCardContent obj={toObjectCard(item)} />;
-  return null;
-}
-
-function toObjectCard(item: CognitionCardItem): ObjectItem {
-  return {
-    ...(item.card as unknown as ObjectItem),
-    id: item.id,
-    type: item.type,
-    title: item.title,
-    ...(item.title_en ? { title_en: item.title_en } : {}),
-    ...(item.title_zh ? { title_zh: item.title_zh } : {}),
-    status: item.status,
-    path: item.canonical_path ?? '',
-    updated: item.updatedAt ?? '',
-    ...(item.priority ? { priority: item.priority } : {}),
-    object_id: item.id,
-    fact_type_key: item.type,
-    ...(item.object_uid !== undefined ? { object_uid: item.object_uid } : {}),
-    ...(item.canonical_path ? { canonical_path: item.canonical_path } : {}),
-    read_status: item.read_status as ObjectItem['read_status'],
-  };
-}
-
-
-function InboxItemRow({ item }: { item: CognitionInboxItem }) {
-  const { locale } = useI18n();
-  const { openPanel } = usePanel();
-  const title = getLocalizedObjectTitle(item, locale, item.id);
-  const objectCard = toObjectCard(item);
-
-  return (
-    <li className="min-w-0">
-      <ObjectCardFrame
-        obj={objectCard}
-        locale={locale}
-        onOpen={() => openPanel({ type: 'object', title, objectType: item.type, objectId: item.id })}
-      >
-        <InboxCardContent item={item} />
-        <InboxItemReadNotes item={item} locale={locale} />
-      </ObjectCardFrame>
-    </li>
-  );
-}
-
-function ModuleIssuesNotice({ issues, t, unavailableKey = 'cognition.inbox.unavailable' }: { issues: CognitionIssue[]; t: Translate; unavailableKey?: LocaleKey }) {
+function ModuleIssuesNotice({ issues, t, unavailableKey = 'cognition.active.unavailable' }: { issues: CognitionIssue[]; t: Translate; unavailableKey?: LocaleKey }) {
   if (issues.length === 0) return null;
   return (
     <div role="status" className="mb-3 min-w-0 rounded-md border border-red-400/25 bg-red-500/5 px-2.5 py-2">
@@ -214,8 +128,6 @@ function RecentActivityRow({ item }: { item: CognitionRecentActivityItem }) {
         </span>
         { }
         <PriorityIcon source={item} type={item.type} locale={locale} size="xs" />
-        { }
-        {item.type === 'friction' && <FrictionOccurrenceBadge value={item.occurrence} />}
         <ActivityCountBadge count={item.activityCount} label={t('cognition.recent.activityCount', { count: String(item.activityCount) })} />
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           { }
@@ -338,8 +250,6 @@ export default function CognitionCenter({ embedded = false }: { embedded?: boole
   const [data, setData] = useState<CognitionData | null>(null);
   const hasSnapshotRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [inboxExpanded, setInboxExpanded] = useState(true);
-  const [showAll, setShowAll] = useState(false);
   const [recentWindow, setRecentWindow] = useState<CognitionRecentActivityWindow>('1d');
   const [recentExpanded, setRecentExpanded] = useState(true);
   const [showAllRecent, setShowAllRecent] = useState(false);
@@ -398,11 +308,6 @@ export default function CognitionCenter({ embedded = false }: { embedded?: boole
     );
   }
 
-  const inboxIssues = (data.issues ?? []).filter((issue) => issue.section === 'inbox');
-  const items = data.inbox.items;
-  const truncated = !showAll && items.length > INBOX_FIRST_SCREEN_LIMIT;
-  const visibleItems = truncated ? items.slice(0, INBOX_FIRST_SCREEN_LIMIT) : items;
-
   const recentIssues = (data.issues ?? []).filter((issue) => issue.section === 'recentActivity');
   const recentItems = data.recentActivity.items;
   const recentVisibleLimit = showAllRecent ? RECENT_ACTIVITY_MAX_VISIBLE : RECENT_ACTIVITY_FIRST_SCREEN_LIMIT;
@@ -442,79 +347,6 @@ export default function CognitionCenter({ embedded = false }: { embedded?: boole
 
       { }
       <GoalSection />
-
-      { }
-      <section className="rounded-xl border border-ldvh-border bg-ldvh-panel p-4">
-        <div
-          role="button"
-          tabIndex={0}
-          aria-expanded={inboxExpanded}
-          aria-controls="cognition-inbox-content"
-          onClick={() => setInboxExpanded((expanded) => !expanded)}
-          onKeyDown={(event) => toggleOnKeyboard(event, () => setInboxExpanded((expanded) => !expanded))}
-          className={`-mx-1 flex min-w-0 cursor-pointer flex-wrap items-center gap-2 rounded-md px-1 transition-colors hover:bg-ldvh-bg/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ldvh-accent/50 ${inboxExpanded ? 'mb-4' : ''}`}
-        >
-          <Inbox size={16} className="shrink-0 text-ldvh-accent" aria-hidden="true" />
-          <h3 className="ldvh-section-title min-w-0">{t('cognition.inbox.title')}</h3>
-          {data.inbox.total > 0 && (
-            <span className="ldvh-meta shrink-0 text-ldvh-text-secondary/70">{data.inbox.total}</span>
-          )}
-          <span className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
-            <button
-              type="button"
-              aria-expanded={inboxExpanded}
-              aria-controls="cognition-inbox-content"
-              onClick={(event) => {
-                event.stopPropagation();
-                setInboxExpanded((expanded) => !expanded);
-              }}
-              className="ldvh-icon-button"
-              title={t(inboxExpanded ? 'cognition.inbox.collapseSection' : 'cognition.inbox.expandSection')}
-            >
-              {inboxExpanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
-              <span className="sr-only">{t(inboxExpanded ? 'cognition.inbox.collapseSection' : 'cognition.inbox.expandSection')}</span>
-            </button>
-          </span>
-        </div>
-
-        {inboxExpanded && (
-          <div id="cognition-inbox-content">
-            <ModuleIssuesNotice issues={inboxIssues} t={t} />
-
-            {items.length === 0 ? (
-              inboxIssues.length === 0 && <p className="ldvh-body-muted">{t('cognition.inbox.empty')}</p>
-            ) : (
-              <ul className="ldvh-section-grid min-w-0">
-                {visibleItems.map((item) => (
-                  <InboxItemRow key={item.id} item={item} />
-                ))}
-              </ul>
-            )}
-
-            { }
-            {items.length > INBOX_FIRST_SCREEN_LIMIT && (
-              <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
-                <p className="ldvh-caption min-w-0 text-ldvh-text-secondary/55">
-                  {truncated
-                    ? t('cognition.inbox.truncated', {
-                      total: String(data.inbox.total),
-                      shown: String(visibleItems.length),
-                      hidden: String(items.length - visibleItems.length),
-                    })
-                    : null}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowAll((prev) => !prev)}
-                  className="ldvh-caption inline-flex h-8 shrink-0 items-center rounded-md border border-ldvh-border px-3 text-ldvh-text-secondary transition-colors hover:border-ldvh-accent/50 hover:text-ldvh-accent"
-                >
-                  {truncated ? t('cognition.inbox.showAll') : t('cognition.inbox.collapse')}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
 
       <div className="mt-4 ldvh-panel-grid items-start">
         { }

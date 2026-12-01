@@ -34,7 +34,6 @@ const DEFAULT_CONFIG = Object.freeze({
   researchConsultAskEnabled: false,
   reviewAskSilentRunEnabled: false,
   experienceAccumulationEnabled: true,
-  frictionDiscoveryEnabled: true,
 });
 
 /** 配置面：装有 schemastery 时返回带校验的 Schema，否则降级为纯对象默认值。 */
@@ -51,7 +50,6 @@ export async function createConfigSchema() {
       researchConsultAskEnabled: volatile(z.boolean().default(false)),
       reviewAskSilentRunEnabled: volatile(z.boolean().default(false)),
       experienceAccumulationEnabled: volatile(z.boolean().default(true)),
-      frictionDiscoveryEnabled: volatile(z.boolean().default(true)),
     });
   } catch {
     return { ...DEFAULT_CONFIG };
@@ -79,7 +77,6 @@ const BOOLEAN_SETTING_KEYS = new Set([
   "researchConsultAskEnabled",
   "reviewAskSilentRunEnabled",
   "experienceAccumulationEnabled",
-  "frictionDiscoveryEnabled",
 ]);
 
 async function readJsonBody(req) {

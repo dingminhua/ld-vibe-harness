@@ -3,13 +3,11 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { registerLdvhTools } from "../lib/ldvh-tools.js";
-import { registerFrictionChildSurface } from "../lib/friction-tools.js";
 import { createDataPathResolver, DEFAULT_PLUGIN_SETTINGS } from "../lib/data-paths.js";
 import { createAntigravityHostSeams } from "../lib/host-seams.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { resolveIdleSettings } from "../lib/idle-settings.js";
 import { resolveReviewAskSettings } from "../lib/review-ask.js";
-import { resolveGovernanceScope } from "../lib/governance-scope.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -80,33 +78,12 @@ export function collectLdvhTools(options = {}) {
     sessionPersistence: options.sessionPersistence ?? (() => null),
   });
 
-  let disposeChild = () => {};
-  if (options.includeChildSurface !== false) {
-    disposeChild = registerFrictionChildSurface(ctx, {
-      dshHomePath: dataPath,
-      resolveProjectId: async (agent) => {
-        const cwd = agent?.session?.header?.cwd;
-        if (typeof cwd !== "string" || cwd.length === 0) return null;
-        const scope = await resolveGovernanceScope(dataPath, cwd);
-        if (scope?.state !== "governed" || !scope.project) return null;
-        return { id: scope.project.id, path: scope.project.path };
-      },
-      resolveSessionId: (agent) => agent?.session?.header?.id ?? agent?.id ?? null,
-      sessionPersistence: options.sessionPersistence ?? (() => null),
-      isFrictionDiscoveryEnabled: () => {
-        const idle = getIdleSettings();
-        return idle?.enabled !== false && idle?.tasks?.["friction-discovery"] !== false;
-      },
-    });
-  }
-
   return {
     tools,
     dataPath,
     workspaceRoot,
     hostSeams,
     dispose() {
-      try { disposeChild(); } catch { /* ignore */ }
       try { disposeMain(); } catch { /* ignore */ }
       tools.clear();
     },

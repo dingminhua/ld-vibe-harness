@@ -106,10 +106,6 @@ export function getFactAssociationState(association: FactCardAssociation): FactA
     if (association.status === 'draft') return 'pending';
     if (association.status === 'discarded') return 'discarded';
   }
-  if (targetType === 'friction') {
-    if (association.status === 'open') return 'pending';
-    if (association.status === 'resolved' || association.status === 'voided' || association.status === 'accepted') return 'closed';
-  }
   if (association.status === 'retired') return 'discarded';
   return 'active';
 }

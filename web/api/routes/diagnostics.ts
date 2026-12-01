@@ -3,12 +3,9 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
-  buildFrictionObservationReport,
   buildGateReport,
   dshHomeFromEnvironment,
-  invalidateGateReportCache,
 } from '../services/runtimeDiagnostics.js'
-import { LOGGABLE_TARGETS, RETENTION_CHOICES, planCleanup } from '../services/logsCleanup.js'
 import { LDVH_WORKSPACE_ROOT } from '../services/pytools.js'
 import { ProjectScopeError, requestProject } from '../services/requestScope.js'
 
@@ -110,63 +107,5 @@ router.get('/queue', async (_req: Request, res: Response) => {
   }
 })
 
-
-router.get('/observations', async (_req: Request, res: Response) => {
-  try {
-    const report = await buildFrictionObservationReport()
-    res.json(report)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    fail(res, 500, 'OBSERVATION_REPORT_FAILED', message)
-  }
-})
-
-router.get('/logs/preview', async (req: Request, res: Response) => {
-  try {
-    const days = Number.parseInt(String(req.query.days ?? '7'), 10)
-    if (!Number.isInteger(days) || days <= 0) {
-      fail(res, 400, 'INVALID_RETENTION', 'days must be a positive integer')
-      return
-    }
-    const raw = req.query.targets
-    const targets = typeof raw === 'string' && raw.length > 0
-      ? raw.split(',').map((x) => x.trim()).filter(Boolean)
-      : LOGGABLE_TARGETS.map((t) => t.id)
-    const plan = await planCleanup({ retentionDays: days, targetIds: targets, apply: false })
-    res.json(plan)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    fail(res, 500, 'LOG_PREVIEW_FAILED', message)
-  }
-})
-
-router.post('/logs/clean', async (req: Request, res: Response) => {
-  try {
-    const body = (req.body ?? {}) as { days?: unknown; targets?: unknown }
-    const days = Number.parseInt(String(body.days ?? ''), 10)
-    if (!Number.isInteger(days) || !RETENTION_CHOICES.includes(days as 1 | 3 | 7)) {
-      fail(res, 400, 'INVALID_RETENTION', `days must be one of ${RETENTION_CHOICES.join(', ')}`)
-      return
-    }
-    const targets = Array.isArray(body.targets)
-      ? body.targets.filter((x): x is string => typeof x === 'string' && x.length > 0)
-      : []
-    if (targets.length === 0) {
-      fail(res, 400, 'NO_TARGETS', 'at least one target must be selected')
-      return
-    }
-    const unknown = targets.filter((id) => !LOGGABLE_TARGETS.some((t) => t.id === id))
-    if (unknown.length > 0) {
-      fail(res, 400, 'UNKNOWN_TARGET', `unknown target(s): ${unknown.join(', ')}`)
-      return
-    }
-    const result = await planCleanup({ retentionDays: days, targetIds: targets, apply: true })
-    invalidateGateReportCache()
-    res.json(result)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    fail(res, 500, 'LOG_CLEAN_FAILED', message)
-  }
-})
 
 export default router

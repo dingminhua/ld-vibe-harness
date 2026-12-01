@@ -10,7 +10,6 @@ export const FACT_TYPE_DIRS = {
   pitfall: 'pitfalls',
   intent: 'intents',
   report: 'reports',
-  friction: 'frictions',
   norm: 'norms',
   milestone: 'milestones',
 } as const
@@ -19,7 +18,6 @@ export const FACT_TYPE_CARRIERS = {
   pitfall: '.md',
   intent: '.md',
   report: '.md',
-  friction: '.md',
   norm: '.md',
   milestone: '.md',
 } as const
@@ -134,7 +132,7 @@ function expectedFileName(type: LocalFactType, objectId: string): string {
 }
 
 const MARKDOWN_CARRIER_TYPES: ReadonlySet<LocalFactType> = new Set<LocalFactType>([
-  'report', 'intent', 'pitfall', 'friction', 'norm', 'milestone',
+  'report', 'intent', 'pitfall', 'norm', 'milestone',
 ])
 
 function carrierFor(type: LocalFactType): LocalFactCarrier {
@@ -415,7 +413,7 @@ export async function listLocalFacts(type: LocalFactType, scope: LocalFactScope)
   return list
 }
 
-const FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|report|friction|norm|milestone)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
+const FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|report|norm|milestone)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
 
 export async function readLocalFact(type: LocalFactType, objectId: string, scope: LocalFactScope): Promise<{ status: 'ok'; item: LocalFactItem } | { status: 'not_found'; metadata: LocalFactMetadata; issues: LocalFactIssue[] }> {
   const metadata = metadataFor(scope, type, objectId)
