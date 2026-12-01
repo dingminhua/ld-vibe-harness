@@ -28,12 +28,23 @@ import { withFileLock, writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { buildCaptureNotice, resolveCaptureSwitches } from "../lib/capture-notice.js";
 import { buildResearchFingerprintTask } from "../lib/research-consult.js";
+import { readIntentObject } from "../lib/intent-writer.js";
+import { readNormObject } from "../lib/norm-writer.js";
+import { shortUid } from "../lib/object-reference.js";
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const RUNNER_PATH = join(REPO_ROOT, "lib", "git-gate-runner.js");
 const TURN_STATE_TTL_MS = 15 * 60 * 1000;
 const TURN_STATE_MAX_ENTRIES = 20;
+
+export const HUMAN_GATE_APPROVE_OPTION = "确认执行";
+export const HUMAN_GATE_REJECT_OPTION = "拒绝取消";
+export const HUMAN_GATE_OPTIONS = Object.freeze([
+  HUMAN_GATE_APPROVE_OPTION,
+  HUMAN_GATE_REJECT_OPTION,
+]);
+export const HUMAN_GATE_TTL_MS = 10 * 60 * 1000;
 
 const EXTRA_WRITE_TOOLS = new Set([
   "ldvh_register_governed_project",
@@ -203,6 +214,128 @@ function isHumanGateAction(ldvhName, args) {
     }
   }
   return { gated: false, label: "" };
+}
+
+function clipText(value, max = 120) {
+  const s = typeof value === "string" ? value.trim() : "";
+  if (!s) return "";
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId } = {}) {
+  const quick = isHumanGateAction(ldvhName, args);
+  if (!quick.gated) return { gated: false };
+
+  const projectRoot = scope?.project?.path ?? cwd ?? "";
+  const factSourceRoot = projectRoot ? join(projectRoot, "ldvh-base") : "";
+  const projectId = scope?.project?.id;
+  let action = "";
+  let targetKey = "";
+  let nextStatus = "";
+  let title = "";
+  let label = quick.label;
+
+  if (ldvhName === "ldvh_register_governed_project" || ldvhName === "ldvh_unregister_governed_project") {
+    const isUnreg = ldvhName === "ldvh_unregister_governed_project";
+    action = isUnreg ? "unregister" : "register";
+    const targetPath = typeof args?.path === "string" && args.path.trim().length > 0 ? args.path.trim() : (cwd || "");
+    const projId = typeof args?.id === "string" && args.id.trim().length > 0 ? args.id.trim() : (basename(targetPath) || "(未命名项目)");
+    title = projId;
+    targetKey = `${projId}|${targetPath}`;
+    label = `${isUnreg ? "取消管辖" : "登记管辖"}项目「${projId}」${targetPath ? `（路径：${targetPath}）` : ""}`;
+  } else if (ldvhName === "ldvh_intent_write") {
+    action = args?.action === "create" ? "create" : "update";
+    if (action === "create") {
+      const draftTitle = typeof args?.frontmatter_draft?.title === "string" ? args.frontmatter_draft.title.trim() : "";
+      title = draftTitle || "(未填标题)";
+      targetKey = title;
+      const purpose = clipText(args?.frontmatter_draft?.purpose, 80);
+      label = `创建 Intent「${title}」${purpose ? `（目的：${purpose}）` : ""}`;
+    } else {
+      nextStatus = String(args?.frontmatter_after?.status ?? "");
+      let resolvedUid = typeof args?.object_uid === "string" ? args.object_uid.trim() : "";
+      let resolvedTitle = typeof args?.frontmatter_after?.title === "string" ? args.frontmatter_after.title.trim() : "";
+      if (!resolvedTitle && factSourceRoot && resolvedUid) {
+        try {
+          const readRes = await readIntentObject({
+            factSourceRoot,
+            objectUid: resolvedUid,
+            currentProjectId: projectId,
+          });
+          if (readRes?.ok && readRes.value) {
+            resolvedUid = readRes.value.object_uid ?? resolvedUid;
+            resolvedTitle = typeof readRes.value.frontmatter?.title === "string"
+              ? readRes.value.frontmatter.title.trim()
+              : "";
+          }
+        } catch {
+          // 读取失败时回退到 UID
+        }
+      }
+      title = resolvedTitle || resolvedUid || "(未知 Intent)";
+      targetKey = resolvedUid || title;
+      const shortRef = resolvedUid ? `intent-${shortUid(resolvedUid)}` : "";
+      const reasonText = clipText(args?.frontmatter_after?.disposition || args?.change_summary, 100);
+      label = `将 Intent「${title}」${shortRef && title !== resolvedUid ? `（${shortRef}）` : ""}转入终态 ${nextStatus}${reasonText ? `（理由：${reasonText}）` : ""}`;
+    }
+  } else if (ldvhName === "ldvh_norm_write") {
+    action = args?.action === "create" ? "create" : "update";
+    if (action === "create") {
+      const draftTitle = typeof args?.frontmatter_draft?.title === "string" ? args.frontmatter_draft.title.trim() : "";
+      title = draftTitle || "(未填标题)";
+      targetKey = title;
+      const dirKey = clipText(args?.frontmatter_draft?.direction_key, 60);
+      label = `创建 Norm「${title}」${dirKey ? `（方向键：${dirKey}）` : ""}`;
+    } else {
+      nextStatus = "retired";
+      let resolvedUid = typeof args?.object_uid === "string" ? args.object_uid.trim() : "";
+      let resolvedTitle = typeof args?.frontmatter_after?.title === "string" ? args.frontmatter_after.title.trim() : "";
+      if (!resolvedTitle && factSourceRoot && resolvedUid) {
+        try {
+          const readRes = await readNormObject({
+            factSourceRoot,
+            objectUid: resolvedUid,
+            currentProjectId: projectId,
+          });
+          if (readRes?.ok && readRes.value) {
+            resolvedUid = readRes.value.object_uid ?? resolvedUid;
+            resolvedTitle = typeof readRes.value.frontmatter?.title === "string"
+              ? readRes.value.frontmatter.title.trim()
+              : "";
+          }
+        } catch {
+          // 读取失败时回退到 UID
+        }
+      }
+      title = resolvedTitle || resolvedUid || "(未知 Norm)";
+      targetKey = resolvedUid || title;
+      const shortRef = resolvedUid ? `norm-${shortUid(resolvedUid)}` : "";
+      const reasonText = clipText(args?.frontmatter_after?.retirement_reason || args?.change_summary, 100);
+      label = `将 Norm「${title}」${shortRef && title !== resolvedUid ? `（${shortRef}）` : ""}转入终态 retired${reasonText ? `（理由：${reasonText}）` : ""}`;
+    }
+  }
+
+  const question = `LDVH Human Gate：请确认是否执行「${label}」？`;
+  const fingerprint = sha256Text([
+    conversationId || "default",
+    projectRoot,
+    ldvhName,
+    action,
+    targetKey,
+    nextStatus,
+    title,
+  ].join("|"));
+
+  return {
+    gated: true,
+    ldvhName,
+    action,
+    title,
+    label,
+    question,
+    fingerprint,
+    options: [...HUMAN_GATE_OPTIONS],
+  };
 }
 
 function buildReviewSwitchHint(settings) {
@@ -429,6 +562,101 @@ function extractAskAnswerFromTranscript(events) {
     for (const label of candidateLabels) {
       if (text.includes(label)) return label;
     }
+  }
+  return null;
+}
+
+function humanGateStateFile(dataPath, conversationId) {
+  return dataPath("ldvh", "human-gate-state", `${sha256Text(conversationId || "default").slice(0, 16)}.json`);
+}
+
+function isInsideHumanGateStateDir(targetPath, cwd, dataPath) {
+  if (typeof targetPath !== "string" || targetPath.trim().length === 0) return false;
+  const stateRoot = safeRealpathDeep(dataPath("ldvh", "human-gate-state"));
+  const resolvedTarget = safeRealpathDeep(resolve(cwd || process.cwd(), targetPath));
+  const normRoot = process.platform === "win32" ? stateRoot.toLowerCase() : stateRoot;
+  const normTarget = process.platform === "win32" ? resolvedTarget.toLowerCase() : resolvedTarget;
+  const sepChar = process.platform === "win32" ? "\\" : "/";
+  return normTarget === normRoot || normTarget.startsWith(`${normRoot}${sepChar}`);
+}
+
+function pruneExpiredHumanGateState(raw, now = Date.now()) {
+  const pending = raw?.pending && typeof raw.pending === "object" && Number(raw.pending.expiresAt) > now
+    ? raw.pending
+    : null;
+  const grant = raw?.grant && typeof raw.grant === "object" && Number(raw.grant.expiresAt) > now
+    ? raw.grant
+    : null;
+  return { pending, grant };
+}
+
+async function readHumanGateState(dataPath, conversationId) {
+  const file = humanGateStateFile(dataPath, conversationId);
+  try {
+    const raw = JSON.parse(await readFile(file, "utf8"));
+    return pruneExpiredHumanGateState(raw);
+  } catch {
+    return { pending: null, grant: null };
+  }
+}
+
+async function mutateHumanGateState(dataPath, conversationId, mutator) {
+  const file = humanGateStateFile(dataPath, conversationId);
+  return withFileLock(file, async () => {
+    let current = { pending: null, grant: null };
+    try {
+      current = pruneExpiredHumanGateState(JSON.parse(await readFile(file, "utf8")));
+    } catch {
+      current = { pending: null, grant: null };
+    }
+    const next = pruneExpiredHumanGateState(await mutator(current));
+    await writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+    return next;
+  }, { timeoutMs: 3000, staleMs: 5000 });
+}
+
+function latestStepIndexFromTranscript(events) {
+  let maxStep = null;
+  for (const ev of events ?? []) {
+    if (typeof ev?.step_index === "number" && (maxStep === null || ev.step_index > maxStep)) {
+      maxStep = ev.step_index;
+    }
+  }
+  return maxStep;
+}
+
+function extractHumanGateAnswer(payload, events, afterStepIndex = null) {
+  const strictLine = (text) => {
+    if (typeof text !== "string") return null;
+    const match = /(?:^|\r?\n)A1:\s*(确认执行|拒绝取消)\s*$/.exec(text.trim());
+    return match ? match[1] : null;
+  };
+  const pickExact = (raw) => {
+    if (Array.isArray(raw)) return raw.length === 1 && typeof raw[0] === "string" ? raw[0].trim() : null;
+    return typeof raw === "string" ? raw.trim() : null;
+  };
+  const directCandidates = [payload?.toolResult, payload?.toolResponse, payload?.output];
+  for (const item of directCandidates) {
+    if (typeof item === "string") {
+      const hit = strictLine(item);
+      if (hit) return hit;
+    } else if (item && typeof item === "object") {
+      for (const candidate of [item.selected, item.answer, item.A1]) {
+        const val = pickExact(candidate);
+        if (val === HUMAN_GATE_APPROVE_OPTION || val === HUMAN_GATE_REJECT_OPTION) return val;
+      }
+      if (typeof item.content === "string") {
+        const hit = strictLine(item.content);
+        if (hit) return hit;
+      }
+    }
+  }
+  for (let i = (events?.length ?? 0) - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (ev?.type !== "GENERIC" || ev?.status !== "DONE") continue;
+    if (afterStepIndex !== null && (typeof ev?.step_index !== "number" || ev.step_index <= afterStepIndex)) continue;
+    const hit = strictLine(ev?.content);
+    if (hit) return hit;
   }
   return null;
 }
@@ -792,23 +1020,27 @@ export function createHookEngine(options = {}) {
 
   async function handlePreToolUse(payload = {}) {
     const result = await handlePreToolUseCore(payload);
-    if (result?.decision === "deny") {
+    const isHumanGatePrompt = result?._humanGateEvent === true;
+    const publicResult = isHumanGatePrompt
+      ? { decision: result.decision, reason: result.reason }
+      : result;
+    if (publicResult?.decision === "deny" && !isHumanGatePrompt) {
       const entry = getTurnEntry(payload?.conversationId || "default");
       entry.errorSignals += 1;
     }
-    if (result?.decision === "deny" || result?.decision === "force_ask") {
+    if (publicResult?.decision === "deny" || publicResult?.decision === "force_ask") {
       const unwrapped = unwrapLdvhToolCall(payload?.toolCall?.name, payload?.toolCall?.args);
       await appendGateEvent(dataPath, {
         tool: unwrapped?.ldvhName ?? payload?.toolCall?.name ?? "unknown",
-        status: result.decision === "force_ask" ? "needs_human_gate" : "rejected",
-        codes: [result.decision],
-        detail: result.reason ?? "",
+        status: (isHumanGatePrompt || publicResult.decision === "force_ask") ? "needs_human_gate" : "rejected",
+        codes: [isHumanGatePrompt ? "human_gate_ask_required" : publicResult.decision],
+        detail: publicResult.reason ?? "",
         sessionId: payload?.conversationId ?? "",
         cwd: resolveCwd(payload),
         source: "hook",
       });
     }
-    return result;
+    return publicResult;
   }
 
   async function handlePreToolUseCore(payload = {}) {
@@ -880,13 +1112,49 @@ export function createHookEngine(options = {}) {
         }
       }
 
-      const gate = isHumanGateAction(ldvhName, toolArgs);
+      const gate = await resolveHumanGateSpec(ldvhName, toolArgs, { scope, cwd, conversationId });
       if (gate.gated) {
-        trustedCtx.humanApprovedViaHook = true;
+        const currentGateState = await readHumanGateState(dataPath, conversationId);
+        if (currentGateState.grant && currentGateState.grant.fingerprint === gate.fingerprint) {
+          await mutateHumanGateState(dataPath, conversationId, (st) => ({
+            pending: st.pending,
+            grant: null,
+          }));
+          trustedCtx.humanApprovedViaHook = true;
+          return {
+            decision: "allow",
+            overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
+          };
+        }
+        const events = transcriptPath ? await readJsonLinesTail(transcriptPath) : [];
+        const afterStepIndex = transcriptPath ? latestStepIndexFromTranscript(events) : null;
+        const now = Date.now();
+        await mutateHumanGateState(dataPath, conversationId, () => ({
+          pending: {
+            fingerprint: gate.fingerprint,
+            ldvhName: gate.ldvhName,
+            action: gate.action,
+            title: gate.title,
+            label: gate.label,
+            question: gate.question,
+            options: gate.options,
+            afterStepIndex,
+            at: now,
+            expiresAt: now + HUMAN_GATE_TTL_MS,
+          },
+          grant: null,
+        }));
         return {
-          decision: "force_ask",
-          reason: `LDVH Human Gate：请确认是否执行「${gate.label}」`,
-          overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
+          decision: "deny",
+          _humanGateEvent: true,
+          reason: [
+            `LDVH Human Gate：该操作需先向 Human 呈报依据并通过 ask_question 取得确认。`,
+            `待确认对象与动作：${gate.label}`,
+            `请先在正文向 Human 呈报完整依据，再原样使用以下参数调用 ask_question（必须保留对象标题且仅提供 2 个选项）：`,
+            `- question: ${JSON.stringify(gate.question)}`,
+            `- options: ${JSON.stringify(gate.options)}`,
+            `取得「${HUMAN_GATE_APPROVE_OPTION}」后直接重试本次工具调用，Hook 将自动放行。`,
+          ].join("\n"),
         };
       }
 
@@ -910,7 +1178,39 @@ export function createHookEngine(options = {}) {
           return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题缺少非空 question 标题` };
         }
       }
+      const gateState = await readHumanGateState(dataPath, conversationId);
+      if (gateState.pending && questions.length === 1) {
+        const q = questions[0];
+        const opts = Array.isArray(q.options) ? q.options : [];
+        const looksLikeHumanGate = q.question.includes("Human Gate")
+          || opts.includes(HUMAN_GATE_APPROVE_OPTION)
+          || opts.includes(HUMAN_GATE_REJECT_OPTION);
+        if (looksLikeHumanGate) {
+          if (gateState.pending.title && !q.question.includes(gateState.pending.title)) {
+            return {
+              decision: "deny",
+              reason: `LDVH Human Gate 提问守卫：question 必须包含待确认对象标题「${gateState.pending.title}」`,
+            };
+          }
+          if (opts.length !== 2 || opts[0] !== HUMAN_GATE_APPROVE_OPTION || opts[1] !== HUMAN_GATE_REJECT_OPTION) {
+            return {
+              decision: "deny",
+              reason: `LDVH Human Gate 提问守卫：options 必须恰好为 ${JSON.stringify(HUMAN_GATE_OPTIONS)}（仅 2 项）`,
+            };
+          }
+        }
+      }
       return { decision: "allow" };
+    }
+
+    if (rawName === "write_file" || rawName === "edit_file") {
+      const targetPath = args.Path ?? args.path;
+      if (isInsideHumanGateStateDir(targetPath, cwd, dataPath)) {
+        return {
+          decision: "deny",
+          reason: "LDVH Human Gate 守卫：禁止直接修改 human-gate-state 授权票据目录",
+        };
+      }
     }
 
     if ((rawName === "write_file" || rawName === "edit_file") && scope.state === "governed") {
@@ -945,6 +1245,13 @@ export function createHookEngine(options = {}) {
         }
       }
       return { decision: "allow" };
+    }
+
+    if (rawName === "run_command" && typeof args.CommandLine === "string" && /human-gate-state/i.test(args.CommandLine)) {
+      return {
+        decision: "deny",
+        reason: "LDVH Human Gate 守卫：禁止通过终端命令访问或篡改 human-gate-state 授权票据",
+      };
     }
 
     if (rawName === "run_command" && isGitCommitCommand(args.CommandLine)) {
@@ -1100,6 +1407,32 @@ export function createHookEngine(options = {}) {
     }
 
     if (rawName === "ask_question") {
+      const gateState = await readHumanGateState(dataPath, conversationId);
+      if (gateState.pending) {
+        let events = transcriptPath ? await readJsonLinesTail(transcriptPath) : [];
+        let gateAnswer = extractHumanGateAnswer(payload, events, gateState.pending.afterStepIndex ?? null);
+        if (!gateAnswer && transcriptPath) {
+          await new Promise((r) => setTimeout(r, 80));
+          events = await readJsonLinesTail(transcriptPath);
+          gateAnswer = extractHumanGateAnswer(payload, events, gateState.pending.afterStepIndex ?? null);
+        }
+        if (gateAnswer === HUMAN_GATE_APPROVE_OPTION) {
+          const now = Date.now();
+          await mutateHumanGateState(dataPath, conversationId, (st) => ({
+            pending: null,
+            grant: st.pending ? {
+              fingerprint: st.pending.fingerprint,
+              ldvhName: st.pending.ldvhName,
+              action: st.pending.action,
+              title: st.pending.title,
+              grantedAt: now,
+              expiresAt: now + HUMAN_GATE_TTL_MS,
+            } : null,
+          }));
+        } else if (gateAnswer === HUMAN_GATE_REJECT_OPTION) {
+          await mutateHumanGateState(dataPath, conversationId, () => ({ pending: null, grant: null }));
+        }
+      }
       const pending = state.pendingAsks.get(conversationId);
       if (pending && transcriptPath) {
         const events = await readJsonLinesTail(transcriptPath);

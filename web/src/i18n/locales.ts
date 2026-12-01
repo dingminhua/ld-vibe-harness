@@ -1337,7 +1337,7 @@ export const UI_LOCALES = {
     'help.guards.layer4.body': '工作完成尚未交付时，请示或派发 ldvh-post-work-reviewer 逐条核对声称与实际 diff/测试输出。',
 
     'help.guards.humanGateTitle': '高风险人工门禁（Human Gate）',
-    'help.guards.humanGateLead': '以下 5 类操作由 Hook 强制触发 force_ask 人工确认（且子代理一律禁止触发），AI 不得绕过：',
+    'help.guards.humanGateLead': '以下 5 类操作由 Hook 强制触发两选项中文 Human Gate 确认（且子代理一律禁止触发），AI 不得绕过：',
     'help.guards.gate.1': '登记受管辖项目（ldvh_register_governed_project）',
     'help.guards.gate.2': '取消管辖项目（ldvh_unregister_governed_project）',
     'help.guards.gate.3': '创建新 Intent（ldvh_intent_write action=create）',
@@ -2068,7 +2068,7 @@ export const UI_LOCALES = {
     'help.guards.layer4.body': 'Before closing out, ask or dispatch ldvh-post-work-reviewer to verify claims against real diffs and tests.',
 
     'help.guards.humanGateTitle': 'High-Risk Human Gates',
-    'help.guards.humanGateLead': 'These 5 actions trigger Hook force_ask confirmation (and are blocked for subagents):',
+    'help.guards.humanGateLead': 'These 5 actions trigger Hook-verified 2-option Human Gate confirmation (and are blocked for subagents):',
     'help.guards.gate.1': 'Register a governed project (ldvh_register_governed_project)',
     'help.guards.gate.2': 'Unregister a governed project (ldvh_unregister_governed_project)',
     'help.guards.gate.3': 'Create a new Intent (ldvh_intent_write action=create)',

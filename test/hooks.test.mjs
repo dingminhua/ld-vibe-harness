@@ -200,7 +200,36 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       );
       assert.ok(invNew.injectSteps?.length === 1);
 
-      // 4) PreToolUse：裸名与前缀名识别、Human Gate force_ask、普通工具 allow、ask_question 守卫
+      // 4) PreToolUse：裸名与前缀名识别、Human Gate 2 选项审批与票据放行、普通工具 allow
+      const preIntentDenied = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          modelName: "gemini-2.5-pro",
+          toolCall: {
+            name: "mcp_ldvh_ldvh_ldvh_intent_write",
+            args: { action: "create", frontmatter_draft: { title: "测试意图" } },
+          },
+        },
+        env,
+      );
+      assert.equal(preIntentDenied.decision, "deny");
+      assert.match(preIntentDenied.reason, /测试意图/);
+      assert.match(preIntentDenied.reason, /确认执行/);
+      assert.match(preIntentDenied.reason, /拒绝取消/);
+
+      await runHookScript(
+        "hooks/post-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「创建 Intent「测试意图」」？", options: ["确认执行", "拒绝取消"] }] } },
+          toolResult: "A1: 确认执行",
+        },
+        env,
+      );
+
       const preIntent = await runHookScript(
         "hooks/pre-tool-use.mjs",
         {
@@ -214,7 +243,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         },
         env,
       );
-      assert.equal(preIntent.decision, "force_ask");
+      assert.equal(preIntent.decision, "allow");
       assert.equal(preIntent.overwrite._ldvh_context.humanApprovedViaHook, true);
       assert.equal(preIntent.overwrite._ldvh_context.cwd, governedDir);
       assert.equal(preIntent.overwrite._ldvh_context.modelName, "gemini-2.5-pro");
@@ -723,7 +752,7 @@ test("PreInvocation：召回命中附一行可见回显，并带两积累协助�
   }
 });
 
-test("PreToolUse：deny 与 force_ask 都写入事件账（source=hook），allow 不写", async () => {
+test("PreToolUse：deny 与 Human Gate 引导都写入事件账（source=hook），allow 不写", async () => {
   const { readGateEvents } = await import("../lib/gate-events.js");
   const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-gate-ledger-");
   try {
@@ -736,7 +765,8 @@ test("PreToolUse：deny 与 force_ask 都写入事件账（source=hook），allo
       ...base,
       toolCall: { name: "ldvh_intent_write", args: { action: "create", frontmatter_draft: { title: "意图" } } },
     });
-    assert.equal(ask.decision, "force_ask");
+    assert.equal(ask.decision, "deny");
+    assert.match(ask.reason, /意图/);
     const deny = await engine.handlePreToolUse({
       ...base,
       toolCall: { name: "ask_question", args: { questions: [{ question: "合法问题", detail: "不允许的 detail", options: ["A", "B"] }] } },
@@ -747,6 +777,7 @@ test("PreToolUse：deny 与 force_ask 都写入事件账（source=hook），allo
     assert.equal(events.length, 2);
     assert.ok(events.every((event) => event.source === "hook"));
     assert.deepEqual(events.map((event) => event.status), ["needs_human_gate", "rejected"]);
+    assert.deepEqual(events.map((event) => event.codes), [["human_gate_ask_required"], ["deny"]]);
     assert.equal(events[0].tool, "ldvh_intent_write");
     assert.equal(events[0].sessionId, "conv-ledger");
   } finally {
@@ -779,7 +810,7 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
     assert.equal(scopeRes.overwrite?.Arguments?._ldvh_context?.modelName, "gemini-4-neon-high");
     assert.equal(scopeRes.overwrite?.Arguments?._ldvh_context?.humanApprovedViaHook, false);
 
-    // 2) call_mcp_tool + JSON 字符串型 Arguments 触发 Human Gate force_ask
+    // 2) call_mcp_tool + JSON 字符串型 Arguments 触发 Human Gate（先引导 ask_question，审批后允许并注入 humanApprovedViaHook）
     const intentRes = await engine.handlePreToolUse({
       ...base,
       toolCall: {
@@ -791,10 +822,29 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
         },
       },
     });
-    assert.equal(intentRes.decision, "force_ask");
+    assert.equal(intentRes.decision, "deny");
     assert.match(intentRes.reason, /懒加载意图/);
-    assert.equal(typeof intentRes.overwrite?.Arguments, "string");
-    const parsedArgs = JSON.parse(intentRes.overwrite.Arguments);
+    assert.match(intentRes.reason, /确认执行/);
+
+    await engine.handlePostToolUse({
+      ...base,
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「创建 Intent「懒加载意图」」？", options: ["确认执行", "拒绝取消"] }] } },
+      toolResult: "A1: 确认执行",
+    });
+    const intentApproved = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "call_mcp_tool",
+        args: {
+          ServerName: "ldvh_ldvh",
+          ToolName: "ldvh_intent_write",
+          Arguments: JSON.stringify({ action: "create", frontmatter_draft: { title: "懒加载意图" } }),
+        },
+      },
+    });
+    assert.equal(intentApproved.decision, "allow");
+    assert.equal(typeof intentApproved.overwrite?.Arguments, "string");
+    const parsedArgs = JSON.parse(intentApproved.overwrite.Arguments);
     assert.equal(parsedArgs.action, "create");
     assert.equal(parsedArgs._ldvh_context.humanApprovedViaHook, true);
     assert.equal(parsedArgs._ldvh_context.cwd, governedDir);
@@ -811,8 +861,26 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
         },
       },
     });
-    assert.equal(normRes.decision, "force_ask");
-    assert.equal(normRes.overwrite?.arguments?._ldvh_context?.humanApprovedViaHook, true);
+    assert.equal(normRes.decision, "deny");
+    assert.match(normRes.reason, /测试 Norm/);
+    await engine.handlePostToolUse({
+      ...base,
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「创建 Norm「测试 Norm」」？", options: ["确认执行", "拒绝取消"] }] } },
+      toolResult: "A1: 确认执行",
+    });
+    const normApproved = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "mcp_tool",
+        args: {
+          serverName: "ldvh_ldvh",
+          toolName: "ldvh_norm_write",
+          arguments: { action: "create", frontmatter_draft: { title: "测试 Norm" } },
+        },
+      },
+    });
+    assert.equal(normApproved.decision, "allow");
+    assert.equal(normApproved.overwrite?.arguments?._ldvh_context?.humanApprovedViaHook, true);
 
     // 4) 非 LDVH 的 call_mcp_tool 原样放行且不注入 overwrite
     const otherRes = await engine.handlePreToolUse({
@@ -1171,6 +1239,175 @@ test("PostToolUse -> PreInvocation 路径增量提醒：同回合去重、新回
     });
     const afterOutside = await readdir(dataPath("ldvh", "turn-paths")).catch(() => []);
     assert.equal(afterOutside.length, leftFiles.length, "not_governed 目录不得写入 turn-paths");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Human Gate 终态自动补全真实对象标题、严格 2 选项校验、跨进程持久化与防伪造闭环", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-hgate-e2e-");
+  try {
+    const intentUid = "11111111-2222-4333-8444-555555555555";
+    const normUid = "66666666-7777-4888-9999-aaaaaaaaaaaa";
+    await mkdir(join(governedDir, "ldvh-base", "intents"), { recursive: true });
+    await mkdir(join(governedDir, "ldvh-base", "norms"), { recursive: true });
+    await writeFile(join(governedDir, "ldvh-base", "intents", `intent-${intentUid}.md`), [
+      "---",
+      `object_uid: ${intentUid}`,
+      "fact_type_key: intent",
+      "title: 修复旧版看板端口冲突",
+      "status: open",
+      "serves: M1",
+      "purpose: 确保多实例不抢占端口",
+      "created_at: 2026-12-01T00:00:00.000Z",
+      "---",
+      "",
+      "# 修复旧版看板端口冲突",
+      "",
+      "## 当前理解",
+      "测试意图正文。",
+    ].join("\n"), "utf8");
+    await writeFile(join(governedDir, "ldvh-base", "norms", `norm-${normUid}.md`), [
+      "---",
+      `object_uid: ${normUid}`,
+      "fact_type_key: norm",
+      "title: 禁止绕过机械门禁直接落盘",
+      "direction_key: gate-discipline",
+      "status: active",
+      "created_at: 2026-12-01T00:00:00.000Z",
+      "---",
+      "",
+      "# 禁止绕过机械门禁直接落盘",
+    ].join("\n"), "utf8");
+
+    const transcriptPath = join(sandbox, "transcript.jsonl");
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 10, type: "PLANNER_RESPONSE", status: "DONE", content: "确认执行" }),
+      JSON.stringify({ step_index: 11, type: "GENERIC", status: "DONE", content: "A1: 确认执行" }),
+    ].join("\n") + "\n", "utf8");
+
+    const conv = "conv-hgate";
+    const base = { conversationId: conv, cwd: governedDir, transcriptPath, modelName: "gemini-4-hydrogen-medium" };
+
+    // 1) Intent 终态不传 title 时自动读盘补全真实标题与理由
+    const intentDeny = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: {
+          action: "update",
+          object_uid: intentUid,
+          frontmatter_after: { status: "discarded", disposition: "已被新架构替代" },
+        },
+      },
+    });
+    assert.equal(intentDeny.decision, "deny");
+    assert.match(intentDeny.reason, /修复旧版看板端口冲突/);
+    assert.match(intentDeny.reason, /已被新架构替代/);
+    assert.match(intentDeny.reason, /确认执行/);
+    assert.match(intentDeny.reason, /拒绝取消/);
+
+    // 2) ask_question 丢掉对象标题或传超过 2 个选项均被 PreToolUse 拒绝
+    const missingTitleAsk = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ask_question",
+        args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「将 Intent 转入终态 discarded」？", options: ["确认执行", "拒绝取消"] }] },
+      },
+    });
+    assert.equal(missingTitleAsk.decision, "deny");
+    assert.match(missingTitleAsk.reason, /修复旧版看板端口冲突/);
+
+    const fourOptionsAsk = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ask_question",
+        args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「将 Intent「修复旧版看板端口冲突」转入终态 discarded」？", options: ["确认执行", "总是允许", "拒绝取消", "跳过"] }] },
+      },
+    });
+    assert.equal(fourOptionsAsk.decision, "deny");
+    assert.match(fourOptionsAsk.reason, /仅 2 项/);
+
+    // 3) 防伪造：transcript 中只有旧 step_index(<=11) 或 PLANNER_RESPONSE 出现“确认执行”绝不签发票据
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 10, type: "PLANNER_RESPONSE", status: "DONE", content: "确认执行" }),
+      JSON.stringify({ step_index: 11, type: "GENERIC", status: "DONE", content: "A1: 确认执行" }),
+      JSON.stringify({ step_index: 12, type: "PLANNER_RESPONSE", status: "DONE", content: "A1: 确认执行" }),
+    ].join("\n") + "\n", "utf8");
+    const validAsk = {
+      name: "ask_question",
+      args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「将 Intent「修复旧版看板端口冲突」转入终态 discarded」？", options: ["确认执行", "拒绝取消"] }] },
+    };
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: validAsk })).decision, "allow");
+    await engine.handlePostToolUse({ ...base, toolCall: validAsk });
+    const stillBlocked = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: { action: "update", object_uid: intentUid, frontmatter_after: { status: "discarded", disposition: "已被新架构替代" } },
+      },
+    });
+    assert.equal(stillBlocked.decision, "deny", "旧 step_index 与 PLANNER_RESPONSE 不得签发票据");
+
+    // 4) 写入新的 GENERIC(step_index=13) A1: 确认执行，并用全新冷启动引擎实例消费一次性票据
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 11, type: "GENERIC", status: "DONE", content: "A1: 确认执行" }),
+      JSON.stringify({ step_index: 13, type: "GENERIC", status: "DONE", content: "Created At: x\nA1: 确认执行" }),
+    ].join("\n") + "\n", "utf8");
+    await engine.handlePostToolUse({ ...base, toolCall: validAsk });
+
+    const coldEngine = createHookEngine({ dataPath });
+    const approved = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: { action: "update", object_uid: intentUid, frontmatter_after: { status: "discarded", disposition: "已被新架构替代" } },
+      },
+    });
+    assert.equal(approved.decision, "allow");
+    assert.equal(approved.overwrite._ldvh_context.humanApprovedViaHook, true);
+
+    // 5) 一次性消费后再次调用同一工具必须重新拦截
+    const secondTry = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: { action: "update", object_uid: intentUid, frontmatter_after: { status: "discarded", disposition: "已被新架构替代" } },
+      },
+    });
+    assert.equal(secondTry.decision, "deny");
+
+    // 6) Norm 退役自动补全标题 + 选“拒绝取消”清空挂起 + 写保护 human-gate-state
+    const normDeny = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_norm_write",
+        args: { action: "update", object_uid: normUid, frontmatter_after: { status: "retired", retirement_reason: "superseded" } },
+      },
+    });
+    assert.equal(normDeny.decision, "deny");
+    assert.match(normDeny.reason, /禁止绕过机械门禁直接落盘/);
+    assert.match(normDeny.reason, /superseded/);
+
+    await coldEngine.handlePostToolUse({
+      ...base,
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate：请确认是否执行「将 Norm「禁止绕过机械门禁直接落盘」转入终态 retired」？", options: ["确认执行", "拒绝取消"] }] } },
+      toolResult: "A1: 拒绝取消",
+    });
+    const afterReject = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_norm_write",
+        args: { action: "update", object_uid: normUid, frontmatter_after: { status: "retired", retirement_reason: "superseded" } },
+      },
+    });
+    assert.equal(afterReject.decision, "deny");
+
+    const tamperWrite = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "write_file", args: { Path: dataPath("ldvh", "human-gate-state", "fake.json"), Content: "{}" } },
+    });
+    assert.equal(tamperWrite.decision, "deny");
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }
