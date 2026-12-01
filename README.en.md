@@ -73,10 +73,10 @@ Without `--apply`, `host setup` is a dry run.
 ## Web dashboard
 
 - **Local, LAN & Remote**: The daemon listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`. The Antigravity MCP App (`ui://ldvh/app.html`) is bundled as a self-contained single HTML file tunneling API calls via `ldvh_app_api_proxy`, so it works cleanly even on remote `antigravity.google.com`.
-- **Pages**: Focus (project/branch switcher), 6 fact-type views, Directory, Changes, Commits, Diagnostics (`~/.ldvh/ldvh/gate-events.jsonl`), Settings (native OS folder picker & review/assist toggles), and a redesigned 5-chapter Help guide (`/help`).
+- **Pages**: Focus (project/branch switcher), 5 fact-type views, Directory, Changes, Commits, Diagnostics (`~/.ldvh/ldvh/gate-events.jsonl`), Settings (native OS folder picker & review/assist toggles), and a redesigned 5-chapter Help guide (`/help`).
 - **Prebuilt API**: `pnpm run build:dsh` outputs precompiled `web/api-js` and `web/shared-js` for instant startup.
 
-| Focus Overview (Goal / Milestones / Recent Activity) | Structured Facts Board (6 Fact Types) |
+| Focus Overview (Goal / Intents / Recent Activity) | Structured Facts Board (5 Fact Types) |
 | :---: | :---: |
 | ![Focus Overview](docs/screenshots/01-focus.png) | ![Structured Facts Board](docs/screenshots/02-facts.png) |
 | **Diagnostics & Gate Events** | **5-Chapter Interactive Help Guide** |
@@ -84,9 +84,9 @@ Without `--apply`, `host setup` is a dry run.
 
 ## Controlled commits & unified signing
 
-- Exposes **30 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`. Runtime recall uses bundled `plugin-specs/*.yaml` (`specs/` stays in the git repo only and is excluded from the npm tarball).
+- Exposes **26 model-visible MCP tools** (including read-only `ldvh_session_signature`) plus app-only `ldvh_app_api_proxy`. Runtime recall uses bundled `plugin-specs/*.yaml` (`specs/` stays in the git repo only and is excluded from the npm tarball).
 - In governed repos, AI-initiated commits query `ldvh_session_signature` and attach `LDVH-Provider` / `LDVH-Model` trailers, while Git Gate only enforces strict checks when `ldvh-base/`, `specs/`, or `plugin-specs/` are staged (leaving manual human commits and `git merge` unhindered).
-- **Terminology**: v2 standardized `Intent` (replacing `Spark`) and `Milestone` (replacing `SubGoal`); see the Help page's Verify & FAQ chapter for legacy repo migration steps.
+- **Terminology**: v2 standardized `Intent` (replacing `Spark`) and removed the `Milestone` layer, converging ongoing work items into `Intent`; see the Help page's Verify & FAQ chapter for legacy repo migration steps.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) and [CHANGELOG.md](CHANGELOG.md). Legacy code lives on the `backup/main-legacy` branch.
 

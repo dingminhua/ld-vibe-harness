@@ -11,7 +11,7 @@ LDVH 仅在以下两类本地位置读写数据：
    - `ldvh/web-preferences.yaml`：看板、把关开关与召回预算偏好；
    - `ldvh/gate-events.jsonl`：本地运行与门禁拦截事件账（环形保留最近 500 条）；
    - `ldvh/active-git-session.json`：临时会话署名缓存（120 秒有效）。
-2. **已登记项目仓库内的事实源目录**：`<project>/ldvh-base/`（Goal、Milestone、Intent、Norm、Report、Pitfall），随项目 Git 仓库本地演进。
+2. **已登记项目仓库内的事实源目录**：`<project>/ldvh-base/`（Goal、Intent、Norm、Report、Pitfall），随项目 Git 仓库本地演进。
 
 ## 2. 网络访问边界
 
