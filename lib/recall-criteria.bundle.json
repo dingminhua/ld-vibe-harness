@@ -1,6 +1,6 @@
 {
   "version": "recall-criteria/v1",
-  "fingerprint": "11dd6ec1fac38d065fca37982890658db6580380d3b24a0870b0344c40a6d805",
+  "fingerprint": "17a512897c7168cf6d2a429781d48370b2f709e890f71294e8223cc07faaab22",
   "types": {
     "goal": {
       "specId": "20",
@@ -13,26 +13,6 @@
       "defaultStatuses": [],
       "coreFields": [],
       "typeAliases": [],
-      "relations": []
-    },
-    "milestone": {
-      "specId": "21",
-      "notApplicable": {
-        "默认候选状态": false,
-        "核心语义字段": false,
-        "类型词别名": false,
-        "关系展开": true
-      },
-      "defaultStatuses": [
-        "active"
-      ],
-      "coreFields": [
-        "title",
-        "criterion"
-      ],
-      "typeAliases": [
-        "里程碑"
-      ],
       "relations": []
     },
     "intent": {
@@ -120,8 +100,7 @@
             "intent",
             "norm",
             "pitfall",
-            "report",
-            "milestone"
+            "report"
           ]
         },
         {
@@ -130,7 +109,6 @@
             "norm",
             "pitfall",
             "report",
-            "milestone",
             "intent"
           ]
         },

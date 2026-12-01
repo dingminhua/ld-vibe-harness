@@ -7,7 +7,7 @@ import * as pitfallToolsModule from "../lib/pitfall-tools.js";
 import { listIntentObjects } from "../lib/intent-writer.js";
 import { objectRef, objectRefOf, promptObjectRef } from "../lib/object-reference.js";
 import { registerProject } from "../lib/governed-projects.js";
-import { initRepo, seedMilestones, milestoneUid, sessionPersistenceWithRoutingLog, withTemp } from "./helpers.mjs";
+import { initRepo, sessionPersistenceWithRoutingLog, withTemp } from "./helpers.mjs";
 
 const dshHome = (home) => (...segments) => join(home, ...segments);
 const exec = (cwd) => ({ agent: { session: { header: { cwd } } } });
@@ -24,10 +24,6 @@ created_at: 2026-09-09T12:00:00+08:00
 ## 目标陈述
 
 测试。
-
-## 里程碑
-
-SG-1 第一条里程碑。
 `;
 
 function consentingSeam() {
@@ -87,7 +83,6 @@ async function governedFixture(base) {
   const repo = await initRepo(base);
   await mkdir(join(repo, "ldvh-base", "intents"), { recursive: true });
   await writeFile(join(repo, "ldvh-base", "goal.md"), GOAL_MD_FIXTURE, "utf8");
-  await seedMilestones(join(repo, "ldvh-base"), ["SG-1", "SG-2"]);
   await registerProject(dshHome(home), { id: "demo", path: repo });
   return { home, repo };
 }
@@ -127,7 +122,6 @@ test("intent list: every item line carries a type-prefixed reference, and the pr
         scope_boundary: "仅以本仓库单元测试为证据。",
         purpose: "钉住 02 §9.3 的指称形态。",
         summary: "工具响应已按形态渲染。",
-        serves: milestoneUid(1),
         priority: "P2",
         change_summary: "受控创建（测试夹具）",
       },
@@ -206,7 +200,6 @@ test("intent read: refs targets carry type + title, unresolvable ones keep their
         scope_boundary: "仅以本仓库单元测试为证据。",
         purpose: "钉住 refs 目标的指称形态。",
         summary: "refs 目标已按形态渲染。",
-        serves: milestoneUid(1),
         priority: "P2",
         change_summary: "受控创建（测试夹具）",
         refs: [{ object_uid: targetUid }],
@@ -337,7 +330,6 @@ test("intent terminal report: relation targets render with the type prefix, neve
         "scope_boundary: 仅以本仓库单元测试为证据。",
         "purpose: 钉住关系行的指称形态。",
         "summary: 关系目标按 02 §9.3 渲染。",
-        `serves: ${milestoneUid(1)}`,
         "created_at: 2026-10-18T00:00:00.000Z",
         "---",
         "",

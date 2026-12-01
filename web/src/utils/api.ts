@@ -42,14 +42,10 @@ export interface ObjectItem {
   criterion?: string;
   criterion_kind?: string;
   alignment?: string;
-  serving_work?: ServingWorkItem[];
-  serving_empty?: boolean;
-  serving_unreadable?: string[];
   evolution?: Array<Record<string, unknown>>;
   question?: string;
   scope_boundary?: string;
   purpose?: string;
-  serves?: string;
   disposition?: string;
   factAssociations?: FactCardAssociation[];
   factRefs?: FactCardAssociation[];
@@ -141,16 +137,6 @@ export interface UrlItem {
   ref: string;
   title?: string;
   summary?: string;
-}
-
-export interface ServingWorkItem {
-  object_uid?: string;
-  type: string;
-  id: string;
-  title: string;
-  status: string;
-  governed_project_id?: string;
-  href?: string;
 }
 
 export interface ObjectStatusOption {
@@ -250,7 +236,6 @@ export interface CognitionRecentActivityItem {
   relativeTime: string;
   typeColor: string;
   priority?: string;
-  serves?: string;
   status?: string;
   pre_audit_passed?: boolean;
   read_status: string;
@@ -271,7 +256,6 @@ export interface CognitionIntentHealthItem {
   title_en?: string;
   title_zh?: string;
   priority?: string;
-  serves?: string;
   updatedAt: string;
   signature?: CommitSignature;
   activityCount: number;
@@ -328,18 +312,6 @@ export interface CognitionGoalData {
     title: string;
     status: string;
     statement: string;
-    milestones: {
-      id: string;
-      text: string;
-      status?: string;
-      criterion_kind?: string;
-      object_uid?: string;
-      order?: number;
-      created_at?: string;
-      serving_work?: ServingWorkItem[];
-      serving_unreadable?: string[];
-      legacy?: boolean;
-    }[];
     created_at?: string;
     change_log?: unknown;
     canonical_path?: string;
@@ -364,7 +336,6 @@ export async function fetchObjects(
   lifecycle?: string,
   priority?: string,
   form?: string,
-  serves?: string,
 ): Promise<{
   ok: boolean;
   summary: { count: number; coverage_status?: FactCoverageStatus };
@@ -378,9 +349,6 @@ export async function fetchObjects(
     formTotal?: number;
     priorityOptions?: ObjectStatusOption[];
     priorityTotal?: number;
-    servesOptions?: ObjectStatusOption[];
-    servesTotal?: number;
-    servesOrders?: Record<string, number>;
     statusTotal?: number;
     statusDisplayTotal?: number;
   };
@@ -390,7 +358,6 @@ export async function fetchObjects(
   if (lifecycle) params.set('lifecycle', lifecycle);
   if (priority) params.set('priority', priority);
   if (form) params.set('form', form);
-  if (serves) params.set('serves', serves);
   const qs = params.toString();
   return request(`/objects/${type}${qs ? `?${qs}` : ''}`);
 }

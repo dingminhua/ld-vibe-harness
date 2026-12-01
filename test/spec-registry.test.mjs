@@ -959,5 +959,5 @@ test("Windows CRLF 换行回归：splitIdentityBlock、parseSpecDocument、extra
 	assert.ok(extractHeadings(text).length > 0);
 	const bundle = await loadOperationDeclarationsBundle();
 	assert.equal(bundle.ok, true, bundle.reason);
-	assert.ok(bundle.declarations.size >= 31);
+	assert.ok(bundle.declarations.size >= 27);
 });

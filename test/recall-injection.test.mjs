@@ -343,30 +343,24 @@ test("诊断问句能召回（有主题词时）", async () => {
 	assert.equal(classifyEntry("看看 hookEngine 为什么报错"), "enter", "含排障信号的问句不得被纯读排除");
 });
 
-test("buildGoalAnchorForRoot：直读 Goal 与 active Milestone 且受预算约束", async () => {
+test("buildGoalAnchorForRoot：直读 Goal 且受预算约束", async () => {
 	const { buildGoalAnchorForRoot } = await import("../lib/goal-anchor.js");
 	const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
 	const { tmpdir } = await import("node:os");
 	const { join } = await import("node:path");
 	const dir = await mkdtemp(join(tmpdir(), "ldvh-goal-anchor-"));
 	try {
-		await mkdir(join(dir, "ldvh-base", "milestones"), { recursive: true });
+		await mkdir(join(dir, "ldvh-base"), { recursive: true });
 		await writeFile(
 			join(dir, "ldvh-base", "goal.md"),
 			"---\nobject_uid: goal-1\nfact_type_key: goal\ntitle: 核心测试目标\nstatus: active\n---\n\n## 目标陈述\n确保每次行动都能对齐目标。\n",
 			"utf8",
 		);
-		await writeFile(
-			join(dir, "ldvh-base", "milestones", "milestone-11111111.md"),
-			"---\nobject_uid: milestone-11111111\nfact_type_key: milestone\ntitle: 里程碑一号\nstatus: active\ncriterion: 全部测试通过\n---\n\n## 达成条件\n测试绿灯。\n",
-			"utf8",
-		);
 		const anchor = await buildGoalAnchorForRoot({ root: dir, budgetChars: 520 });
 		assert.equal(anchor.ok, true);
 		assert.equal(anchor.goalPresent, true);
-		assert.equal(anchor.milestoneCount, 1);
 		assert.match(anchor.text, /核心测试目标/);
-		assert.match(anchor.text, /里程碑一号/);
+		assert.match(anchor.text, /确保每次行动都能对齐目标/);
 		assert.ok(anchor.text.length <= 520);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
@@ -1119,12 +1113,12 @@ test("34 §8.2 第 3 项：用法是否出现须机械可观察（render.usagePr
 	}
 });
 
-test("runtime-carrier：全量 17 份 plugin-specs/*.yaml 的 LineCounter 行号严格对齐真实文本且不含尾空行", async () => {
+test("runtime-carrier：全量 16 份 plugin-specs/*.yaml 的 LineCounter 行号严格对齐真实文本且不含尾空行", async () => {
 	const { readdir, readFile } = await import("node:fs/promises");
 	const { parseRuntimeCarrier, readRuntimeCarrier } = await import("../lib/runtime-carrier-reader.js");
 	const carrierDir = join(ROOT, "plugin-specs");
 	const files = (await readdir(carrierDir)).filter((f) => /\.ya?ml$/i.test(f)).sort();
-	assert.equal(files.length, 17);
+	assert.equal(files.length, 16);
 
 	for (const file of files) {
 		const raw = await readFile(join(carrierDir, file), "utf8");

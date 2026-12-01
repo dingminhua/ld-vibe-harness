@@ -7,11 +7,8 @@ import ObjectStatusFilter from '@/components/ObjectStatusFilter';
 import ReportFormFilter from '@/components/ReportFormFilter';
 import { FORM_ORDER, FORM_PALETTE, type ReportForm } from '@/utils/reportFormPalette';
 import ObjectPriorityFilter from '@/components/ObjectPriorityFilter';
-import ObjectServesFilter from '@/components/ObjectServesFilter';
 import ObjectUpdatedMeta from '@/components/ObjectUpdatedMeta';
 import PriorityIcon from '@/components/PriorityIcon';
-import MilestoneOrderBadge from '@/components/MilestoneOrderBadge';
-import { MilestoneCriterionSurface, MilestoneServingWorkZone } from '@/components/MilestoneCardParts';
 import SummaryText from '@/components/SummaryText';
 import { ObjectTypeIcon } from '@/components/SemanticIcon';
 import {
@@ -23,7 +20,7 @@ import {
   FACT_ASSOCIATION_ROWS_ZONE_CLASS,
 } from '@/components/FactAssociationRows';
 
-import { fetchObjects, type FactCardAssociation, type FactCoverageStatus, type FactListProblem, type ObjectItem, type ObjectStatusOption, type ServingWorkItem } from '@/utils/api';
+import { fetchObjects, type FactCardAssociation, type FactCoverageStatus, type FactListProblem, type ObjectItem, type ObjectStatusOption } from '@/utils/api';
 import { useI18n } from '@/i18n/context';
 import { getFieldLabel, getFieldValueLabel, getLocalizedObjectTitle, getObjectStatusDisplayLabel, getTypeLabel } from '@/i18n/locales';
 import { CATEGORY_COLORS } from '@/utils/categoryColors';
@@ -130,7 +127,6 @@ export function ObjectCardFrame({
   showNonActiveReason = true,
   displayStatus,
   showAssociations = true,
-  servesOrder,
 }: {
   obj: ObjectItem;
   locale: string;
@@ -139,7 +135,6 @@ export function ObjectCardFrame({
   showNonActiveReason?: boolean;
   displayStatus?: string;
   showAssociations?: boolean;
-  servesOrder?: number;
 }) {
   const { t } = useI18n();
   const { selectedProjectId } = useProjectScope();
@@ -177,10 +172,6 @@ export function ObjectCardFrame({
           })()}
           { }
           <PriorityIcon source={obj} type={obj.type} locale={locale} size="xs" />
-          { }
-          {obj.type === 'intent' && servesOrder !== undefined && <MilestoneOrderBadge value={servesOrder} />}
-          { }
-          {obj.type === 'milestone' && <MilestoneOrderBadge value={obj.order} />}
           <span
             className="ldvh-chip-sm gap-1 border-ldvh-accent/25 bg-ldvh-accent/5 text-ldvh-accent"
             title={t('cognition.recent.activityCount', { count: String(activityCount) })}
@@ -408,48 +399,6 @@ export function NormCardContent({ obj }: { obj: ObjectItem }) {
   return null;
 }
 
-function MilestoneTerminalCardContent({ obj }: { obj: ObjectItem }) {
-  const { t } = useI18n();
-  const disposition = typeof obj.disposition === 'string' && obj.disposition.trim()
-    ? obj.disposition.trim()
-    : '';
-  if (obj.status === 'achieved') {
-    return <TerminalFactPanel tone="implemented" content={t('objectList.milestoneAchievedNote')} />;
-  }
-  return (
-    <TerminalFactPanel
-      tone="retired"
-      content={formatReasonText(disposition || t('objectList.dispositionMissing'))}
-    />
-  );
-}
-
-
-function MilestoneServingWorkCardZone({ obj }: { obj: ObjectItem }) {
-  const rows: ServingWorkItem[] = Array.isArray(obj.serving_work) ? obj.serving_work : [];
-  const unreadable = Array.isArray(obj.serving_unreadable) ? obj.serving_unreadable : [];
-  return <MilestoneServingWorkZone rows={rows} unreadable={unreadable} />;
-}
-
-export function MilestoneCardContent({ obj }: { obj: ObjectItem }) {
-  const body = obj.status === 'achieved' || obj.status === 'retired'
-    ? <MilestoneTerminalCardContent obj={obj} />
-    : <MilestoneActiveCardBody obj={obj} />;
-  return (
-    <>
-      {body}
-      <MilestoneServingWorkCardZone obj={obj} />
-    </>
-  );
-}
-
-function MilestoneActiveCardBody({ obj }: { obj: ObjectItem }) {
-  const criterion = typeof obj.criterion === 'string' ? obj.criterion.trim() : '';
-  if (!criterion) return null;
-
-  return <MilestoneCriterionSurface criterion={criterion} type={obj.type} />;
-}
-
 export default function ObjectList() {
   const { type } = useParams<{ type: string }>();
   const navigate = useNavigate();
@@ -461,9 +410,6 @@ export default function ObjectList() {
   const [formTotal, setFormTotal] = useState(0);
   const [priorityOptions, setPriorityOptions] = useState<ObjectStatusOption[]>([]);
   const [priorityTotal, setPriorityTotal] = useState(0);
-  const [servesOptions, setServesOptions] = useState<ObjectStatusOption[]>([]);
-  const [servesTotal, setServesTotal] = useState(0);
-  const [servesOrders, setServesOrders] = useState<Record<string, number>>({});
   const [statusTotal, setStatusTotal] = useState(0);
   const [statusDisplayTotal, setStatusDisplayTotal] = useState(0);
   const [coverageStatus, setCoverageStatus] = useState<FactCoverageStatus>('complete');
@@ -490,9 +436,6 @@ export default function ObjectList() {
     && (priorityParam === 'P0' || priorityParam === 'P1' || priorityParam === 'P2' || priorityParam === 'P3')
     ? priorityParam
     : null;
-  const servesParam = searchParams.get('serves');
-  const supportsServesNavigation = currentType === 'intent';
-  const activeServes = supportsServesNavigation && servesParam ? servesParam : null;
   const sortParam = searchParams.get('sort');
   const supportsPrioritySort = currentType === 'intent';
   const activeSort: ObjectListSort = supportsPrioritySort && sortParam === 'priority_asc'
@@ -515,17 +458,14 @@ export default function ObjectList() {
     setStatusOptions([]);
     setFormOptions([]);
     setPriorityOptions([]);
-    setServesOptions([]);
-    setServesOrders({});
     setStatusTotal(0);
     setStatusDisplayTotal(0);
     setFormTotal(0);
     setPriorityTotal(0);
-    setServesTotal(0);
     setCoverageStatus('complete');
     setCoverageProblemCount(0);
     setCoverageProblems([]);
-    fetchObjects(currentType, activeStatus ?? undefined, undefined, activePriority ?? undefined, activeForm ?? undefined, activeServes ?? undefined)
+    fetchObjects(currentType, activeStatus ?? undefined, undefined, activePriority ?? undefined, activeForm ?? undefined)
       .then((result) => {
         const receivedItems = result.data?.items ?? [];
         const nextItems = receivedItems
@@ -536,9 +476,6 @@ export default function ObjectList() {
         setFormTotal(result.data?.formTotal ?? nextItems.length);
         setPriorityOptions(result.data?.priorityOptions ?? []);
         setPriorityTotal(result.data?.priorityTotal ?? nextItems.length);
-        setServesOptions(result.data?.servesOptions ?? []);
-        setServesTotal(result.data?.servesTotal ?? nextItems.length);
-        setServesOrders(result.data?.servesOrders ?? {});
         setStatusTotal(result.data?.statusTotal ?? nextItems.length);
         setStatusDisplayTotal(result.data?.statusDisplayTotal ?? result.data?.statusTotal ?? nextItems.length);
         setCoverageStatus(result.data?.coverage_status ?? 'complete');
@@ -549,7 +486,7 @@ export default function ObjectList() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentType, activeStatus, activePriority, statusParam, activeForm, activeServes]);
+  }, [currentType, activeStatus, activePriority, statusParam, activeForm]);
 
   const sortedItems = sortObjectsForList(items, activeSort);
   const normalizedObjectSearch = objectSearch.trim().toLowerCase();
@@ -579,13 +516,6 @@ export default function ObjectList() {
     const nextParams = new URLSearchParams(searchParams);
     if (priority) nextParams.set('priority', priority);
     else nextParams.delete('priority');
-    setSearchParams(nextParams);
-  };
-
-  const handleServesChange = (serves: string | null) => {
-    const nextParams = new URLSearchParams(searchParams);
-    if (serves) nextParams.set('serves', serves);
-    else nextParams.delete('serves');
     setSearchParams(nextParams);
   };
 
@@ -657,7 +587,6 @@ export default function ObjectList() {
           locale={locale}
           onOpen={openObject}
           showNonActiveReason={false}
-          servesOrder={typeof obj.serves === 'string' ? servesOrders[obj.serves] : undefined}
         >
           <IntentCardContent obj={obj} />
         </ObjectCardFrame>
@@ -676,14 +605,6 @@ export default function ObjectList() {
       return (
         <ObjectCardFrame key={obj.id} obj={obj} locale={locale} onOpen={openObject} showNonActiveReason={false}>
           <NormCardContent obj={obj} />
-        </ObjectCardFrame>
-      );
-    }
-
-    if (currentType === 'milestone') {
-      return (
-        <ObjectCardFrame key={obj.id} obj={obj} locale={locale} onOpen={openObject} showNonActiveReason={false}>
-          <MilestoneCardContent obj={obj} />
         </ObjectCardFrame>
       );
     }
@@ -717,19 +638,6 @@ export default function ObjectList() {
               onChange={handlePriorityChange}
               options={priorityOptions}
               totalCount={priorityTotal}
-              loading={loading}
-              coverageStatus={coverageStatus}
-            />
-          </div>
-        )}
-        {supportsServesNavigation && servesOptions.length > 0 && (
-          <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <ObjectServesFilter
-              activeServes={activeServes}
-              onChange={handleServesChange}
-              options={servesOptions}
-              servesOrders={servesOrders}
-              totalCount={servesTotal}
               loading={loading}
               coverageStatus={coverageStatus}
             />

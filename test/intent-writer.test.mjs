@@ -3,14 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { seedMilestones, milestoneUid, testSignature, withTemp as rawWithTemp, UNKNOWN_MILESTONE_UID } from "./helpers.mjs";
-
-async function withTemp(prefix, fn) {
-  return rawWithTemp(prefix, async (root) => {
-    await seedMilestones(root, ["SG-1", "SG-2", "SG-3", "SG-4"]);
-    return fn(root);
-  });
-}
+import { testSignature, withTemp } from "./helpers.mjs";
 
 const TEST_SIGNATURE = testSignature();
 import {
@@ -18,7 +11,6 @@ import {
   readIntentObject,
   updateIntentObject,
   isSingleSentence,
-  readServableMilestones,
   intentFileName,
   validateCarrierCoherence,
   INTENT_DIRECTORY,
@@ -55,10 +47,6 @@ created_at: 2026-09-09T12:00:00+08:00
 测试。
 `;
 
-async function seedGoalAnchorObjects(root) {
-	await seedMilestones(root, ["SG-1", "SG-2", "SG-3", "SG-4"]);
-}
-
 function validFrontmatterDraft(overrides = {}) {
   return {
     title: "悬置问题的机械层验证",
@@ -66,7 +54,6 @@ function validFrontmatterDraft(overrides = {}) {
     scope_boundary: "仅以本仓库规范与单元测试为证据，不运行外部系统，不扩大调研范围。",
     purpose: "验证机械层正确性，为后续自动化覆盖保留事实依据。",
     summary: "Intent 机械层已实现基本验证；未决事项是边界用例的自动化覆盖。",
-    serves: milestoneUid(1),
     priority: "P2",
     change_summary: "受控创建（测试）",
     ...overrides,
@@ -314,48 +301,34 @@ test("create: invalid priority value rejected (20 §8 闭集 P0–P3)", async ()
   });
 });
 
-test("create: serves declared but no Milestone carrier exists rejected (22 §8 serves must resolve)", async () => {
-  await rawWithTemp("intent-writer.", async (root) => {
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), serves: milestoneUid(1) },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/serves_unresolvable");
-  });
-});
-
-test("create: serves=SG-99 not present in goal.md rejected (20 §13)", async () => {
+test("create: 不传 serves 可正常 precheck 与 create，主动传 serves 被闭集校验拒绝", async () => {
   await withTemp("intent-writer.", async (root) => {
-    await writeFile(join(root, "goal.md"), GOAL_MD_FIXTURE, "utf8");
-    await seedGoalAnchorObjects(root);
-    const result = await createIntentObjectWithCandidate({
+    const precheckOk = await precheckIntentCreate({
       factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), serves: UNKNOWN_MILESTONE_UID },
+      frontmatterDraft: validFrontmatterDraft(),
       bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
+      dedupResult: "查重结论：无同题重叠。",
     });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/serves_unresolvable");
-  });
-});
+    assert.equal(precheckOk.ok, true, JSON.stringify(precheckOk.error));
 
-test("create: serves is required — undeclared rejected (22 §8; Human decision)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await writeFile(join(root, "goal.md"), GOAL_MD_FIXTURE, "utf8");
-    await seedGoalAnchorObjects(root);
-    const { serves: _serves, ...withoutServes } = validFrontmatterDraft();
-    const result = await createIntentObjectWithCandidate({
+    const createdOk = await createIntentObject({
       factSourceRoot: root,
-      frontmatterDraft: withoutServes,
+      frontmatterDraft: validFrontmatterDraft(),
+      bodyMarkdown: validBodyMarkdown(),
+      expectedCandidateFingerprint: precheckOk.value.candidate_fingerprint,
+      sessionSignature: TEST_SIGNATURE,
+    });
+    assert.equal(createdOk.ok, true, JSON.stringify(createdOk.error));
+
+    const rejected = await createIntentObjectWithCandidate({
+      factSourceRoot: root,
+      frontmatterDraft: { ...validFrontmatterDraft(), serves: "11111111-1111-4111-8111-111111111111" },
       bodyMarkdown: validBodyMarkdown(),
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((issue) => issue.includes("serves: required")));
+    assert.ok(!rejected.ok);
+    assert.equal(rejected.error.code, "intent/frontmatter_invalid");
+    assert.ok(rejected.error.details.issues.some((issue) => issue.includes('unexpected field "serves"')));
   });
 });
 
@@ -1019,34 +992,6 @@ test("split: A discarded+split-into→B,C (both open) succeeds (20 §9.3 拆分)
 });
 
 
-test("readServableMilestones returns Milestone objects, not SG-n strings (28 §12.3)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await writeFile(join(root, "goal.md"), GOAL_MD_FIXTURE, "utf8");
-    await seedGoalAnchorObjects(root);
-    const listed = await readServableMilestones(root);
-    assert.equal(listed.ok, true, listed.reason);
-    assert.deepEqual(listed.milestones.map((g) => g.object_uid), [milestoneUid(1), milestoneUid(2), milestoneUid(3), milestoneUid(4)]);
-    assert.deepEqual(listed.milestones.map((g) => g.order), [1, 2, 3, 4]);
-  });
-});
-
-test("create with serves resolving to a Milestone object succeeds (20 §13)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await writeFile(join(root, "goal.md"), GOAL_MD_FIXTURE, "utf8");
-    await seedGoalAnchorObjects(root);
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), serves: milestoneUid(1) },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(result.ok, JSON.stringify(result.error));
-    const read = await readIntentObject({ factSourceRoot: root, objectUid: result.value.object_uid });
-    assert.equal(read.value.frontmatter.serves, milestoneUid(1));
-  });
-});
-
-
 test("create: evolution with 21 entries exceeds the cap (20 §8 上限 20 项)", async () => {
   await withTemp("intent-writer.", async (root) => {
     const evolution = Array.from({ length: 21 }, (_, i) => ({ at: `2026-09-0${(i % 9) + 1}T00:00:00Z`, summary: `第 ${i} 次转折` }));
@@ -1500,75 +1445,60 @@ test("既有关系中目标已终态，但写入时若同时新增非 open 目�
 });
 
 
-test("update: 历史的 serves 指向已 retired 里程碑时，更新仍被允许（28 §12.3 第 3 条）", async () => {
+test("存量兼容：读取含历史 serves 字段的旧 Intent 不报错，更新后自动剥离，主动传入 serves 被拒", async () => {
   await withTemp("intent-writer.", async (root) => {
-    await writeFile(join(root, "goal.md"), GOAL_MD_FIXTURE, "utf8");
-    await seedGoalAnchorObjects(root);
     const created = await createIntentObjectWithCandidate({
       factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), serves: milestoneUid(1) },
+      frontmatterDraft: validFrontmatterDraft(),
       bodyMarkdown: validBodyMarkdown(),
       sessionSignature: TEST_SIGNATURE,
     });
     assert.ok(created.ok, JSON.stringify(created.error));
     const uid = created.value.object_uid;
+    const filePath = join(root, INTENT_DIRECTORY, intentFileName(uid));
+    const raw = await readFile(filePath, "utf8");
+    await writeFile(
+      filePath,
+      raw.replace("priority: P2", "serves: 11111111-1111-4111-8111-111111111111\npriority: P2"),
+      "utf8",
+    );
 
-    await seedMilestones(root, ["SG-1"], { status: "retired" });
+    const readLegacy = await readIntentObject({ factSourceRoot: root, objectUid: uid });
+    assert.ok(readLegacy.ok, `读取含历史 serves 的 Intent 不应报错：${JSON.stringify(readLegacy.error)}`);
 
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(read1.ok);
-    const fmAfter = { ...read1.value.frontmatter };
-    delete fmAfter.change_summary;
-    fmAfter.summary = "回归：serves 未变时无关字段可更新";
+    const listed = await listIntentObjects({ factSourceRoot: root });
+    assert.ok(listed.ok);
+    assert.equal(listed.value.items.length, 1);
+    assert.equal("serves" in listed.value.items[0], false);
 
+    const rejectedUpdate = await updateIntentObject({
+      factSourceRoot: root,
+      objectUid: uid,
+      expectedFingerprint: readLegacy.value.fingerprint,
+      frontmatterAfter: { ...readLegacy.value.frontmatter, serves: "22222222-2222-4222-8222-222222222222" },
+      bodyMarkdownAfter: readLegacy.value.body.replace(/^#[^\n]*\n/, "").trim(),
+      changeSummary: "尝试在更新时写入 serves",
+      sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
+    });
+    assert.ok(!rejectedUpdate.ok);
+    assert.equal(rejectedUpdate.error.code, "intent/frontmatter_invalid");
+
+    const { serves: _dropped, ...cleanAfter } = readLegacy.value.frontmatter;
+    cleanAfter.summary = "回归：更新旧 Intent 时自动剥离历史 serves";
     const updated = await updateIntentObject({
       factSourceRoot: root,
       objectUid: uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: fmAfter,
-      bodyMarkdownAfter: read1.value.body.replace(/^#[^\n]*\n/, "").trim(),
-      changeSummary: "改 summary（serves 未变，不应重解）",
+      expectedFingerprint: readLegacy.value.fingerprint,
+      frontmatterAfter: cleanAfter,
+      bodyMarkdownAfter: readLegacy.value.body.replace(/^#[^\n]*\n/, "").trim(),
+      changeSummary: "更新摘要并剥离历史 serves",
       sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
     });
-    assert.ok(updated.ok, `历史 serves 失效不得阻断无关字段的更新：${JSON.stringify(updated.error)}`);
+    assert.ok(updated.ok, `更新旧 Intent 不应因历史 serves 受阻：${JSON.stringify(updated.error)}`);
 
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(read2.value.frontmatter.summary, "回归：serves 未变时无关字段可更新");
-    assert.equal(read2.value.frontmatter.serves, milestoneUid(1), "既有 serves 须保留原值（不改写历史引用）");
-  });
-});
-
-test("update: 把 serves 改成另一个已 retired 的里程碑仍被拒绝（新引入照常校验）", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await writeFile(join(root, "goal.md"), GOAL_MD_FIXTURE, "utf8");
-    await seedGoalAnchorObjects(root);
-    const created = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), serves: milestoneUid(1) },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(created.ok, JSON.stringify(created.error));
-    const uid = created.value.object_uid;
-
-    await seedMilestones(root, ["SG-2"], { status: "retired", indexOffset: 1 });
-    await seedMilestones(root, ["SG-1"]);
-
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const fmAfter = { ...read1.value.frontmatter, serves: milestoneUid(2) };
-    delete fmAfter.change_summary;
-
-    const updated = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: fmAfter,
-      bodyMarkdownAfter: read1.value.body.replace(/^#[^\n]*\n/, "").trim(),
-      changeSummary: "改指向已作废的里程碑",
-      sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
-    });
-    assert.ok(!updated.ok, "新引入的 serves 指向 retired 里程碑必须被拒");
-    assert.equal(updated.error.code, "intent/serves_unresolvable");
+    const readAfter = await readIntentObject({ factSourceRoot: root, objectUid: uid });
+    assert.ok(readAfter.ok);
+    assert.equal("serves" in readAfter.value.frontmatter, false, "更新写回后应已自动剥离历史 serves");
   });
 });
 

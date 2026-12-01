@@ -682,11 +682,6 @@ test("排序比较器：每层键都须真的被样本覆盖（无并列组 = �
 		compareFactHits(sameEvidenceNorm, mk(base)) < 0, true,
 		"目标/规范/经验分层：norm(0) 优先于 pitfall(1)，且两者均优先于 report(3)",
 	);
-	const sameEvidenceMilestone = mk({ ...base, type: "milestone" });
-	assert.equal(
-		compareFactHits(sameEvidenceMilestone, sameEvidenceNorm), 0,
-		"同证据、同时间、同路径下 milestone 与 norm 同属最高优先级（0）并列",
-	);
 
 	const sameEvidenceReport = mk({ weakHit: false, tier: 1, hits: 1, status: "active", type: "report", path: "a.md", updatedAt: "2099-01-01T00:00:00.000Z" });
 	assert.equal(
@@ -1482,7 +1477,6 @@ async function withStructuralFixture(fn) {
 status: open
 object_uid: 11111111-1111-4111-8111-111111111111
 fact_type_key: intent
-serves: SG-1
 priority: P0
 question: 火花甲的问题是什么？
 scope_boundary: 何时停止
@@ -1492,7 +1486,6 @@ summary: 火花甲的当前理解`, "# 结构测试 火花甲\n\n## 当前理解
 status: open
 object_uid: 22222222-2222-4222-8222-222222222222
 fact_type_key: intent
-serves: SG-2
 priority: P1
 question: 火花乙的问题是什么？
 scope_boundary: 何时停止
@@ -1620,18 +1613,11 @@ test("结构命中：短指称不认前缀之外的形态（7 位、9 位、错�
 	});
 });
 
-test("结构命中：serves / priority / direction_key / relation_key 均须可命中", async () => {
+test("结构命中：priority / direction_key / relation_key 均须可命中", async () => {
 	await withStructuralFixture(async (project) => {
 		const q = (action) => recallForAction({
 			action, root: project, limit: 5, budgetBytes: 400000, includeSpecs: false,
 		});
-		const sg1 = await q("SG-1");
-		const sg1Refs = sg1.facts.map((f) => f.ref);
-		assert.ok(sg1Refs.includes("11111111-1111-4111-8111-111111111111"), "serves=SG-1 须被命中");
-		assert.ok(
-			!sg1Refs.includes("22222222-2222-4222-8222-222222222222"),
-			"SG-1 不得命中 serves=SG-2（整值相等，不认前缀）",
-		);
 		const p0 = await q("P0");
 		assert.deepEqual(
 			p0.facts.filter((f) => f.type === "intent").map((f) => f.ref),
@@ -1649,12 +1635,12 @@ test("结构命中：serves / priority / direction_key / relation_key 均须可�
 test("结构命中：命中理由须写明命中的字段与值（34 §8.2 命中依据可复算）", async () => {
 	await withStructuralFixture(async (project) => {
 		const r = await recallForAction({
-			action: "SG-1", root: project, limit: 5, budgetBytes: 400000, includeSpecs: false,
+			action: "P0", root: project, limit: 5, budgetBytes: 400000, includeSpecs: false,
 		});
 		const hit = r.facts.find((f) => f.ref === "11111111-1111-4111-8111-111111111111");
 		assert.ok(hit !== undefined, "须命中");
 		assert.match(hit.hitReason, /结构命中：/, "理由须标明这是结构命中");
-		assert.match(hit.hitReason, /serves=SG-1/, "理由须写明命中了哪个字段、什么值");
+		assert.match(hit.hitReason, /priority=P0/, "理由须写明命中了哪个字段、什么值");
 	});
 });
 
@@ -1682,29 +1668,27 @@ test("结构命中：命中理由须写明命中的是哪一种书写形态（34
 				"形态标注须用可识别的固定词，且不得与值里的括号混淆",
 			);
 		}
-		const closed = await q("SG-1");
+		const closed = await q("P0");
 		const closedHit = closed.facts.find((f) => f.ref === UID);
-		assert.ok(closedHit !== undefined, "SG-1 须命中");
+		assert.ok(closedHit !== undefined, "P0 须命中");
 		assert.ok(
-			!/serves=SG-1（/.test(closedHit.hitReason),
-			`serves 是闭集值，无「形态」之分，不得标注。实际：${closedHit.hitReason}`,
+			!/priority=P0（/.test(closedHit.hitReason),
+			`priority 是闭集值，无「形态」之分，不得标注。实际：${closedHit.hitReason}`,
 		);
 	});
 });
 
-test("结构命中：不认子串（SG-1 不得命中 SG-10，P1 不得命中 P10）", () => {
+test("结构命中：不认子串（P1 不得命中 P10，release-gate 不得命中 release-gate-v2）", () => {
 	const hits = (tokens, structural) => {
 		const cand = { ref: "x", structural };
 		return matchCandidate(tokens, cand) !== null;
 	};
 	const base = {
-		serves: "SG-10", priority: "P10", directionKey: "release-gate-v2",
+		priority: "P10", directionKey: "release-gate-v2",
 		disposition: "", outcome: "", relationKeys: [], relationTargets: [], refTargets: [],
 	};
-	assert.equal(hits(tokenize("SG-1"), base), false, "SG-1 不得命中 SG-10");
 	assert.equal(hits(tokenize("P1"), base), false, "P1 不得命中 P10");
 	assert.equal(hits(tokenize("release-gate"), base), false, "release-gate 不得命中 release-gate-v2");
-	assert.equal(hits(tokenize("SG-10"), base), true, "SG-10 须命中 SG-10");
 	assert.equal(hits(tokenize("P10"), base), true, "P10 须命中 P10");
 });
 
@@ -1759,9 +1743,9 @@ test("候选卡：须带类型专属结构字段（F2 投影，02 §9.1）", asy
 			types: ["intent"],
 		});
 		assert.equal(
-			spark.facts[0]?.structural?.serves,
-			"SG-2",
-			"Intent 卡须带 serves/priority（22 §12 的 F1 投影）",
+			spark.facts[0]?.structural?.priority,
+			"P1",
+			"Intent 卡须带 priority（20 §8 的 F1 投影）",
 		);
 	});
 });
@@ -2041,9 +2025,9 @@ test("结构命中：接受短形态时须同时声明前缀碰撞边界（34 §
 		assert.ok(!/短形态边界/.test(fullHit.hitReason), `完整标识不得带短形态声明。实际：${fullHit.hitReason}`);
 		assert.notEqual(fullHit.shortForm, true, "完整标识不得标 shortForm");
 
-		const closed = await q("SG-2");
+		const closed = await q("P1");
 		const closedHit = closed.facts.find((f) => f.ref === UID);
-		assert.ok(closedHit !== undefined, "SG-2 须命中");
+		assert.ok(closedHit !== undefined, "P1 须命中");
 		assert.ok(!/短形态边界/.test(closedHit.hitReason), "闭集字段命中不得带短形态声明");
 	});
 });
@@ -2052,7 +2036,7 @@ test("结构命中：声明与「命中理由被截断」解耦（展示位不�
 	const UID = "11111111-1111-4111-8111-111111111111";
 	await withStructuralFixture(async (project) => {
 		const r = await recallForAction({
-			action: "11111111 intent-11111111 SG-1 P0",
+			action: `${UID} 11111111 intent-11111111 P0`,
 			root: project, limit: 5, budgetBytes: 400000, includeSpecs: false,
 		});
 		const hit = r.facts.find((f) => f.ref === UID);

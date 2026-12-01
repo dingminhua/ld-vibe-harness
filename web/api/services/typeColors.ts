@@ -5,7 +5,6 @@ export const TYPE_COLORS: Record<string, string> = {
   research: '#14b8a6',
   norm: '#8b5cf6',
   goal: '#10b981',
-  milestone: '#84cc16',
   study: '#06b6d4',
   default: '#6b7280',
 }

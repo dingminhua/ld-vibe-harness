@@ -1,14 +1,11 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { formatDateTime } from '@/utils/dateFormat';
 import { useI18n } from '@/i18n/context';
 import { getFieldLabel, getFieldValueLabel, getObjectStatusLocale } from '@/i18n/locales';
-import ServingIntentProgressBar from '@/components/ServingIntentProgressBar';
 import { normalizeSignature } from '../../../shared/signature';
 import { FactAssociationsSection } from '@/pages/object-detail/FactAssociationsSection';
-import { ObjectTypeIcon } from '@/components/SemanticIcon';
 import { sortRelatedContentEntries, type RelatedContentEntry } from '@/pages/object-detail/model';
 import {
   fieldIssue,
@@ -21,7 +18,7 @@ import {
   getReadingNodeNextState,
   type ReadingNodeState,
 } from '@/pages/ObjectDetail';
-import { LDVH_SUCCESS_CHIP_HUE_CLASS, LDVH_WARN_SURFACE_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
+import { LDVH_WARN_SURFACE_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
 
 export interface StructuredTextIssue {
   field: 'scope' | 'summary' | string;
@@ -592,193 +589,6 @@ function NormTerminalReadingNode({ obj, locale }: { obj: Record<string, unknown>
   );
 }
 
-type ServingWorkRow = {
-  object_uid?: string;
-  type: string;
-  id: string;
-  title: string;
-  status: string;
-};
-
-function parseMilestoneBodySections(body: string): Array<{ title: string; body: string }> {
-  const sections: Array<{ title: string; body: string[] }> = [];
-  let current: { title: string; body: string[] } | null = null;
-  for (const line of body.split('\n')) {
-    const heading = line.match(/^##\s+(.+?)\s*$/);
-    if (heading) {
-      current = { title: heading[1].trim(), body: [] };
-      sections.push(current);
-      continue;
-    }
-    current?.body.push(line);
-  }
-  return sections
-    .map((section) => ({ title: section.title, body: section.body.join('\n').trim() }))
-    .filter((section) => section.title.length > 0 && section.body.length > 0);
-}
-
-export function MilestoneReadingLayout({
-  obj,
-  locale,
-}: {
-  obj: Record<string, unknown>;
-  locale: string;
-}) {
-  const { t } = useI18n();
-  const [servingState, setServingState] = useState<ReadingNodeState>('expanded');
-
-  const criterionKind = typeof obj.criterion_kind === 'string' ? obj.criterion_kind.trim() : '';
-  const criterion = typeof obj.criterion === 'string' ? obj.criterion.trim() : '';
-  const alignment = typeof obj.alignment === 'string' ? obj.alignment.trim() : '';
-
-  const bodySections = parseMilestoneBodySections(typeof obj.report_body === 'string' ? obj.report_body : '');
-  const sectionOf = (title: string) => bodySections.find((section) => section.title === title)?.body ?? '';
-
-  const servingWork = Array.isArray(obj.serving_work)
-    ? obj.serving_work.flatMap((entry): ServingWorkRow[] => {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
-        const record = entry as Record<string, unknown>;
-        if (typeof record.type !== 'string' || typeof record.id !== 'string') return [];
-        return [{
-          object_uid: typeof record.object_uid === 'string' ? record.object_uid : undefined,
-          type: record.type,
-          id: record.id,
-          title: typeof record.title === 'string' ? record.title : record.id,
-          status: typeof record.status === 'string' ? record.status : '',
-        }];
-      })
-    : [];
-  const servingUnreadable = Array.isArray(obj.serving_unreadable)
-    ? obj.serving_unreadable.filter((entry): entry is string => typeof entry === 'string')
-    : [];
-
-  const kindHint = criterionKind === 'metric'
-    ? t('objectDetail.milestoneKindHint.metric')
-    : criterionKind === 'closure-records'
-      ? t('objectDetail.milestoneKindHint.closure-records')
-      : criterionKind === 'executable-check'
-        ? t('objectDetail.milestoneKindHint.executable-check')
-        : '';
-
-  return (
-    <div className="mb-6 flex flex-col gap-5">
-      { }
-
-      { }
-      {sectionOf('达成条件') ? (
-        <ProseNode
-          title={getFieldLabel('milestone_criterion', locale)}
-          value={sectionOf('达成条件')}
-          locale={locale}
-        />
-      ) : criterion ? (
-        <ProseNode
-          title={getFieldLabel('milestone_criterion', locale)}
-          value={criterion}
-          locale={locale}
-        />
-      ) : null}
-      {sectionOf('对齐说明') ? (
-        <ProseNode
-          title={getFieldLabel('milestone_alignment', locale)}
-          value={sectionOf('对齐说明')}
-          locale={locale}
-        />
-      ) : alignment ? (
-        <ProseNode
-          title={getFieldLabel('milestone_alignment', locale)}
-          value={alignment}
-          locale={locale}
-        />
-      ) : null}
-
-      { }
-      {kindHint && (
-        <ProseNode
-          title={getFieldLabel('milestone_kind_hint', locale)}
-          value={kindHint}
-          locale={locale}
-        />
-      )}
-
-      <ReadingNodeSection
-        title={t('objectDetail.milestoneServingWork')}
-        state={servingState}
-        locale={locale}
-        headerMeta={<span className="ldvh-meta-muted">{servingWork.length}</span>}
-        onToggle={() => setServingState((current) => getReadingNodeNextState(current))}
-      >
-        { }
-        {servingWork.length > 0 && (
-          <div className="mb-2">
-            <ServingIntentProgressBar
-              rows={Array.isArray(obj.serving_work) ? obj.serving_work : []}
-              unreadable={servingUnreadable}
-              progressLabel={t('objectList.milestoneIntentProgress')}
-              emptyLabel={t('objectList.milestoneIntentProgressEmpty')}
-              allDiscardedLabel={t('objectList.milestoneIntentProgressAllDiscarded')}
-              unavailableLabel={t('objectList.milestoneIntentProgressUnavailable')}
-              unknownStatusLabel={(count) => t('objectList.milestoneIntentProgressUnknown', { count: String(count) })}
-            />
-          </div>
-        )}
-        {servingWork.length === 0 ? (
-          <p className={`ldvh-meta rounded-md border ${LDVH_WARN_SURFACE_CLASS} px-3 py-2 ${LDVH_WARN_TITLE_CLASS}`}>
-            {t('objectDetail.milestoneServingEmpty')}
-          </p>
-        ) : (
-          <ul className="divide-y divide-ldvh-border/70">
-            {servingWork.map((row) => (
-              <li key={`${row.type}-${row.id}`} className="flex min-w-0 items-center gap-2 py-2 first:pt-0 last:pb-0">
-                <ObjectTypeIcon type={row.type} size={12} />
-                <Link
-                  to={row.id ? `/objects/${row.type}/${row.id}` : '.'}
-                  className="ldvh-caption min-w-0 flex-1 truncate hover:underline"
-                >
-                  {row.title}
-                </Link>
-                {row.status && (
-                  <span className="ldvh-chip-sm shrink-0 border-ldvh-border bg-transparent text-ldvh-text-secondary">
-                    {getObjectStatusLocale(row.type, row.status, locale)}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {servingUnreadable.length > 0 && (
-          <p className={`ldvh-meta mt-2 rounded-md border ${LDVH_WARN_SURFACE_CLASS} px-3 py-2 ${LDVH_WARN_TITLE_CLASS}`}>
-            {t('objectDetail.milestoneServingUnreadable')}：{servingUnreadable.join('；')}
-          </p>
-        )}
-      </ReadingNodeSection>
-
-      <MilestoneTerminalReadingNode obj={obj} locale={locale} />
-      <ChangeLogReadingNode
-        value={obj.change_log}
-        issue={fieldIssue(obj, 'change_log')}
-        locale={locale}
-      />
-    </div>
-  );
-}
-
-function MilestoneTerminalReadingNode({ obj, locale }: { obj: Record<string, unknown>; locale: string }) {
-  const { t } = useI18n();
-  const isRetired = obj.status === 'retired';
-  if (!isRetired) return null;
-  const disposition = typeof obj.disposition === 'string' && obj.disposition.trim()
-    ? obj.disposition.trim()
-    : '';
-  return (
-    <ProseNode
-      title={getFieldLabel('milestone_disposition', locale) || t('objectList.dispositionMissing')}
-      value={disposition || t('objectList.dispositionMissing')}
-      locale={locale}
-    />
-  );
-}
-
 export function GoalReadingLayout({
   obj,
   locale,
@@ -786,61 +596,14 @@ export function GoalReadingLayout({
   obj: Record<string, unknown>;
   locale: string;
 }) {
-  const { t } = useI18n();
-  const [milestonesState, setMilestonesState] = useState<ReadingNodeState>('expanded');
   const statement = typeof obj.statement === 'string' && obj.statement.trim()
     ? obj.statement.trim()
     : '';
-  const milestones = Array.isArray(obj.milestones)
-    ? obj.milestones.flatMap((entry) => {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
-        const record = entry as Record<string, unknown>;
-        if (typeof record.id !== 'string' || !record.id.trim()) return [];
-        if (typeof record.text !== 'string' || !record.text.trim()) return [];
-        return [{
-          id: record.id.trim(),
-          text: record.text.trim(),
-          order: typeof record.order === 'number' ? record.order : undefined,
-          object_uid: typeof record.object_uid === 'string' ? record.object_uid : undefined,
-          legacy: record.legacy === true,
-        }];
-      })
-    : [];
 
   return (
     <div className="mb-6 flex flex-col gap-5">
       { }
       <ProseNode title={getFieldLabel('goal_statement', locale)} value={statement} locale={locale} />
-      { }
-      {milestones.length > 0 && (
-        <ReadingNodeSection
-          title={getFieldLabel('goal_milestones', locale)}
-          state={milestonesState}
-          locale={locale}
-          headerMeta={<span className="ldvh-meta-muted">{milestones.length}</span>}
-          onToggle={() => setMilestonesState((current) => getReadingNodeNextState(current))}
-        >
-          <ul className="divide-y divide-ldvh-border/70">
-            {milestones.map((milestone) => (
-              <li key={milestone.id} className="flex min-w-0 items-start gap-2 py-2 first:pt-0 last:pb-0">
-                <span className={`ldvh-chip ldvh-chip-sm shrink-0 ${LDVH_SUCCESS_CHIP_HUE_CLASS}`}>
-                  {typeof milestone.order === 'number' ? milestone.order : '·'}
-                </span>
-                <span className="ldvh-caption min-w-0 flex-1">{milestone.text}</span>
-                { }
-                {milestone.legacy && (
-                  <span
-                    className="ldvh-chip ldvh-chip-sm shrink-0 border-ldvh-border bg-transparent text-ldvh-text-secondary"
-                    title={t('goalDetail.milestoneLegacy')}
-                  >
-                    legacy
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </ReadingNodeSection>
-      )}
       <ChangeLogReadingNode
         value={obj.change_log}
         locale={locale}

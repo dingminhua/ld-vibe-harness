@@ -183,13 +183,12 @@ test("目录缺失不算错误（该类型尚无对象）", async () => {
 });
 
 
-test("FACT_TYPE_DIRECTORIES 与五个 writer 的 *_DIRECTORY 常量一致", async () => {
+test("FACT_TYPE_DIRECTORIES 与四个 writer 的 *_DIRECTORY 常量一致", async () => {
   const writers = {
     norm: ["norm-writer.js", "NORM_DIRECTORY"],
     pitfall: ["pitfall-writer.js", "PITFALL_DIRECTORY"],
     report: ["report-writer.js", "REPORT_DIRECTORY"],
     intent: ["intent-writer.js", "INTENT_DIRECTORY"],
-    milestone: ["milestone-writer.js", "MILESTONE_DIRECTORY"],
   };
   for (const [type, [file, constant]] of Object.entries(writers)) {
     const mod = await import(new URL(`../lib/${file}`, import.meta.url).href);
@@ -260,14 +259,13 @@ test("读取入口：类型前缀与实际类型不符时给出 type_prefix_mism
 });
 
 
-test("五个 writer 的 update 入口复用统一 uid 解析，不再各自持有 canonical-only 门", () => {
-  const writers = ["norm", "pitfall", "report", "intent", "milestone"];
+test("四个 writer 的 update 入口复用统一 uid 解析，不再各自持有 canonical-only 门", () => {
+  const writers = ["norm", "pitfall", "report", "intent"];
   const exportedResolver = {
     norm: "resolveNormObjectUid",
     pitfall: "resolvePitfallObjectUid",
     report: "resolveResearchObjectUid",
     intent: "resolveIntentObjectUid",
-    milestone: "resolveMilestoneObjectUid",
   };
   for (const type of writers) {
     const source = readFileSync(new URL(`../lib/${type}-writer.js`, import.meta.url), "utf8");

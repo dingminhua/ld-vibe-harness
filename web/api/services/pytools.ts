@@ -8,5 +8,5 @@ export const LDVH_ROOT = process.env.LDVH_ROOT || path.resolve(__dirname, '../..
 
 export const LDVH_WORKSPACE_ROOT = process.env.LDVH_WORKSPACE_ROOT || path.dirname(LDVH_ROOT)
 
-export const OBJECT_TYPES = ['pitfall', 'intent', 'report', 'norm', 'milestone'] as const
+export const OBJECT_TYPES = ['pitfall', 'intent', 'report', 'norm'] as const
 export type ObjectType = (typeof OBJECT_TYPES)[number]

@@ -1,4 +1,4 @@
-export const FACT_TYPES = ['pitfall', 'intent', 'report', 'norm', 'milestone'] as const
+export const FACT_TYPES = ['pitfall', 'intent', 'report', 'norm'] as const
 
 export type FactType = (typeof FACT_TYPES)[number]
 export type FieldExpectation = 'string' | 'number' | 'array' | 'object'
@@ -56,7 +56,6 @@ export const FACT_FIELD_CONTRACT: Record<FactType, FactFieldContract> = {
     purpose: field('intent-purpose', 'string', true),
     summary: field('current-summary', 'string', true),
     evolution: field('evolution', 'array', false),
-    serves: field('intent-serves-sg', 'string', false),
     refs: field('intent-refs', 'array', false),
     priority: field('priority', 'string', false),
     disposition: field('intent-disposition', 'string', false),
@@ -85,16 +84,6 @@ export const FACT_FIELD_CONTRACT: Record<FactType, FactFieldContract> = {
     retired_at: field('retired-at', 'string', false),
     report_body: field('norm-body', 'string', false),
   },
-  milestone: {
-    ...common,
-    order: field('milestone-order', 'number', false),
-    parent_goal: field('milestone-parent-goal', 'string', true),
-    criterion: field('milestone-criterion', 'string', true),
-    criterion_kind: field('milestone-criterion-kind', 'string', true),
-    alignment: field('milestone-alignment', 'string', true),
-    disposition: field('milestone-disposition', 'string', false),
-    report_body: field('milestone-body', 'string', false),
-  },
 }
 
 export const FACT_LIST_FIELD_NAMES: Record<FactType, readonly string[]> = {
@@ -102,7 +91,6 @@ export const FACT_LIST_FIELD_NAMES: Record<FactType, readonly string[]> = {
   intent: Object.keys(FACT_FIELD_CONTRACT.intent).filter((field) => field !== 'report_body' ),
   report: Object.keys(FACT_FIELD_CONTRACT.report).filter((field) => field !== 'report_body' ),
   norm: Object.keys(FACT_FIELD_CONTRACT.norm).filter((field) => field !== 'report_body' ),
-  milestone: Object.keys(FACT_FIELD_CONTRACT.milestone).filter((field) => field !== 'report_body' ),
 }
 
 export const FACT_TERMINAL_STATUSES: Record<FactType, readonly string[]> = {
@@ -110,7 +98,6 @@ export const FACT_TERMINAL_STATUSES: Record<FactType, readonly string[]> = {
   intent: ['implemented', 'discarded'],
   report: ['retired'],
   norm: ['retired'],
-  milestone: ['achieved', 'retired'],
 }
 
 export const FACT_TYPE_DIR_NAMES: Record<FactType, string> = {
@@ -118,5 +105,4 @@ export const FACT_TYPE_DIR_NAMES: Record<FactType, string> = {
   intent: 'intents',
   report: 'reports',
   norm: 'norms',
-  milestone: 'milestones',
 }

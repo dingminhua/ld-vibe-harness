@@ -1257,7 +1257,6 @@ test("Human Gate 终态自动补全真实对象标题、严格 2 选项校验、
       "fact_type_key: intent",
       "title: 修复旧版看板端口冲突",
       "status: open",
-      "serves: M1",
       "purpose: 确保多实例不抢占端口",
       "created_at: 2026-12-01T00:00:00.000Z",
       "---",

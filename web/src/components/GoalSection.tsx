@@ -1,140 +1,16 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, ChevronUp, Target } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { fetchCognitionGoal, ApiRequestError, type ServingWorkItem } from '@/utils/api';
-import { getObjectStatusLocale } from '@/i18n/locales';
+import { fetchCognitionGoal, ApiRequestError } from '@/utils/api';
 import { useI18n } from '@/i18n/context';
 import { copyText } from '@/utils/clipboard';
 import { LDVH_ERROR_TEXT_CLASS } from '@/utils/semanticColors';
 import { getTypeSurfaceTint } from '@/utils/typeSurface';
-import StatusBadge from '@/components/StatusBadge';
-import MilestoneOrderBadge from '@/components/MilestoneOrderBadge';
-import {
-  MilestoneCriterionSurface,
-  MilestoneServingWorkZone,
-} from '@/components/MilestoneCardParts';
-import ServingIntentProgressBar from '@/components/ServingIntentProgressBar';
 
 function toggleOnKeyboard(event: KeyboardEvent<HTMLDivElement>, toggle: () => void) {
   if (event.key !== 'Enter' && event.key !== ' ') return;
   event.preventDefault();
   toggle();
-}
-
-type MilestoneRowData = {
-  id: string;
-  text: string;
-  status?: string;
-  criterion?: string;
-  object_uid?: string;
-  order?: number;
-  serving_work?: ServingWorkItem[];
-  serving_unreadable?: string[];
-  legacy?: boolean;
-};
-
-function MilestoneRow({ milestone }: { milestone: MilestoneRowData }) {
-  const { t, locale } = useI18n();
-  const [expanded, setExpanded] = useState(false);
-  const toggleExpanded = () => setExpanded((current) => !current);
-
-  const hasObject = Boolean(milestone.object_uid);
-
-  return (
-    <li className="min-w-0 py-2">
-      { }
-      <div className="flex min-w-0 items-start gap-x-2 gap-y-1">
-        { }
-        <span className="flex h-6 shrink-0 items-center">
-          <MilestoneOrderBadge value={milestone.order} />
-        </span>
-        { }
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={toggleExpanded}
-          className="ldvh-body min-w-0 flex-1 break-words cursor-pointer text-left hover:text-ldvh-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ldvh-accent/50"
-        >
-          {milestone.text}
-        </button>
-        { }
-        {milestone.status && milestone.status !== 'active' && (
-          <span className="flex h-6 shrink-0 items-center">
-            <StatusBadge
-              status={milestone.status}
-              statusLabel={getObjectStatusLocale('milestone', milestone.status, locale)}
-              objectType="milestone"
-              size="xs"
-              variant="compact"
-            />
-          </span>
-        )}
-        { }
-        {milestone.legacy && (
-          <span className="flex h-6 shrink-0 items-center">
-            <span
-              className="ldvh-chip-sm shrink-0 border-ldvh-border bg-transparent text-ldvh-text-secondary"
-              title={t('goalDetail.milestoneLegacy')}
-            >
-              legacy
-            </span>
-          </span>
-        )}
-        { }
-        {hasObject && (
-          <div className="flex min-w-0 shrink-0 items-center">
-            <ServingIntentProgressBar
-              rows={milestone.serving_work ?? []}
-              unreadable={milestone.serving_unreadable}
-              progressLabel={t('objectList.milestoneIntentProgress')}
-              emptyLabel={t('objectList.milestoneIntentProgressEmpty')}
-              allDiscardedLabel={t('objectList.milestoneIntentProgressAllDiscarded')}
-              unavailableLabel={t('objectList.milestoneIntentProgressUnavailable')}
-              unknownStatusLabel={(count) => t('objectList.milestoneIntentProgressUnknown', { count: String(count) })}
-              variant="inline"
-              inlineLabels={{
-                empty: t('focusV2.milestoneProgressEmpty'),
-                allDiscarded: t('focusV2.milestoneProgressAllDiscarded'),
-                unavailable: t('focusV2.milestoneProgressUnavailable'),
-                emptyTitle: t('objectList.milestoneIntentProgressEmpty'),
-                allDiscardedTitle: t('objectList.milestoneIntentProgressAllDiscarded'),
-                unavailableTitle: t('objectList.milestoneIntentProgressUnavailable'),
-              }}
-            />
-          </div>
-        )}
-        { }
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-label={t(expanded ? 'focusV2.milestoneCollapse' : 'focusV2.milestoneExpand')}
-          title={t(expanded ? 'focusV2.milestoneCollapse' : 'focusV2.milestoneExpand')}
-          onClick={toggleExpanded}
-          className="flex h-6 min-w-0 shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 ldvh-meta text-ldvh-text-secondary/85 transition-colors hover:bg-ldvh-border/25 hover:text-ldvh-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ldvh-accent/50"
-        >
-          {expanded
-            ? <ChevronUp size={12} aria-hidden="true" className="shrink-0" />
-            : <ChevronDown size={12} aria-hidden="true" className="shrink-0" />}
-        </button>
-      </div>
-
-      { }
-      {expanded && (
-        <div className="mt-2 flex min-w-0 flex-col gap-2 pl-0">
-          {milestone.criterion && (
-            <MilestoneCriterionSurface criterion={milestone.criterion} />
-          )}
-          {hasObject && (
-            <MilestoneServingWorkZone
-              rows={milestone.serving_work ?? []}
-              unreadable={milestone.serving_unreadable}
-              showProgress={false}
-            />
-          )}
-        </div>
-      )}
-    </li>
-  );
 }
 
 export default function GoalSection() {
@@ -144,18 +20,6 @@ export default function GoalSection() {
     title: string;
     status: string;
     statement: string;
-    milestones: {
-      id: string;
-      text: string;
-      status?: string;
-      criterion_kind?: string;
-      criterion?: string;
-      object_uid?: string;
-      order?: number;
-      serving_work?: ServingWorkItem[];
-      serving_unreadable?: string[];
-      legacy?: boolean;
-    }[];
   } | null>(null);
   const [goalMissing, setGoalMissing] = useState(false);
   const [goalError, setGoalError] = useState<string | null>(null);
@@ -185,8 +49,6 @@ export default function GoalSection() {
       cancelled = true;
     };
   }, []);
-
-  const visibleMilestones = (goal?.milestones ?? []).filter((sg) => sg.status !== 'retired');
 
   const statementTint = getTypeSurfaceTint('goal');
 
@@ -233,9 +95,6 @@ export default function GoalSection() {
             )}
           </span>
         </h3>
-        {goal && (
-          <span className="ldvh-meta shrink-0 text-ldvh-text-secondary/70">{visibleMilestones.length}</span>
-        )}
         <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1">
           <button
             type="button"
@@ -277,14 +136,6 @@ export default function GoalSection() {
                 {goal.statement}
               </p>
             </div>
-          )}
-
-          {goal && visibleMilestones.length > 0 && (
-            <ul className="mt-3 min-w-0 divide-y divide-ldvh-border/70">
-              {visibleMilestones.map((sg) => (
-                <MilestoneRow key={sg.id} milestone={sg} />
-              ))}
-            </ul>
           )}
         </div>
       )}

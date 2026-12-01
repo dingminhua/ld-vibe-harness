@@ -57,7 +57,6 @@ const FACT_TYPES: {
   look: LocaleKey;
 }[] = [
   { type: 'goal', to: '/goal', path: 'ldvh-base/goal.md', what: 'help.facts.goal.what', when: 'help.facts.goal.when', look: 'help.facts.goal.look' },
-  { type: 'milestone', to: '/objects/milestone', path: 'ldvh-base/milestones/', what: 'help.facts.milestone.what', when: 'help.facts.milestone.when', look: 'help.facts.milestone.look' },
   { type: 'intent', to: '/objects/intent', path: 'ldvh-base/intents/', what: 'help.facts.intent.what', when: 'help.facts.intent.when', look: 'help.facts.intent.look' },
   { type: 'norm', to: '/objects/norm', path: 'ldvh-base/norms/', what: 'help.facts.norm.what', when: 'help.facts.norm.when', look: 'help.facts.norm.look' },
   { type: 'report', to: '/objects/report', path: 'ldvh-base/reports/', what: 'help.facts.report.what', when: 'help.facts.report.when', look: 'help.facts.report.look' },
@@ -80,7 +79,7 @@ const SYSTEMS: {
     duty: 'help.systems.goalPlanning.duty',
     mechanism: 'help.systems.goalPlanning.mechanism',
     limit: 'help.systems.goalPlanning.limit',
-    objects: [{ to: '/goal', type: 'goal' }, { to: '/objects/milestone', type: 'milestone' }],
+    objects: [{ to: '/goal', type: 'goal' }],
   },
   {
     key: 'intentRecord',

@@ -198,7 +198,6 @@ export const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 const CORPUS_DIRS = [
 	"ldvh-base",
-	"ldvh-base/milestones",
 	"ldvh-base/intents",
 	"ldvh-base/norms",
 	"ldvh-base/pitfalls",

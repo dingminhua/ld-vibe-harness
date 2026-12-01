@@ -1,6 +1,6 @@
 
 import { Router, type Request, type Response } from 'express'
-import { listObjects, deriveServingWorkIndexForScope, type ObjectType } from '../services/facts.js'
+import { listObjects, type ObjectType } from '../services/facts.js'
 import { canonicalUid } from '../../shared/factIdentity.js'
 import {
   countChangeLogEntries,
@@ -46,7 +46,6 @@ interface RecentActivityBuildItem {
   signature?: FactChangeSignature
   status?: string
   priority?: string
-  serves?: string
   refs?: Array<{ object_uid: string; title?: string; type?: string }>
   read_status: string
   field_issues: Array<Record<string, unknown>>
@@ -69,7 +68,6 @@ interface IntentHealthBuildItem {
   title_en?: string
   title_zh?: string
   priority?: string
-  serves?: string
   refs?: Array<{ object_uid: string; title?: string; type?: string }>
   updated_at: string
   signature?: FactChangeSignature
@@ -184,7 +182,6 @@ function buildRecentActivityItem(
     ...(signature ? { signature } : {}),
     status,
     ...(priorityRank(raw.priority) < 4 && typeof raw.priority === 'string' ? { priority: raw.priority } : {}),
-    ...(type === 'intent' && typeof raw.serves === 'string' && raw.serves.trim() ? { serves: raw.serves } : {}),
     read_status: String(raw.read_status ?? 'unknown'),
     field_issues: Array.isArray(raw.field_issues) ? raw.field_issues as Array<Record<string, unknown>> : [],
     unparsed_structures: Array.isArray(raw.unparsed_structures) ? raw.unparsed_structures as Array<Record<string, unknown>> : [],
@@ -289,7 +286,6 @@ export function buildIntentHealth(
       ...(typeof raw.title_en === 'string' ? { title_en: raw.title_en } : {}),
       ...(typeof raw.title_zh === 'string' ? { title_zh: raw.title_zh } : {}),
       ...(priority ? { priority } : {}),
-      ...(typeof raw.serves === 'string' && raw.serves.trim() ? { serves: raw.serves } : {}),
       updated_at: updatedAt,
       ...(signature ? { signature } : {}),
       activity_count: countChangeLogEntries(raw.change_log),
@@ -325,12 +321,11 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const project = await requestProject(req)
     const factScope = { worktreeLocator: project.path, governedProjectId: project.id }
 
-    const [pitfallResult, intentResult, studyResult, normResult, milestoneResult] = await Promise.all([
+    const [pitfallResult, intentResult, studyResult, normResult] = await Promise.all([
       listObjects('pitfall', undefined, undefined, factScope),
       listObjects('intent', undefined, undefined, factScope),
       listObjects('report', undefined, undefined, factScope),
       listObjects('norm', undefined, undefined, factScope),
-      listObjects('milestone', undefined, undefined, factScope),
     ])
     const issues: CognitionIssue[] = []
     let intentHealth: ReturnType<typeof buildIntentHealth> | undefined
@@ -352,7 +347,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       ['intent', intentResult],
       ['report', studyResult],
       ['norm', normResult],
-      ['milestone', milestoneResult],
     ]
     for (const [type, source] of recentSources) {
       if (!source.ok || !('data' in source)) {
@@ -402,7 +396,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       relativeTime: getRelativeTime(build.occurred_at, locale),
       typeColor: getTypeColor(build.type),
       ...(build.priority !== undefined ? { priority: build.priority } : {}),
-      ...(build.serves !== undefined ? { serves: build.serves } : {}),
       ...(build.refs !== undefined ? { refs: build.refs } : {}),
       ...(build.status !== undefined ? { status: build.status } : {}),
       read_status: build.read_status,
@@ -437,7 +430,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
             ...(item.title_en !== undefined ? { title_en: item.title_en } : {}),
             ...(item.title_zh !== undefined ? { title_zh: item.title_zh } : {}),
             ...(item.priority !== undefined ? { priority: item.priority } : {}),
-            ...(item.serves !== undefined ? { serves: item.serves } : {}),
             ...(item.refs !== undefined ? { refs: item.refs } : {}),
             updatedAt: item.updated_at,
             ...(item.signature !== undefined ? { signature: item.signature } : {}),
@@ -466,99 +458,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
   }
 })
 
-type GoalMilestone = {
-  id: string
-  text: string
-  status?: string
-  criterion_kind?: string
-  criterion?: string
-  object_uid?: string
-  order?: number
-  created_at?: string
-  serving_work?: Array<{
-    object_uid?: string
-    type: string
-    id: string
-    title: string
-    status: string
-    governed_project_id: string
-    group?: string
-    href: string
-  }>
-  serving_unreadable?: string[]
-  legacy?: boolean
-}
-
-function legacyMilestoneAnchors(body: string): Array<{ anchor: string; text: string }> {
-  const sectionMatch = /^##\s*(?:子目标|里程碑)\s*$/m.exec(body)
-  if (!sectionMatch) return []
-  const rest = body.slice(sectionMatch.index + sectionMatch[0].length)
-  const nextH2 = /^##\s/m.exec(rest)
-  const section = nextH2 ? rest.slice(0, nextH2.index) : rest
-  const out: Array<{ anchor: string; text: string }> = []
-  const sgRe = /^\s*(?:[-*+]\s+)?(SG-\d+)[:：]?\s+(.+)$/
-  for (const line of section.split('\n')) {
-    const match = sgRe.exec(line)
-    if (match) out.push({ anchor: match[1].trim(), text: match[2].trim() })
-  }
-  return out
-}
-
-async function readMilestoneProjection(
-  project: { path: string },
-  legacy: Array<{ anchor: string; text: string }>,
-): Promise<GoalMilestone[]> {
-  const dir = path.join(project.path, 'ldvh-base', 'milestones')
-  const rows: GoalMilestone[] = []
-  let entries: string[] = []
-  try {
-    entries = await readdir(dir)
-  } catch {
-    entries = []
-  }
-  for (const name of entries) {
-    if (!name.endsWith('.md')) continue
-    try {
-      const raw = await readFile(path.join(dir, name), 'utf-8')
-      const parsed = parseCarrierFrontmatter(raw)
-      if (parsed === null) continue
-      const objectUid = typeof parsed.object_uid === 'string' ? parsed.object_uid.trim() : ''
-      if (objectUid === '') continue
-      rows.push({
-        id: objectUid,
-        order: typeof parsed.order === 'number' ? parsed.order : undefined,
-        created_at: typeof parsed.created_at === 'string' ? parsed.created_at : undefined,
-        text: typeof parsed.title === 'string' && parsed.title.trim() !== ''
-          ? parsed.title.trim()
-          : (typeof parsed.criterion === 'string' ? parsed.criterion.trim() : ''),
-        status: typeof parsed.status === 'string' ? parsed.status : undefined,
-        criterion_kind: typeof parsed.criterion_kind === 'string' ? parsed.criterion_kind : undefined,
-        criterion: typeof parsed.criterion === 'string' && parsed.criterion.trim() !== ''
-          ? parsed.criterion.trim()
-          : undefined,
-        object_uid: objectUid,
-      })
-    } catch {
-      continue
-    }
-  }
-  rows.sort(compareMilestoneDisplayOrder)
-  for (const entry of legacy) {
-    rows.push({ id: entry.anchor, text: entry.text, legacy: true })
-  }
-  return rows
-}
-
-function compareMilestoneDisplayOrder(a: GoalMilestone, b: GoalMilestone): number {
-  const ao = typeof a.order === 'number' ? a.order : Number.POSITIVE_INFINITY
-  const bo = typeof b.order === 'number' ? b.order : Number.POSITIVE_INFINITY
-  if (ao !== bo) return ao - bo
-  const ac = a.created_at ?? ''
-  const bc = b.created_at ?? ''
-  if (ac !== bc) return ac < bc ? -1 : 1
-  return a.id.localeCompare(b.id)
-}
-
 const GOAL_REQUIRED_FIELDS = ['goal_key', 'title', 'status', 'created_at'] as const
 
 type GoalRecord =
@@ -569,7 +468,6 @@ type GoalRecord =
       raw: Record<string, unknown>
       frontmatterSource: string
       statement: string
-      milestones: GoalMilestone[]
       fieldIssues: Array<{ path: string; reason: 'missing' | 'identity_mismatch'; expected: string; raw_value?: unknown }>
       issues: Array<{ code: string; message: string; path?: string }>
     }
@@ -610,8 +508,6 @@ async function readGoalRecord(project: { path: string }): Promise<GoalRecord> {
     statement = (nextH2 ? stmtSection.slice(0, nextH2.index) : stmtSection).trim()
   }
 
-  const milestones: GoalMilestone[] = await readMilestoneProjection(project, legacyMilestoneAnchors(body))
-
   const fieldIssues: Array<{ path: string; reason: 'missing' | 'identity_mismatch'; expected: string; raw_value?: unknown }> = []
   for (const fieldKey of GOAL_REQUIRED_FIELDS) {
     const value = (meta as Record<string, unknown>)[fieldKey]
@@ -628,7 +524,6 @@ async function readGoalRecord(project: { path: string }): Promise<GoalRecord> {
     raw: { ...meta },
     frontmatterSource,
     statement,
-    milestones,
     fieldIssues,
     issues: [],
   }
@@ -661,17 +556,6 @@ router.get('/goal', async (req: Request, res: Response): Promise<void> => {
       return
     }
     const meta = record.raw
-    const factScope = { worktreeLocator: project.path, governedProjectId: project.id }
-    const servingIndex = await deriveServingWorkIndexForScope(factScope)
-    const milestonesWithServing = record.milestones.map((sg) => {
-      if (typeof sg.object_uid !== 'string' || sg.object_uid === '') return sg
-      const derived = servingIndex.byMilestone.get(sg.object_uid) ?? []
-      return {
-        ...sg,
-        serving_work: derived,
-        ...(servingIndex.unreadable.length > 0 ? { serving_unreadable: servingIndex.unreadable } : {}),
-      }
-    })
     res.json({
       ok: true,
       goal: {
@@ -679,7 +563,6 @@ router.get('/goal', async (req: Request, res: Response): Promise<void> => {
         title: typeof meta.title === 'string' ? meta.title : '',
         status: typeof meta.status === 'string' ? meta.status : 'active',
         statement: record.statement,
-        milestones: milestonesWithServing,
         created_at: typeof meta.created_at === 'string' ? meta.created_at : undefined,
         change_log: Array.isArray(meta.change_log) ? meta.change_log : [],
         canonical_path: 'ldvh-base/goal.md',

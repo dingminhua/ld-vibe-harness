@@ -75,11 +75,6 @@ const OBJECT_STATUS_LOCALES: Record<string, Record<string, { zh: string; en: str
     active: { zh: '生效中', en: 'Active' },
     achieved: { zh: '已达成', en: 'Achieved' },
   },
-  milestone: {
-    active: { zh: '推进中', en: 'Active' },
-    achieved: { zh: '已达成', en: 'Achieved' },
-    retired: { zh: '已作废', en: 'Retired' },
-  },
 };
 
 export function getObjectStatusLocale(type: string, status: string, locale: string): string {
@@ -105,7 +100,6 @@ export const TYPE_LOCALES: Record<string, { zh: string; en: string }> = {
   report: { zh: '报告', en: 'Report' },
   norm: { zh: '规范', en: 'Norm' },
   goal: { zh: '目标', en: 'Goal' },
-  milestone: { zh: '里程碑', en: 'Milestone' },
   change: { zh: '提交', en: 'Commit' },
 };
 
@@ -213,7 +207,6 @@ unresolved_materials: { zh: '未解析材料', en: 'Unresolved Materials' },
   research_purpose: { zh: '调研目的', en: 'Research Purpose' },
   question: { zh: '调查问题', en: 'Question' },
   scope_boundary: { zh: '调查边界', en: 'Investigation Boundary' },
-  serves: { zh: '服务里程碑', en: 'Serves Milestone' },
   refs: { zh: '关联对象', en: 'Related Objects' },
   current_understanding: { zh: '当前理解', en: 'Current Understanding' },
   stopping_reason: { zh: '停止原因', en: 'Stopping Reason' },
@@ -354,13 +347,6 @@ unresolved_materials: { zh: '未解析材料', en: 'Unresolved Materials' },
   norm_constraints: { zh: '约束与反模式', en: 'Constraints & Anti-patterns' },
   norm_compliance: { zh: '验证与遵从性检查', en: 'Verification & Compliance' },
   goal_statement: { zh: '目标陈述', en: 'Goal Statement' },
-  goal_milestones: { zh: '里程碑', en: 'Milestones' },
-  milestone_order: { zh: '次序', en: 'Order' },
-  milestone_criterion: { zh: '达成条件', en: 'Criterion' },
-  milestone_criterion_kind: { zh: '判据类型', en: 'Criterion Kind' },
-  milestone_kind_hint: { zh: '判法', en: 'How it is judged' },
-  milestone_alignment: { zh: '对齐说明', en: 'Alignment' },
-  milestone_disposition: { zh: '作废去向', en: 'Disposition' },
   category: { zh: '分类', en: 'Category' },
   priority: { zh: '优先级', en: 'Priority' },
   assignee: { zh: '执行者', en: 'Assignee' },
@@ -679,23 +665,6 @@ export function getObjectStatusHint(type: string, status: string, locale: string
         : '已退役：保留为只读历史档案，不重开';
     }
   }
-  if (type === 'milestone') {
-    if (status === 'active') {
-      return locale === 'en'
-        ? 'In progress: its criterion has not yet been satisfied by evidence'
-        : '推进中：判据尚未被证据满足';
-    }
-    if (status === 'achieved') {
-      return locale === 'en'
-        ? 'Criterion satisfied by evidence — not implied by closing its work cases'
-        : '判据已由证据满足——不由名下工作全部关闭推出';
-    }
-    if (status === 'retired') {
-      return locale === 'en'
-        ? 'Retired and not reopened; its SG number is never reused'
-        : '已作废且不重开；锚点编号不复用';
-    }
-  }
   if (type === 'goal') {
     if (status === 'active') {
       return locale === 'en'
@@ -704,8 +673,8 @@ export function getObjectStatusHint(type: string, status: string, locale: string
     }
     if (status === 'achieved') {
       return locale === 'en'
-        ? 'All milestones achieved and closed out; frozen as history'
-        : '全部里程碑达成并收官：冻结为历史档案';
+        ? 'Goal achieved and closed out; frozen as history'
+        : '目标已达成并收官：冻结为历史档案';
     }
   }
   return getStatusHint(status, locale);
@@ -722,36 +691,6 @@ export const UI_LOCALES = {
     'nav.norms': '规范',
 
     'goalDetail.openDetail': '查看目标详情',
-    'goalDetail.milestones': '里程碑',
-    'goalDetail.milestoneLegacy': '该行仍来自 goal.md 已移出的里程碑段——属于待迁移，不构成第二条权威（28 §14.2）',
-    'objectList.milestoneAchievedNote': '该里程碑的达成条件已由证据满足——由判据判定，不由名下工作全部关闭推出（28 §18 红线 3）。',
-    'objectList.milestoneOrderLabel': '次序',
-    'objectList.milestoneOrderAbsent': '未定次序',
-    'objectList.milestoneServingWork': '名下的工作',
-    'objectList.milestoneServingEmpty': '未声明或未拆解——名下没有任何 serves 指向本条里程碑（28 §8.1；这不是进度 0%）',
-    'objectList.milestoneServingUnreadable': '读不到，不能当作「没有」',
-    'objectList.milestoneServingExpand': '展开其余 {count} 条',
-    'objectList.milestoneServingCollapse': '收起',
-    'objectList.milestoneIntentProgress': '意图落实',
-    'objectList.milestoneIntentProgressEmpty': '名下没有意图——分母为空，不是 0%',
-    'objectList.milestoneIntentProgressAllDiscarded': '名下意图均已废弃，不再计入分母（已废弃＝被合并或拆分，不代表这件事少了一件）',
-    'objectList.milestoneIntentProgressUnavailable': '意图读取失败，无法算出这个比值——读不到不等于没有（00 §4.6）',
-    'objectList.milestoneIntentProgressUnknown': '{count} 条意图状态在闭集外，未计入分母',
-    'focusV2.milestoneProgressEmpty': '未拆解',
-    'focusV2.milestoneProgressAllDiscarded': '已处置',
-    'focusV2.milestoneProgressUnavailable': '读不到',
-    'focusV2.milestoneExpand': '展开',
-    'focusV2.milestoneCollapse': '收起',
-    'objectList.milestoneIntentProgressOpen': '待处理',
-    'objectList.milestoneIntentProgressImplemented': '已落实',
-    'objectDetail.milestoneCriterionDetail': '达成条件（展开）',
-    'objectDetail.milestoneAlignmentDetail': '对齐说明（展开）',
-    'objectDetail.milestoneServingWork': '名下的工作',
-    'objectDetail.milestoneServingEmpty': '未声明或未拆解——名下没有任何 serves 指向本条里程碑。这两种情形在机械层不可区分：可能真的还没拆解，也可能拆解了但下游没写 serves（28 §8.1）。这不是进度 0%。',
-    'objectDetail.milestoneServingUnreadable': '以下类型读不到，不能当作「名下没有工作」',
-    'objectDetail.milestoneKindHint.metric': '存在一个可回读的数值，与阈值比较即知是否达成',
-    'objectDetail.milestoneKindHint.closure-records': '需要若干条可回指的记录同时在场，缺一条即未达成',
-    'objectDetail.milestoneKindHint.executable-check': '跑一次命令或脚本，按退出码或输出判定',
     'goalDetail.missingTitle': '项目目标尚未创建',
     'goalDetail.missingBody': 'goal.md 不存在——Goal 事实对象尚未创建（项目初始化前的合法状态）。创建走 AI 受控写入路径，Web 是纯呈现层。',
     'nav.changes': '变更',
@@ -1000,7 +939,6 @@ export const UI_LOCALES = {
     'objectList.lifecycleFilter': '生命周期',
     'objectList.progressGroupFilter': '进展分组',
     'objectList.priorityFilter': '优先级',
-    'objectList.servesFilter': '按里程碑筛选',
     'objectList.sort': '排序',
     'objectList.sortUpdatedDesc': '最后更新 ↓',
     'objectList.sortCreatedDesc': '创建时间 ↓',
@@ -1280,7 +1218,7 @@ export const UI_LOCALES = {
     'help.quickstart.pillarsTitle': '两大核心价值',
     'help.quickstart.vibe.title': '对齐 Vibe（防漂移）',
     'help.quickstart.vibe.problem': '会话拉长或切换后，AI 遗忘项目目标、既定规矩与未决想法，凭感觉改代码。',
-    'help.quickstart.vibe.solution': '用 Goal / Milestone / Intent / Norm 沉淀项目上下文，每轮动手前自动召回注入。',
+    'help.quickstart.vibe.solution': '用 Goal / Intent / Norm / Report / Pitfall 沉淀项目上下文，每轮动手前自动召回注入。',
     'help.quickstart.coding.title': '协调 Coding（防失控）',
     'help.quickstart.coding.problem': 'AI 自己写自己说改好了；踩过的坑下周重踩；关键约定被顺手改掉。',
     'help.quickstart.coding.solution': '四层防线 + 三处把关请示 + 经验异步沉淀 + Git Gate 受控提交。',
@@ -1288,8 +1226,8 @@ export const UI_LOCALES = {
     'help.quickstart.step1.title': '登记受管辖项目',
     'help.quickstart.step1.body': '前往「设置」页点击「选择目录」（调起系统原生文件夹选择框）选中本地 Git 仓库，一键完成登记并安装 Git Gate；也可在项目目录中直接让 AI 发起登记（需你人工确认）。',
     'help.quickstart.step1.cta': '前往设置页登记',
-    'help.quickstart.step2.title': '立起项目目标与里程碑',
-    'help.quickstart.step2.body': '新项目直接向 AI 说明目标与达成条件；老项目建议先让 AI 调研现有文档产出 Report（三态证据），再收敛成 Goal 与可核对的 Milestone。',
+    'help.quickstart.step2.title': '立起项目目标与待推进意图',
+    'help.quickstart.step2.body': '新项目直接向 AI 说明目标陈述；老项目建议先让 AI 调研现有文档产出 Report（三态证据），再收敛成 Goal 与可跟踪的 Intent。',
     'help.quickstart.step2.cta': '查看项目目标',
     'help.quickstart.step3.title': '按需开启把关与积累开关',
     'help.quickstart.step3.body': '在「设置」页可按需开关行动前审查、收口前复核、遇难题联网请示、静默执行模式，以及经验积累与每轮召回预算档位（10–50 KB）。',
@@ -1299,18 +1237,18 @@ export const UI_LOCALES = {
     'help.quickstart.copied': '已复制',
     'help.quickstart.prompt1.label': '接入并检查管辖',
     'help.quickstart.prompt1.text': '检查当前项目是否受 LDVH 管辖；若未登记，请走人工确认流程登记并展示目标与待推进意图。',
-    'help.quickstart.prompt2.label': '新项目立目标拆里程碑',
-    'help.quickstart.prompt2.text': '帮我把当前项目的目标收敛成可判定的 Goal，并拆解成带达成条件的 Milestone，逐条给我确认。',
+    'help.quickstart.prompt2.label': '新项目立目标与待推进意图',
+    'help.quickstart.prompt2.text': '帮我把当前项目的目标收敛成可判定的 Goal，并梳理首批跨行动要推进的 Intent，逐条给我确认。',
     'help.quickstart.prompt3.label': '老项目先调研再对齐',
-    'help.quickstart.prompt3.text': '先调研当前仓库现有文档与架构现状，产出带已证实、未证实与缺口的三态 Report，再据此对齐 Goal 与 Milestone。',
+    'help.quickstart.prompt3.text': '先调研当前仓库现有文档与架构现状，产出带已证实、未证实与缺口的三态 Report，再据此对齐 Goal 与待推进 Intent。',
     'help.quickstart.prompt4.label': '沉淀踩坑经验',
     'help.quickstart.prompt4.text': '刚才这个坑的失败机制或临时规避已经验证清楚，请按 LDVH 流程授权后台代理沉淀为 Pitfall。',
     'help.quickstart.prompt5.label': '按受控规范提交改动',
     'help.quickstart.prompt5.text': '按 LDVH 受控提交流程先查询会话签名，预检暂存区后使用中文标题、关键变更与签名 trailer 提交当前改动。',
 
-    'help.panel.facts.title': '事实与系统：六类事实与六大业务系统',
-    'help.facts.lead': 'LDVH v2 已将术语彻底统一（Intent 取代旧版 Spark，Milestone 取代旧版 SubGoal）。一切治理状态落盘在仓库内的 ldvh-base/，随 Git 演进。',
-    'help.facts.objectsTitle': '六类结构化事实对象',
+    'help.panel.facts.title': '事实与系统：五类事实与六大业务系统',
+    'help.facts.lead': 'LDVH 已将术语统一为五类结构化事实对象（Intent 取代旧版 Spark）。一切治理状态落盘在仓库内的 ldvh-base/，随 Git 演进。',
+    'help.facts.objectsTitle': '五类结构化事实对象',
     'help.facts.whatLabel': '定位',
     'help.facts.whenLabel': '何时产生',
     'help.facts.lookLabel': '查看重点',
@@ -1318,10 +1256,7 @@ export const UI_LOCALES = {
     'help.facts.openLabel': '打开看板',
     'help.facts.goal.what': '项目总目标（单例，每项目仅一份），冻结可回指的长期意图与完成边界。',
     'help.facts.goal.when': '项目立项或老项目调研收敛后，经你确认创建。',
-    'help.facts.goal.look': '目标陈述、成功判据、所属阶段与下挂里程碑进度。',
-    'help.facts.milestone.what': '总目标的下级锚点，每条带独立身份与可判定的达成条件。',
-    'help.facts.milestone.when': '把总目标拆解到「做到哪一步算阶段达成」时。',
-    'help.facts.milestone.look': '达成条件、状态流转以及与 Intent 的关联关系。',
+    'help.facts.goal.look': '目标陈述与变更记录。',
     'help.facts.intent.what': '值得跨行动推进的意图、议题与未决问题的主线容器。',
     'help.facts.intent.when': '冒出新方向、技术选型或需要跨轮次跟踪的待定事项时。',
     'help.facts.intent.look': '推进目的（purpose）、未决部分与当前演进状态（创建/终态须人工确认）。',
@@ -1340,7 +1275,7 @@ export const UI_LOCALES = {
     'help.systems.mechanismLabel': '运作机制',
     'help.systems.limitLabel': '边界与不保证',
     'help.systems.goalPlanning.title': '目标规划',
-    'help.systems.goalPlanning.duty': '确立可回指的 Goal，并拆出带达成条件的 Milestone。',
+    'help.systems.goalPlanning.duty': '确立可回指的 Goal 作为全项目总方向锚点，具体推进事项收敛到 Intent。',
     'help.systems.goalPlanning.mechanism': '由你定目标、AI 收敛与拆解、你确认后落盘，作为全项目锚点。',
     'help.systems.goalPlanning.limit': 'Goal 存在不等于方向一定正确，仍需结合调研与变更复核。',
     'help.systems.intentRecord.title': '意图记录',
@@ -1418,7 +1353,7 @@ export const UI_LOCALES = {
     'help.workspace.entriesTitle': 'Web 看板页面地图',
     'help.entries.goLabel': '前往',
     'help.entries.focus.title': '聚焦（Focus）',
-    'help.entries.focus.body': '项目与分支两级视角：总目标、里程碑进度、Intent 健康度与近期动态。',
+    'help.entries.focus.body': '项目与分支两级视角：总目标、Intent 健康度与近期动态。',
     'help.entries.directory.title': '目录（Directory）',
     'help.entries.directory.body': '直接浏览并阅读当前仓库的规范文件（plugin-specs/ / specs/）与事实源（ldvh-base/）原文。',
     'help.entries.changes.title': '变更（Changes）',
@@ -1467,8 +1402,8 @@ export const UI_LOCALES = {
     'help.verify.check5.cta': '前往设置页检查',
 
     'help.verify.faqTitle': '高频问题排查',
-    'help.verify.faq1.q': '老项目里看不到以前的 Spark / SubGoal 对象怎么办？',
-    'help.verify.faq1.a': 'LDVH v2 已统一术语为 Intent / Milestone，不再扫描旧目录。只需把 ldvh-base/sparks/ 迁至 intents/（fact_type_key 改为 intent、intent 字段改为 purpose）、ldvh-base/subgoals/ 迁至 milestones/（fact_type_key 改为 milestone）即可恢复识别。',
+    'help.verify.faq1.q': '老项目里看不到以前的 Spark 对象怎么办？',
+    'help.verify.faq1.a': 'LDVH 已统一术语为 Intent，不再扫描旧目录。只需把 ldvh-base/sparks/ 迁至 intents/（fact_type_key 改为 intent、intent 字段改为 purpose）即可恢复识别。',
     'help.verify.faq2.q': '项目明明已登记，为什么调用工具仍返回 not_governed？',
     'help.verify.faq2.a': '请确认已将最新插件同步到本机（node cli/ldvh.mjs host setup --host antigravity --apply）并刷新 MCP 服务；新版 hooks.json 与 hook-engine.js 已兼容懒加载 call_mcp_tool / mcp_tool 的上下文注入。',
     'help.verify.faq3.q': '远程访问 antigravity.google.com 时看板加载不了怎么办？',
@@ -1489,36 +1424,6 @@ export const UI_LOCALES = {
     'nav.norms': 'Norms',
 
     'goalDetail.openDetail': 'Open goal detail',
-    'goalDetail.milestones': 'Milestones',
-    'goalDetail.milestoneLegacy': 'This row still comes from the migrated-away milestone section in goal.md — it is pending migration, not a second authority (28 §14.2)',
-    'objectList.milestoneAchievedNote': 'This milestone\'s criterion has been satisfied by evidence — judged by the criterion itself, not inferred from all its work being closed (28 §18 red line 3).',
-    'objectList.milestoneOrderLabel': 'Order',
-    'objectList.milestoneOrderAbsent': 'No order',
-    'objectList.milestoneServingWork': 'Work serving this milestone',
-    'objectList.milestoneServingEmpty': 'Not declared or not decomposed — no serves points at this milestone (28 §8.1; this is not 0% progress)',
-    'objectList.milestoneServingUnreadable': 'Unreadable — must not be read as "none"',
-    'objectList.milestoneServingExpand': 'Show the remaining {count}',
-    'objectList.milestoneServingCollapse': 'Collapse',
-    'objectList.milestoneIntentProgress': 'Intents implemented',
-    'objectList.milestoneIntentProgressEmpty': 'No intents serving this milestone — the denominator is empty, not 0%',
-    'objectList.milestoneIntentProgressAllDiscarded': 'All serving intents are discarded and excluded from the denominator (discarded means merged or split, not that the work went away)',
-    'objectList.milestoneIntentProgressUnavailable': 'Intents could not be read, so this ratio cannot be computed — unreadable is not the same as none (00 §4.6)',
-    'objectList.milestoneIntentProgressUnknown': '{count} intent(s) have a status outside the closed set and are excluded',
-    'focusV2.milestoneProgressEmpty': 'Not broken down',
-    'focusV2.milestoneProgressAllDiscarded': 'All settled',
-    'focusV2.milestoneProgressUnavailable': 'Unreadable',
-    'focusV2.milestoneExpand': 'Expand',
-    'focusV2.milestoneCollapse': 'Collapse',
-    'objectList.milestoneIntentProgressOpen': 'Pending',
-    'objectList.milestoneIntentProgressImplemented': 'Implemented',
-    'objectDetail.milestoneCriterionDetail': 'Criterion (expanded)',
-    'objectDetail.milestoneAlignmentDetail': 'Alignment (expanded)',
-    'objectDetail.milestoneServingWork': 'Work serving this milestone',
-    'objectDetail.milestoneServingEmpty': 'Not declared or not decomposed — no serves points at this milestone. These two cases are indistinguishable mechanically: it may genuinely not be decomposed yet, or it may be decomposed with no downstream serves declared (28 §8.1). This is not "0% progress".',
-    'objectDetail.milestoneServingUnreadable': 'Unreadable types — must not be read as "no work serving it"',
-    'objectDetail.milestoneKindHint.metric': 'A readable numeric value compared against a threshold',
-    'objectDetail.milestoneKindHint.closure-records': 'Several traceable records must all be present; one missing means not achieved',
-    'objectDetail.milestoneKindHint.executable-check': 'Run a command or script and read its exit code or output',
     'goalDetail.missingTitle': 'The project goal has not been created yet',
     'goalDetail.missingBody': 'goal.md does not exist — the Goal fact object has not been created (a legal state before project initialization). Creation goes through the AI controlled-write path; the Web is a pure presentation layer.',
     'nav.changes': 'Changes',
@@ -1771,7 +1676,6 @@ export const UI_LOCALES = {
     'objectList.lifecycleFilter': 'Lifecycle',
     'objectList.progressGroupFilter': 'Progress group',
     'objectList.priorityFilter': 'Priority',
-    'objectList.servesFilter': 'Filter by milestone',
     'objectList.sort': 'Sort',
     'objectList.sortUpdatedDesc': 'Last updated ↓',
     'objectList.sortCreatedDesc': 'Created ↓',
@@ -2051,7 +1955,7 @@ export const UI_LOCALES = {
     'help.quickstart.pillarsTitle': 'Two Core Pillars',
     'help.quickstart.vibe.title': 'Align the Vibe (Stop Drift)',
     'help.quickstart.vibe.problem': 'Across long or new sessions, AI forgets project goals, agreed norms, and open ideas, coding on a hunch.',
-    'help.quickstart.vibe.solution': 'Capture context as Goal, Milestone, Intent, and Norm facts and recall them automatically before each action.',
+    'help.quickstart.vibe.solution': 'Capture context as Goal, Intent, Norm, Report, and Pitfall facts and recall them automatically before each action.',
     'help.quickstart.coding.title': 'Coordinate Coding (Keep Control)',
     'help.quickstart.coding.problem': 'AI declares itself “done”, repeats last week’s pitfalls, and alters conventions silently.',
     'help.quickstart.coding.solution': 'Four lines of defense, three-point gate consultation, background pitfall capture, and signed commits.',
@@ -2059,8 +1963,8 @@ export const UI_LOCALES = {
     'help.quickstart.step1.title': 'Register a Governed Repository',
     'help.quickstart.step1.body': 'Open Settings and click “Choose Folder” (native OS directory dialog) to pick a local Git repo, register it, and install Git Gate — or ask the AI inside that repo to register it with your approval.',
     'help.quickstart.step1.cta': 'Open Settings',
-    'help.quickstart.step2.title': 'Establish Goal & Milestones',
-    'help.quickstart.step2.body': 'For new projects, state what you want and how “done” is judged. For existing repos, let the AI absorb docs into a three-state Report first, then converge into Goal and Milestones.',
+    'help.quickstart.step2.title': 'Establish Goal & Open Intents',
+    'help.quickstart.step2.body': 'For new projects, state your Goal statement. For existing repos, let the AI absorb docs into a three-state Report first, then converge into Goal and trackable Intents.',
     'help.quickstart.step2.cta': 'View Goal',
     'help.quickstart.step3.title': 'Tune Review & Accumulation Switches',
     'help.quickstart.step3.body': 'In Settings, toggle pre-action review, post-work review, web research consult, silent-run mode, experience capture, and the per-turn recall budget (10–50 KB).',
@@ -2070,18 +1974,18 @@ export const UI_LOCALES = {
     'help.quickstart.copied': 'Copied',
     'help.quickstart.prompt1.label': 'Check or Register Governance',
     'help.quickstart.prompt1.text': 'Check whether this repository is governed by LDVH; if not, walk me through registration approval and show the Goal and open items.',
-    'help.quickstart.prompt2.label': 'New Project: Goal & Milestones',
-    'help.quickstart.prompt2.text': 'Tighten our goal into a decidable Goal statement and break it down into Milestones with success criteria for my confirmation.',
+    'help.quickstart.prompt2.label': 'New Project: Goal & Intents',
+    'help.quickstart.prompt2.text': 'Tighten our goal into a decidable Goal statement and organize the initial cross-action Intents for my confirmation.',
     'help.quickstart.prompt3.label': 'Existing Repo: Research First',
-    'help.quickstart.prompt3.text': 'Inspect the existing docs and codebase first, produce a three-state Report (confirmed, unconfirmed, gaps), then align Goal and Milestones.',
+    'help.quickstart.prompt3.text': 'Inspect the existing docs and codebase first, produce a three-state Report (confirmed, unconfirmed, gaps), then align Goal and open Intents.',
     'help.quickstart.prompt4.label': 'Capture Pitfall',
     'help.quickstart.prompt4.text': 'The failure mechanism or workaround is verified — please arm the background agent to record a Pitfall.',
     'help.quickstart.prompt5.label': 'Controlled Signed Commit',
     'help.quickstart.prompt5.text': 'Follow the LDVH controlled-commit flow: query ldvh_session_signature, precheck staged changes, and commit with Chinese title, key changes, and signature trailers.',
 
-    'help.panel.facts.title': 'Facts & Systems: 6 Fact Types and 6 Business Systems',
-    'help.facts.lead': 'LDVH v2 unifies terminology (Intent replaces Spark; Milestone replaces SubGoal). All governed state lives in ldvh-base/ inside your Git repository.',
-    'help.facts.objectsTitle': 'Six Structured Fact Types',
+    'help.panel.facts.title': 'Facts & Systems: 5 Fact Types and 6 Business Systems',
+    'help.facts.lead': 'LDVH standardizes on five structured fact types (Intent replaces Spark). All governed state lives in ldvh-base/ inside your Git repository.',
+    'help.facts.objectsTitle': 'Five Structured Fact Types',
     'help.facts.whatLabel': 'Role',
     'help.facts.whenLabel': 'When Created',
     'help.facts.lookLabel': 'What to Check',
@@ -2089,10 +1993,7 @@ export const UI_LOCALES = {
     'help.facts.openLabel': 'Open View',
     'help.facts.goal.what': 'Project singleton goal — freezes long-term intent and completion boundaries.',
     'help.facts.goal.when': 'After project kickoff or existing-repo research, confirmed by you.',
-    'help.facts.goal.look': 'Goal statement, success criteria, journey stage, and child milestones.',
-    'help.facts.milestone.what': 'Sub-anchor under Goal with a stable identity and decidable completion criteria.',
-    'help.facts.milestone.when': 'When breaking the Goal into verifiable delivery checkpoints.',
-    'help.facts.milestone.look': 'Completion criteria, status transitions, and linked Intent items.',
+    'help.facts.goal.look': 'Goal statement and change log.',
     'help.facts.intent.what': 'Main thread container for ideas, initiatives, and open questions across actions.',
     'help.facts.intent.when': 'When a new direction, design choice, or cross-turn issue emerges.',
     'help.facts.intent.look': 'Purpose, open questions, and lifecycle state (create & terminal states require Human Gate).',
@@ -2111,7 +2012,7 @@ export const UI_LOCALES = {
     'help.systems.mechanismLabel': 'Mechanism',
     'help.systems.limitLabel': 'Boundary',
     'help.systems.goalPlanning.title': 'Goal Planning',
-    'help.systems.goalPlanning.duty': 'Establish a referenceable Goal and break it into verifiable Milestones.',
+    'help.systems.goalPlanning.duty': 'Establish a referenceable Goal as the project-wide anchor, while tracking concrete work through Intents.',
     'help.systems.goalPlanning.mechanism': 'You define intent, AI tightens and splits it, and nothing lands until you confirm.',
     'help.systems.goalPlanning.limit': 'Having an active Goal does not prove the direction is optimal without ongoing review.',
     'help.systems.intentRecord.title': 'Intent Capture',
@@ -2189,7 +2090,7 @@ export const UI_LOCALES = {
     'help.workspace.entriesTitle': 'Web Dashboard Pages',
     'help.entries.goLabel': 'Open',
     'help.entries.focus.title': 'Focus',
-    'help.entries.focus.body': 'Project & branch view: Goal, Milestone progress, Intent health, and recent activity.',
+    'help.entries.focus.body': 'Project & branch view: Goal, Intent health, and recent activity.',
     'help.entries.directory.title': 'Directory',
     'help.entries.directory.body': 'Browse and read raw specification files (plugin-specs/ / specs/) and fact files (ldvh-base/).',
     'help.entries.changes.title': 'Changes',
@@ -2238,8 +2139,8 @@ export const UI_LOCALES = {
     'help.verify.check5.cta': 'Open Settings',
 
     'help.verify.faqTitle': 'Troubleshooting FAQ',
-    'help.verify.faq1.q': 'Why are legacy Spark / SubGoal files missing in my old repo?',
-    'help.verify.faq1.a': 'LDVH v2 standardized on Intent and Milestone. Move ldvh-base/sparks/ to intents/ (fact_type_key: intent, rename intent: to purpose:) and subgoals/ to milestones/ (fact_type_key: milestone).',
+    'help.verify.faq1.q': 'Why are legacy Spark files missing in my old repo?',
+    'help.verify.faq1.a': 'LDVH standardized on Intent. Move legacy ldvh-base/sparks/ to intents/ (fact_type_key: intent, rename intent: to purpose:).',
     'help.verify.faq2.q': 'Why did a registered repo return not_governed?',
     'help.verify.faq2.a': 'Run node cli/ldvh.mjs host setup --host antigravity --apply and refresh the MCP server so the latest hooks.json and call_mcp_tool / mcp_tool unwrapping take effect.',
     'help.verify.faq3.q': 'How does the dashboard work on remote antigravity.google.com?',

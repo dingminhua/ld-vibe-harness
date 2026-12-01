@@ -11,7 +11,6 @@ export const FACT_TYPE_DIRS = {
   intent: 'intents',
   report: 'reports',
   norm: 'norms',
-  milestone: 'milestones',
 } as const
 
 export const FACT_TYPE_CARRIERS = {
@@ -19,7 +18,6 @@ export const FACT_TYPE_CARRIERS = {
   intent: '.md',
   report: '.md',
   norm: '.md',
-  milestone: '.md',
 } as const
 
 export type LocalFactType = FactType
@@ -132,7 +130,7 @@ function expectedFileName(type: LocalFactType, objectId: string): string {
 }
 
 const MARKDOWN_CARRIER_TYPES: ReadonlySet<LocalFactType> = new Set<LocalFactType>([
-  'report', 'intent', 'pitfall', 'norm', 'milestone',
+  'report', 'intent', 'pitfall', 'norm',
 ])
 
 function carrierFor(type: LocalFactType): LocalFactCarrier {
@@ -319,7 +317,7 @@ function projectFields(type: LocalFactType, objectId: string, parsed: Record<str
     })
   }
   unparsedStructures.push(...Object.entries(all)
-    .filter(([field]) => !(field in expected))
+    .filter(([field]) => !(field in expected) && !(type === 'intent' && field === 'serves'))
     .map(([field, value]) => ({ path: field, reason: 'unconsumed_field' as const, raw_value: value })))
   return { fact_object: factObject, field_issues: fieldIssues, unparsed_structures: unparsedStructures }
 }
@@ -413,7 +411,7 @@ export async function listLocalFacts(type: LocalFactType, scope: LocalFactScope)
   return list
 }
 
-const FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|report|norm|milestone)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
+const FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|report|norm)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
 
 export async function readLocalFact(type: LocalFactType, objectId: string, scope: LocalFactScope): Promise<{ status: 'ok'; item: LocalFactItem } | { status: 'not_found'; metadata: LocalFactMetadata; issues: LocalFactIssue[] }> {
   const metadata = metadataFor(scope, type, objectId)

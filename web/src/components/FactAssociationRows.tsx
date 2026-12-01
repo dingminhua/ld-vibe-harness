@@ -5,7 +5,7 @@ import { getLocalizedObjectTitle } from '@/i18n/locales';
 import { CATEGORY_COLORS } from '@/utils/categoryColors';
 import { usePanel } from '@/utils/panelContext';
 import { ObjectTypeIcon, OBJECT_TYPE_ICONS } from '@/components/SemanticIcon';
-import type { FactCardAssociation, FactRefSource, ServingWorkItem } from '@/utils/api';
+import type { FactCardAssociation, FactRefSource } from '@/utils/api';
 
 
 const CommitRelationIcon = OBJECT_TYPE_ICONS.commit;
@@ -138,58 +138,6 @@ export const FACT_ASSOCIATION_ROWS_ZONE_CLASS = 'min-w-0 border-t border-ldvh-bo
 export const FACT_ASSOCIATION_ROWS_LIST_CLASS = 'divide-y divide-ldvh-border/45';
 
 export { factCardAssociationKey };
-
-export const MILESTONE_ASSOCIATION_PREVIEW_LIMIT = 3;
-
-const MILESTONE_SERVING_TYPE_ORDER: readonly string[] = ['intent'];
-
-type ServingWorkGroup = { type: string; rows: FactCardAssociation[] };
-
-export function groupServingWorkByType(rows: readonly ServingWorkItem[]): ServingWorkGroup[] {
-  const byType = new Map<string, FactCardAssociation[]>();
-  rows.forEach((row) => {
-    const association = servingWorkToAssociation(row);
-    const bucket = byType.get(row.type) ?? [];
-    bucket.push(association);
-    byType.set(row.type, bucket);
-  });
-  return [...byType.entries()]
-    .map(([type, associations]) => ({
-      type,
-      rows: associations
-        .map((association, index) => ({ association, index }))
-        .sort((left, right) => {
-          const rankDelta = getFactAssociationStateRank(left.association) - getFactAssociationStateRank(right.association);
-          return rankDelta !== 0 ? rankDelta : left.index - right.index;
-        })
-        .map(({ association }) => association),
-    }))
-    .sort((left, right) => {
-      const leftRank = MILESTONE_SERVING_TYPE_ORDER.indexOf(left.type);
-      const rightRank = MILESTONE_SERVING_TYPE_ORDER.indexOf(right.type);
-      const leftKey = leftRank === -1 ? MILESTONE_SERVING_TYPE_ORDER.length : leftRank;
-      const rightKey = rightRank === -1 ? MILESTONE_SERVING_TYPE_ORDER.length : rightRank;
-      return leftKey !== rightKey ? leftKey - rightKey : left.type.localeCompare(right.type);
-    });
-}
-
-export function servingWorkToAssociation(row: ServingWorkItem): FactCardAssociation {
-  return {
-    available: true,
-    target: {
-      governedProjectId: row.governed_project_id ?? '',
-      factTypeKey: row.type,
-      objectId: row.id,
-    },
-    resolvedTarget: {
-      governedProjectId: row.governed_project_id ?? '',
-      factTypeKey: row.type,
-      objectId: row.id,
-    },
-    title: row.title,
-    status: row.status,
-  };
-}
 
 export function refSourceToAssociation(source: FactRefSource): FactCardAssociation {
   return {

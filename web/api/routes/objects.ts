@@ -146,43 +146,6 @@ function getIntentPriorityOptions(items: ListedObject[]): StatusOption[] {
   return INTENT_PRIORITY_ORDER.map((status) => ({ status, count: counts.get(status) ?? 0 }))
 }
 
-function intentServesUid(item: ListedObject): string | undefined {
-  const serves = (item as Record<string, unknown>).serves
-  return typeof serves === 'string' && serves.length > 0 ? serves : undefined
-}
-
-function getIntentServesOptions(items: ListedObject[]): StatusOption[] {
-  const counts = new Map<string, number>()
-  for (const item of items) {
-    const uid = intentServesUid(item)
-    if (uid === undefined) continue
-    counts.set(uid, (counts.get(uid) ?? 0) + 1)
-  }
-  return [...counts.entries()]
-    .map(([status, count]) => ({ status, count }))
-    .sort((a, b) => b.count - a.count || a.status.localeCompare(b.status))
-}
-
-async function readMilestoneOrderIndex(scope: LocalFactScope): Promise<Record<string, number>> {
-  const orders: Record<string, number> = {}
-  let listed
-  try {
-    listed = await listLocalFacts('milestone', scope)
-  } catch {
-    return orders
-  }
-  if (listed.status !== 'complete') return orders
-  for (const item of listed.items) {
-    if (item.read_status !== 'readable' || item.fact_object === null) continue
-    const uid = item.fact_object.object_uid
-    const order = item.fact_object.order
-    if (typeof uid === 'string' && typeof order === 'number' && Number.isInteger(order)) {
-      orders[uid] = order
-    }
-  }
-  return orders
-}
-
 async function listObjectSummaries(type: ObjectType, scope: LocalFactScope): Promise<ListedObject[]> {
   const result = await listObjects(type, undefined, undefined, scope)
   if (!result.ok) return []
@@ -225,9 +188,6 @@ router.get('/:type', async (req: Request, res: Response): Promise<void> => {
     res.status(400).json({ ok: false, error: `Invalid intent priority: ${priority} (20 §8: P0/P1/P2/P3)` })
     return
   }
-  const serves = type === 'intent' && typeof req.query.serves === 'string'
-    ? req.query.serves
-    : undefined
   const form = type === 'report' && typeof req.query.form === 'string' ? req.query.form : undefined
   if (form && !REPORT_FORMS.includes(form as typeof REPORT_FORMS[number])) {
     res.status(400).json({ ok: false, error: `Invalid report form: ${form} (24 §5: ${REPORT_FORMS.join('/')})` })
@@ -243,7 +203,7 @@ router.get('/:type', async (req: Request, res: Response): Promise<void> => {
 
   const allItems = getResultItems(result)
   const items = type === 'intent'
-    ? allItems.filter((item) => (!priority || item.priority === priority) && (!serves || intentServesUid(item) === serves))
+    ? allItems.filter((item) => !priority || item.priority === priority)
     : type === 'report'
       ? allItems.filter((item) => !form || (item as Record<string, unknown>).report_form === form)
       : allItems
@@ -254,17 +214,11 @@ router.get('/:type', async (req: Request, res: Response): Promise<void> => {
     result.data.formTotal = allItems.length
     if (type === 'intent') {
       const unfilteredItems = status ? statusItems : allItems
-      const statusPool = unfilteredItems.filter((item) =>
-        (!priority || item.priority === priority) && (!serves || intentServesUid(item) === serves))
-      const priorityPool = allItems.filter((item) => !serves || intentServesUid(item) === serves)
-      const servesPool = allItems.filter((item) => !priority || item.priority === priority)
+      const statusPool = unfilteredItems.filter((item) => !priority || item.priority === priority)
       result.data.statusOptions = getStatusOptions(statusPool)
       result.data.statusDisplayTotal = statusPool.length
-      result.data.priorityOptions = getIntentPriorityOptions(priorityPool)
-      result.data.priorityTotal = priorityPool.length
-      result.data.servesOptions = getIntentServesOptions(servesPool)
-      result.data.servesTotal = servesPool.length
-      result.data.servesOrders = await readMilestoneOrderIndex(factScope)
+      result.data.priorityOptions = getIntentPriorityOptions(allItems)
+      result.data.priorityTotal = allItems.length
     } else {
       result.data.statusOptions = getStatusOptions(statusItems)
     }

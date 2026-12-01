@@ -8,7 +8,6 @@ import {
   PitfallCardContent,
   IntentCardContent,
   ResearchCardContent,
-  MilestoneCardContent,
 } from '@/pages/ObjectList';
 import { fetchFederationObjects, type FederationObjectItem, type FederationProjectOption } from '@/utils/api';
 import { useProjectScope } from '@/utils/projectContext';
@@ -17,7 +16,7 @@ import { getTypeLabel } from '@/i18n/locales';
 import { projectColorVar, resolvedProjectColorKey } from '@/shared/projectColors';
 import { LDVH_ERROR_SURFACE_CLASS, LDVH_ERROR_TITLE_CLASS } from '@/utils/semanticColors';
 
-const OBJECT_TYPES = ['pitfall', 'intent', 'report', 'norm', 'milestone'] as const;
+const OBJECT_TYPES = ['pitfall', 'intent', 'report', 'norm'] as const;
 
 function ProjectFilterChips({
   projects,
@@ -112,7 +111,6 @@ export default function FederationObjects() {
     if (currentType === 'intent') return <IntentCardContent obj={item} />;
     if (currentType === 'report') return <ResearchCardContent obj={item} />;
     if (currentType === 'norm') return <NormCardContent obj={item} />;
-    if (currentType === 'milestone') return <MilestoneCardContent obj={item} />;
     return null;
   };
 

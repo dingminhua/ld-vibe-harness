@@ -34,7 +34,6 @@ export const COMMON_AUXILIARY_META_KEYS = ['priority'];
 export const AUXILIARY_META_KEYS_BY_TYPE: Record<string, string[]> = {
   intent: [],
   pitfall: [],
-  milestone: [],
 };
 
 const FIELD_ORDER_BY_TYPE: Record<string, string[]> = {
@@ -46,10 +45,6 @@ const FIELD_ORDER_BY_TYPE: Record<string, string[]> = {
   norm: [
     'direction_key', 'report_body',
     'retirement_reason', 'retired_at', 'change_log',
-  ],
-  milestone: [
-    'order', 'parent_goal', 'criterion', 'criterion_kind', 'alignment',
-    'report_body', 'disposition', 'change_log',
   ],
   intent: [
     'question', 'scope_boundary', 'purpose', 'summary', 'evolution', 'report_body',

@@ -1,6 +1,6 @@
 {
   "version": "operation-declarations/v1",
-  "fingerprint": "08d99637d46fa88641bed808d6bf8908f1933458fcdebaeba64fadf26bd82954",
+  "fingerprint": "37474ce60193c05a3de34077208cce15af395d0d96841f848ef81a2b580ba615",
   "generated_from": "specs/",
   "declarations": {
     "collect-subagent-results": {
@@ -83,42 +83,6 @@
       "result_contract": "intent-fact-type::15. 验证与证据边界",
       "source": "intent-fact-type",
       "source_path": "specs/22-Intent-意图.md"
-    },
-    "milestone-list-objects": {
-      "operation_key": "milestone-list-objects",
-      "summary": "枚举 Milestone 事实对象的 F0/F1 投影（顺序、标题、状态与达成条件）",
-      "effect": "read",
-      "arguments_contract": "milestone-fact-type::13. 受控操作",
-      "result_contract": "milestone-fact-type::15. 验证与证据边界",
-      "source": "milestone-fact-type",
-      "source_path": "specs/21-Milestone-里程碑.md"
-    },
-    "milestone-precheck-create": {
-      "operation_key": "milestone-precheck-create",
-      "summary": "只读机械预检一份 Milestone 创建候选，跑与受控创建相同的校验器",
-      "effect": "read",
-      "arguments_contract": "milestone-fact-type::13. 受控操作",
-      "result_contract": "milestone-fact-type::15. 验证与证据边界",
-      "source": "milestone-fact-type",
-      "source_path": "specs/21-Milestone-里程碑.md"
-    },
-    "milestone-read-object": {
-      "operation_key": "milestone-read-object",
-      "summary": "按 object_uid 精确读取一个 Milestone 事实对象的身份块、正文与文件指纹",
-      "effect": "read",
-      "arguments_contract": "milestone-fact-type::13. 受控操作",
-      "result_contract": "milestone-fact-type::15. 验证与证据边界",
-      "source": "milestone-fact-type",
-      "source_path": "specs/21-Milestone-里程碑.md"
-    },
-    "milestone-write-object": {
-      "operation_key": "milestone-write-object",
-      "summary": "对 Milestone 事实对象执行受控创建与 CAS 更新（含 change_log 与写后回读）",
-      "effect": "may_change_state",
-      "arguments_contract": "milestone-fact-type::13. 受控操作",
-      "result_contract": "milestone-fact-type::15. 验证与证据边界",
-      "source": "milestone-fact-type",
-      "source_path": "specs/21-Milestone-里程碑.md"
     },
     "norm-list-objects": {
       "operation_key": "norm-list-objects",

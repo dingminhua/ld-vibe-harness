@@ -15,7 +15,6 @@ import {
 } from "../lib/progressive-read.js";
 import { toParameterSpec } from "../lib/parameter-spec-adapter.js";
 import { registerGoalTools } from "../lib/goal-tools.js";
-import { registerMilestoneTools } from "../lib/milestone-tools.js";
 import { registerIntentTools } from "../lib/intent-tools.js";
 import { registerNormTools } from "../lib/norm-tools.js";
 import { registerPitfallTools } from "../lib/pitfall-tools.js";
@@ -117,11 +116,10 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
   const base = join(projectDir, "ldvh-base");
   try {
     await mkdir(dataDir, { recursive: true });
-    for (const sub of ["milestones", "intents", "norms", "pitfalls", "reports"]) {
+    for (const sub of ["intents", "norms", "pitfalls", "reports"]) {
       await mkdir(join(base, sub), { recursive: true });
     }
     const uids = {
-      milestone: "11111111-1111-4111-8111-111111111111",
       intent: "22222222-2222-4222-8222-222222222222",
       norm: "33333333-3333-4333-8333-333333333333",
       pitfall: "44444444-4444-4444-8444-444444444444",
@@ -151,34 +149,6 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
       "",
     ].join("\n"), "utf8");
 
-    await writeFile(join(base, "milestones", `milestone-${uids.milestone}.md`), [
-      "---",
-      `object_uid: ${uids.milestone}`,
-      "fact_type_key: milestone",
-      "title: 测试里程碑",
-      "parent_goal: project-goal",
-      "status: active",
-      "criterion: 单测全部通过",
-      "criterion_kind: executable-check",
-      "alignment: 服务测试目标正文",
-      "created_at: 2026-11-30T00:00:00.000Z",
-      "change_log:",
-      "  - at: 2026-11-30T00:00:00.000Z",
-      "    provider: test",
-      "    model: test",
-      "    summary: init",
-      "---",
-      "",
-      "# 测试里程碑",
-      "",
-      "## 达成条件",
-      "单测全部通过",
-      "",
-      "## 对齐说明",
-      "服务测试目标正文",
-      "",
-    ].join("\n"), "utf8");
-
     await writeFile(join(base, "intents", `intent-${uids.intent}.md`), [
       "---",
       `object_uid: ${uids.intent}`,
@@ -189,7 +159,6 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
       "scope_boundary: 仅限读取工具",
       "purpose: 降低上下文开销",
       "summary: 测试意图摘要",
-      `serves: ${uids.milestone}`,
       "priority: P2",
       "created_at: 2026-11-30T00:00:00.000Z",
       "change_log:",
@@ -331,7 +300,6 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
     };
     const deps = { dshHomePath: dataPath };
     registerGoalTools(ctx, deps);
-    registerMilestoneTools(ctx, deps);
     registerIntentTools(ctx, deps);
     registerNormTools(ctx, deps);
     registerPitfallTools(ctx, deps);
@@ -341,7 +309,6 @@ test("七类 ldvh_*_read 工具端到端：Schema 无被丢弃关键字、默认
 
     const cases = [
       { tool: "ldvh_goal_read", baseArgs: {}, section: "目标陈述" },
-      { tool: "ldvh_milestone_read", baseArgs: { object_uid: uids.milestone }, section: "达成条件" },
       { tool: "ldvh_intent_read", baseArgs: { object_uid: uids.intent }, section: "当前理解" },
       { tool: "ldvh_norm_read", baseArgs: { object_uid: uids.norm }, section: "核心规则体系" },
       { tool: "ldvh_pitfall_read", baseArgs: { object_uid: uids.pitfall }, section: "根因" },

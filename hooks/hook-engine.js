@@ -50,7 +50,6 @@ const EXTRA_WRITE_TOOLS = new Set([
   "ldvh_register_governed_project",
   "ldvh_unregister_governed_project",
   "ldvh_goal_write",
-  "ldvh_milestone_write",
   "ldvh_intent_write",
   "ldvh_norm_write",
   "ldvh_report_write",

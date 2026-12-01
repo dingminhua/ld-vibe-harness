@@ -33,7 +33,6 @@ const FALLBACK_STATUSES_BY_TYPE: Record<string, string[]> = {
   intent: ['open', 'implemented', 'discarded'],
   report: ['active', 'retired'],
   norm: ['active', 'retired'],
-  milestone: ['active', 'achieved', 'retired'],
 };
 
 interface ObjectStatusFilterProps {

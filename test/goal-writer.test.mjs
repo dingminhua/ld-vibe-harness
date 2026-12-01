@@ -9,7 +9,6 @@ import {
 	goalFilePath,
 	parseMilestones,
 	hasLegacyMilestoneSection,
-	readServableMilestones,
 	readGoalObject,
 	splitBodySections,
 	updateGoalObject,
@@ -18,8 +17,7 @@ import {
 	validateGoalFrontmatter,
 } from "../lib/goal-writer.js";
 import { authoritativeSignature } from "../lib/signature-channel.js";
-import { seedMilestones, milestoneUid, withTemp } from "./helpers.mjs";
-import { skipWithoutCorpus } from "./helpers.mjs";
+import { withTemp } from "./helpers.mjs";
 
 const SIG = authoritativeSignature({ provider: "test-provider", model: "test-model" });
 
@@ -257,18 +255,17 @@ test("legacy 子目标 section: editable content is refused — no drift through
 	});
 });
 
-test("legacy 子目标 section: dropping it succeeds once every anchor migrated (25 §7 → 28)", async () => {
+test("legacy 子目标 section: dropping it succeeds (25 §7)", async () => {
 	await withTemp("goal.", async (base) => {
 		const root = await freshRoot(base);
 		await writeLegacyGoal(root);
-		await seedMilestones(root, ["SG-1", "SG-2"]);
 		const cur = await readGoalObject({ factSourceRoot: root });
 		const r = await updateGoalObject({
 			factSourceRoot: root,
 			expectedFingerprint: cur.value.fingerprint,
 			frontmatterAfter: { ...cur.value.frontmatter },
 			bodyMarkdownAfter: "## 目标陈述\n\n这是一个项目目标陈述，说明为什么与要实现什么。\n",
-			changeSummary: "子目标已迁入 Milestone 载体，删除旧段",
+			changeSummary: "清理历史子目标旧段",
 			sessionSignature: SIG,
 		});
 		assert.equal(r.ok, true, JSON.stringify(r.error));
@@ -302,30 +299,6 @@ test("anchor stability: rewriting or reordering SG-n is refused; adding is allow
 	const added = validateAnchorStability(["SG-1", "SG-2"], ["SG-1", "SG-2", "SG-3"]);
 	assert.equal(added.ok, true, JSON.stringify(added.issues));
 });
-
-test("readServableMilestones resolves milestones from Milestone carriers, not from goal.md (28 §12.3)", async () => {
-	await withTemp("goal.", async (base) => {
-		const root = await freshRoot(base);
-		await createGoalObject({
-			factSourceRoot: root,
-			frontmatterDraft: { title: "T", change_summary: "init" },
-			bodyMarkdown: validBody(),
-			sessionSignature: SIG,
-		});
-		const empty = await readServableMilestones({ factSourceRoot: root });
-		assert.equal(empty.ok, true, JSON.stringify(empty.error));
-		assert.deepEqual(empty.value.milestones, []);
-
-		await seedMilestones(root, ["SG-1", "SG-2"]);
-		const listed = await readServableMilestones({ factSourceRoot: root });
-		assert.deepEqual(listed.value.milestones.map((g) => g.object_uid), [milestoneUid(1), milestoneUid(2)]);
-
-		await seedMilestones(root, ["SG-3"], { status: "retired", indexOffset: 10 });
-		const retiredOnly = await readServableMilestones({ factSourceRoot: root });
-		assert.deepEqual(retiredOnly.value.milestones.map((g) => g.object_uid), [milestoneUid(1), milestoneUid(2)]);
-	});
-});
-
 
 test("achieved is terminal — a later update is refused (25 §7 冻结)", async () => {
 	await withTemp("goal.", async (base) => {
@@ -466,17 +439,6 @@ test("splitBodySections returns the H2 sections in order", () => {
 	assert.equal(s[0].text, "aaa");
 });
 
-test("readServableMilestones reports the real repo milestones (integration)", async (t) => {
-	if (await skipWithoutCorpus(t)) return;
-	const root = fileURLToPath(new URL("../../ldvh-base", import.meta.url));
-	const r = await readServableMilestones({ factSourceRoot: root });
-	assert.equal(r.ok, true, JSON.stringify(r.error));
-	assert.equal(r.value.status, "active");
-	assert.equal(r.value.milestones.length, 4);
-	assert.deepEqual(r.value.milestones.map((g) => g.order), [1, 2, 3, 4]);
-});
-
-
 test("goal tools: read/write lifecycle through the real tool handlers", async () => {
 	const { mkdir } = await import("node:fs/promises");
 	const { makeExecute } = await import("../lib/goal-tools.js");
@@ -512,10 +474,10 @@ test("goal tools: read/write lifecycle through the real tool handlers", async ()
 	});
 });
 
-test("goal tools: goal-read-object derives milestones from Milestone carriers, never crashing on them", async () => {
+test("goal tools: goal-read-object returns Goal statement without milestones", async () => {
 	const { makeExecute } = await import("../lib/goal-tools.js");
 	const { initRepo, git } = await import("./helpers.mjs");
-	await withTemp("goal-tools-milestones.", async (base) => {
+	await withTemp("goal-tools-statement.", async (base) => {
 		const repo = await initRepo(base, { name: "repo" });
 		await git(repo, ["commit", "-qm", "init"]);
 		const factRoot = join(repo, "ldvh-base");
@@ -538,7 +500,6 @@ test("goal tools: goal-read-object derives milestones from Milestone carriers, n
 			"夹具目标陈述。",
 			"",
 		].join("\n"), "utf8");
-		await seedMilestones(factRoot, ["SG-1", "SG-2"]);
 
 		const home = join(base, "home");
 		await mkdir(join(home, "ldvh"), { recursive: true });
@@ -551,14 +512,8 @@ test("goal tools: goal-read-object derives milestones from Milestone carriers, n
 
 		const read = await handlers["goal-read-object"]({}, ctx);
 		assert.equal(read.outcome, "completed", JSON.stringify(read.gaps));
-		assert.equal(read.result.milestones.length, 2, JSON.stringify(read.result.milestones));
-		assert.equal(read.result.milestones_unresolved, false);
-		for (const sg of read.result.milestones) {
-			assert.equal(typeof sg.object_uid, "string");
-			assert.equal(typeof sg.title, "string");
-			assert.equal(typeof sg.order, "number");
-			assert.equal("anchor" in sg, false);
-		}
+		assert.equal(read.result.title, "夹具项目目标");
+		assert.equal("milestones" in read.result, false);
 	});
 });
 

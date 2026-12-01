@@ -6,7 +6,6 @@ export const CATEGORY_COLORS: Record<string, string> = {
   report: '#14b8a6',
   norm: '#8b5cf6',
   goal: '#10b981',
-  milestone: '#84cc16',
   external_research: '#0ea5e9',
   internal_audit: '#8b5cf6',
   technical_assessment: '#f59e0b',

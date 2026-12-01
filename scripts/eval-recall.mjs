@@ -13,7 +13,6 @@ import { recallByFilePaths, recallForAction } from "../lib/source-recall.js";
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 async function seedEvalRepo(root) {
-  await mkdir(join(root, "ldvh-base", "milestones"), { recursive: true });
   await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
   await mkdir(join(root, "ldvh-base", "pitfalls"), { recursive: true });
   await mkdir(join(root, "ldvh-base", "reports"), { recursive: true });
@@ -29,22 +28,6 @@ async function seedEvalRepo(root) {
     "",
     "## 目标陈述",
     "让多宿主 AI 编程过程可追溯、有防线、越用越稳。",
-  ].join("\n"), "utf8");
-
-  await writeFile(join(root, "ldvh-base", "milestones", "milestone-11111111.md"), [
-    "---",
-    "object_uid: milestone-11111111",
-    "fact_type_key: milestone",
-    "title: 发布 0.1.0 并保障双源召回高精度",
-    "status: active",
-    "parent_goal: goal-00000001",
-    "criterion: 双平台 CI 全绿且召回基准测试全部通过",
-    "criterion_kind: closure-records",
-    "created_at: 2026-11-10T00:00:00.000Z",
-    "---",
-    "",
-    "## 达成条件",
-    "完成双源召回优先级重构并通过基准评测。",
   ].join("\n"), "utf8");
 
   await writeFile(join(root, "ldvh-base", "norms", "norm-22222222.md"), [
@@ -115,12 +98,11 @@ async function runEval() {
     assert.ok(targetedCarrier.counts.hits >= 1 && targetedCarrier.counts.hits < 12, `精准查询应明显收敛（<12），实际 ${targetedCarrier.counts.hits}`);
     assert.equal(targetedCarrier.carriers[0]?.specKey, "controlled-commit");
 
-    // 场景 3：Goal + active Milestone 锚点稳定输出
+    // 场景 3：Goal 锚点稳定输出（仅注入 Goal 目标陈述）
     const anchor = await buildGoalAnchorForRoot({ root: sandbox });
     assert.equal(anchor.goalPresent, true);
-    assert.equal(anchor.milestoneCount, 1);
     assert.match(anchor.text, /打造高可靠多宿主 AI 协作治理底座/);
-    assert.match(anchor.text, /发布 0\.1\.0 并保障双源召回高精度/);
+    assert.match(anchor.text, /让多宿主 AI 编程过程可追溯/);
 
     // 场景 4：同路径/同线索下，Norm / Pitfall 严格排在更晚创建的 Report 之前
     const priorityRecall = await recallForAction({
