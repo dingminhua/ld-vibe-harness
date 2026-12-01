@@ -37,7 +37,7 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验沉淀�
 
 | 宿主 | 接入方式 | MCP 工具 | Hook 自动注入 | 人工门禁 | 子代理把关 | 内嵌看板 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅（兼容直连与 `call_mcp_tool`） | Hook `force_ask` | ✅ | ✅（本地 + 远程自包含 MCP App） |
+| Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅（兼容直连与 `call_mcp_tool`） | Hook 验签 Human Gate（2 选项 `ask_question` 确认） | ✅ | ✅（本地 + 远程自包含 MCP App） |
 | Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | `human_confirmed` / Web / CLI | — | 浏览器 |
 | DSH | `adapters/dsh`（Cordis 插件） | ✅ | — | 内嵌交互 | ✅ | ✅ |
 | Claude Code | `.claude-plugin/plugin.json`（预留） | ✅ | — | `human_confirmed` / Web / CLI | — | 浏览器 |

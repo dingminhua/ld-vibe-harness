@@ -38,7 +38,7 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 
 ### 1.3 四层防线
 
-主控自查 → 机械校验（受控写入、写后回读、Git Gate 终闸）→ 可选独立代理审核（动手前挑刺）→ 可选独立代理复核（收口前核证）。高风险写入（登记/取消管辖、Intent/Norm 创建与终态）始终走 `force_ask` 人工门禁。
+主控自查 → 机械校验（受控写入、写后回读、Git Gate 终闸）→ 可选独立代理审核（动手前挑刺）→ 可选独立代理复核（收口前核证）。高风险写入（登记/取消管辖、Intent/Norm 创建与终态）始终走 Hook 验签 Human Gate（2 选项 `ask_question` 确认）人工门禁。
 
 ## 2. 单核多壳：哪些通用，哪些要按宿主包装
 
@@ -85,7 +85,7 @@ ldvh host setup   --host <antigravity|codex|dsh> [--apply] [--target PATH]
 ### 2.3 能力的可移植程度
 
 - **完全通用**：六类事实源、Git Gate、CLI、Web 看板、MCP 工具。
-- **依赖宿主 Hook**：自主召回注入、`force_ask` 门禁、文件版本守卫。宿主若没有等价 Hook，这几项会降级为“靠 AI 自觉按 Skill 调用”，机械保障变弱。
+- **依赖宿主 Hook**：自主召回注入、Hook 验签 Human Gate 门禁、文件版本守卫。宿主若没有等价 Hook，这几项会降级为“靠 AI 自觉按 Skill 调用”，机械保障变弱。
 - **依赖宿主子代理**：三把关与经验记录需要宿主能派独立子代理；没有则只能由主控自查。
 
 ## 3. 本轮重构：三保留、三清理、五打通
@@ -93,7 +93,7 @@ ldvh host setup   --host <antigravity|codex|dsh> [--apply] [--target PATH]
 ### 3.1 三保留
 
 1. 六类事实对象 + CAS 并发保护 + Git Gate 终闸。
-2. 高风险写入 `force_ask` 门禁 + 三处把关请示。
+2. 高风险写入 Hook 验签 Human Gate 门禁 + 三处把关请示。
 3. 经验后台代理记录通道。
 
 ### 3.2 三清理（已移除的历史包袱）
