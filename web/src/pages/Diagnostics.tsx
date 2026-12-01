@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import { useI18n } from '@/i18n/context';
@@ -8,8 +8,6 @@ import {
 } from '@/utils/api';
 import { LDVH_ERROR_TEXT_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
 import type { LocaleKey } from '@/i18n/locales';
-
-type Tab = 'gate';
 
 type Translation = (key: LocaleKey, params?: Record<string, string>) => string;
 
@@ -230,7 +228,6 @@ function GatePanel({ report, t }: { report: GateReport; t: Translation }) {
 
 export default function Diagnostics() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>('gate');
   const [gate, setGate] = useState<GateReport | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -248,32 +245,12 @@ export default function Diagnostics() {
     return () => {
       cancelled = true;
     };
-  }, [tab]);
-
-  const current = gate;
-  const tabs = useMemo(() => ([
-    { key: 'gate' as Tab, label: t('diagnostics.tab.gate') },
-  ]), [t]);
+  }, []);
 
   return (
     <div className="ldvh-page-frame">
       <div className="ldvh-page-topbar mb-4">
-        <PageHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="ldvh-tab-list">
-              {tabs.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setTab(item.key)}
-                  className={`ldvh-tab-button ${tab === item.key ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </PageHeader>
+        <PageHeader />
       </div>
 
       {error ? (
@@ -281,13 +258,13 @@ export default function Diagnostics() {
           <p className="ldvh-body-muted">{t('diagnostics.loadFailed')}</p>
           <p className={`ldvh-meta ${LDVH_ERROR_TEXT_CLASS}`}>{error}</p>
         </div>
-      ) : !current ? (
+      ) : !gate ? (
         <div className="flex justify-center py-10">
           <div className="ldvh-spinner" />
         </div>
-      ) : tab === 'gate' && gate ? (
+      ) : (
         <GatePanel report={gate} t={t} />
-      ) : null}
+      )}
     </div>
   );
 }

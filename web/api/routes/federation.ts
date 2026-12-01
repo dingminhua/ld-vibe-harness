@@ -11,7 +11,6 @@ export interface FederationProjectCard {
   color?: string
   isDefault: boolean
   intentOpen?: number
-  pendingDecisions?: number
   lastActivityAt?: string
   issues: string[]
 }

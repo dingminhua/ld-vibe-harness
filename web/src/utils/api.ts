@@ -36,13 +36,6 @@ export interface ObjectItem {
   trigger_signal?: string;
   retirement_reason?: string;
   retired_at?: string;
-  phenomenon?: string;
-  attribution?: string;
-  occurrence?: {
-    count?: number;
-    first_at?: string;
-    last_at?: string;
-  };
   direction_key?: string;
   order?: number;
   parent_goal?: string;
@@ -258,11 +251,6 @@ export interface CognitionRecentActivityItem {
   typeColor: string;
   priority?: string;
   serves?: string;
-  occurrence?: {
-    count?: number;
-    first_at?: string;
-    last_at?: string;
-  };
   status?: string;
   pre_audit_passed?: boolean;
   read_status: string;
@@ -706,7 +694,6 @@ export interface FederationProjectCard {
   color?: string;
   isDefault: boolean;
   intentOpen?: number;
-  pendingDecisions?: number;
   lastActivityAt?: string;
   issues: string[];
 }
@@ -832,21 +819,4 @@ export async function fetchGateReport(): Promise<GateReport> {
 
 export async function fetchQueueReport(): Promise<QueueReport> {
   return request<QueueReport>('/diagnostics/queue');
-}
-
-export interface ObservationRow {
-  at: string | null;
-  anchor: string | null;
-  phenomenon: string | null;
-  status: string | null;
-  group: string | null;
-}
-
-export interface ObservationGroupRow {
-  group: string;
-  pendingCount: number;
-  promotionReady: boolean;
-  firstAt: string | null;
-  lastAt: string | null;
-  latestPhenomenon: string | null;
 }

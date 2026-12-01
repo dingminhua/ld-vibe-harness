@@ -47,7 +47,6 @@ interface RecentActivityBuildItem {
   status?: string
   priority?: string
   serves?: string
-  occurrence?: { count?: number; first_at?: string; last_at?: string }
   refs?: Array<{ object_uid: string; title?: string; type?: string }>
   read_status: string
   field_issues: Array<Record<string, unknown>>
@@ -98,7 +97,7 @@ function factKey(type: string, objectId: string, objectUid?: string): string {
 
 function toIssue(record: Record<string, unknown>): CognitionIssue {
   return {
-    section: String(record.section ?? 'inbox'),
+    section: String(record.section ?? 'recentActivity'),
     code: String(record.code ?? 'unknown'),
     message: String(record.message ?? ''),
     ...(record.object_ref !== undefined ? { object_ref: String(record.object_ref) } : {}),
@@ -404,7 +403,6 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       typeColor: getTypeColor(build.type),
       ...(build.priority !== undefined ? { priority: build.priority } : {}),
       ...(build.serves !== undefined ? { serves: build.serves } : {}),
-      ...(build.occurrence !== undefined ? { occurrence: build.occurrence } : {}),
       ...(build.refs !== undefined ? { refs: build.refs } : {}),
       ...(build.status !== undefined ? { status: build.status } : {}),
       read_status: build.read_status,

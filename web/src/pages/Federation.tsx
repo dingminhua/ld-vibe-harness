@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Inbox, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowRight, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import ProjectIssuesNotice from '@/components/ProjectIssuesNotice';
 import { fetchFederationOverview, type FederationOverviewData, type FederationProjectCard } from '@/utils/api';
@@ -86,16 +86,12 @@ export default function Federation() {
                       </span>
                     </div>
                     <div className="grid flex-1 gap-2 px-3.5 py-3">
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <div className="rounded-md border border-ldvh-border/60 bg-ldvh-bg/40 px-2.5 py-2">
                           <p className="ldvh-caption-strong flex items-center gap-1.5"><Sparkles size={12} />{t('federation.intentOpen')}</p>
                           <p className="mt-0.5 ldvh-stat-value">
                             {countText(project.intentOpen)}
                           </p>
-                        </div>
-                        <div className="rounded-md border border-ldvh-border/60 bg-ldvh-bg/40 px-2.5 py-2">
-                          <p className="ldvh-caption-strong flex items-center gap-1.5"><Inbox size={12} />{t('federation.pendingDecisions')}</p>
-                          <p className="mt-0.5 ldvh-stat-value">{countText(project.pendingDecisions)}</p>
                         </div>
                       </div>
                       <p className="ldvh-meta">{t('federation.lastActivity')}: {project.lastActivityAt ? formatDateTime(project.lastActivityAt) : '—'}</p>
