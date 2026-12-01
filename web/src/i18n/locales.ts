@@ -1374,7 +1374,6 @@ export const UI_LOCALES = {
     'help.workspace.host.antigravity.ui': '内嵌 + 远程 MCP App + 浏览器',
     'help.workspace.host.codex.ui': '本地/局域网浏览器',
     'help.workspace.host.dsh.ui': 'DSH 内嵌面板',
-    'help.workspace.host.claude.ui': '本地/局域网浏览器（清单预留）',
     'help.workspace.sharedDirNote': '所有宿主默认共享 ~/.ldvh（可用环境变量 LDVH_DATA_DIR 隔离）；在 Antigravity 记下的目标与经验，切到 Codex 或 DSH 依然可用。',
 
     'help.workspace.accessTitle': '多端访问方式',
@@ -2111,7 +2110,6 @@ export const UI_LOCALES = {
     'help.workspace.host.antigravity.ui': 'Embedded + Remote MCP App + Browser',
     'help.workspace.host.codex.ui': 'Local / LAN Browser',
     'help.workspace.host.dsh.ui': 'DSH Embedded Panel',
-    'help.workspace.host.claude.ui': 'Local / LAN Browser (Reserved)',
     'help.workspace.sharedDirNote': 'All hosts share ~/.ldvh by default (override with LDVH_DATA_DIR); goals and pitfalls recorded in Antigravity carry over to Codex and DSH.',
 
     'help.workspace.accessTitle': 'Access Modes',

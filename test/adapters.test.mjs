@@ -32,7 +32,7 @@ test("适配器契约：三宿主齐全且都满足契约，未知宿主返回 n
   assert.equal(validateAdapterContract(null).ok, false);
 });
 
-test("行业清单：六份根清单与 DSH 子包清单都是合法 JSON 且关键字段齐全", async () => {
+test("行业清单：五份根清单与 DSH 子包清单都是合法 JSON 且关键字段齐全", async () => {
   const root = await readJson("package.json");
   assert.match(root.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, "package.json version 须为合法 SemVer");
   assert.equal(root.copyright, "Copyright (c) 2026 LaoDing");
@@ -69,10 +69,6 @@ test("行业清单：六份根清单与 DSH 子包清单都是合法 JSON 且关
   assert.ok(server, ".mcp.json 缺少 ldvh 服务");
   assert.equal(server.command, "node");
   assert.deepEqual(server.args, ["./server/mcp-server.js"]);
-
-  const claude = await readJson(".claude-plugin/plugin.json");
-  assert.equal(claude.name, "ldvh");
-  assert.equal(claude.version, root.version);
 
   const dsh = await readJson("adapters/dsh/package.json");
   assert.equal(dsh.version, root.version);

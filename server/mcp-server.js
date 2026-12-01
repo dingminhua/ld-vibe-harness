@@ -164,7 +164,7 @@ function buildMcpInputSchema(descriptor) {
   if (HUMAN_GATE_TOOLS.has(descriptor?.name) && !schema.properties.human_confirmed) {
     schema.properties.human_confirmed = {
       type: "boolean",
-      description: "仅在无 PreToolUse Hook 的 MCP 宿主（如 Codex / Claude Code）中，向 Human 呈报并取得明确同意后传 true；Antigravity 下忽略此字段、仅认 Hook 验签的 ask_question Human Gate。",
+      description: "仅在无 PreToolUse Hook 的 MCP 宿主（如 Codex）中，向 Human 呈报并取得明确同意后传 true；Antigravity 下忽略此字段、仅认 Hook 验签的 ask_question Human Gate。",
     };
   }
   return schema;

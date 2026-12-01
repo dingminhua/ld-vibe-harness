@@ -1,4 +1,4 @@
-# LDVH 根包 DSH bundle patch（单仓库同时支持 Antigravity / Codex / Claude Code / DSH）。
+# LDVH 根包 DSH bundle patch（单仓库同时支持 Antigravity / Codex / DSH）。
 - insert:
     - id: dsh-ldvh
       name: 'ld-vibe-harness'

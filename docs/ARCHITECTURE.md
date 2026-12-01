@@ -65,7 +65,6 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 | Antigravity | `plugin.json`、`mcp_config.json`、`hooks.json`、`rules/AGENTS.md` | Hook 载荷翻译（`hooks/*.mjs`，同时兼容直连工具与懒加载 `call_mcp_tool` / `mcp_tool` 解包及 `overwrite.Arguments._ldvh_context` 注入）、会话签名、`SessionStart` / `PreInvocation` / `PostToolUse` 记账入 `gate-events.jsonl`、MCP App 内嵌看板；安装器同步到 `~/.gemini/config/plugins/ldvh`（必须是真实目录，Junction 会被加载器跳过） |
 | Codex | `.codex-plugin/plugin.json`、`.mcp.json`、`skills/` | 无 Hook 与子代理接口，三把关退化为按 skills 自觉执行；安装器可把 `[mcp_servers.ldvh]`（绝对路径）写入 `~/.codex/config.toml` |
 | DSH | `adapters/dsh/{package.json,cordis.patch.yml,index.js}` | Cordis 插件：注册核心工具、装宿主接缝、挂载 `/ldvh/api` 与 `/ldvh` |
-| Claude Code（预留） | `.claude-plugin/plugin.json`，复用 `.mcp.json` | 暂无专用适配代码 |
 
 新增宿主只需：补一份清单、写一个满足 `validateAdapterContract` 的安装器、登记到 `adapters/_contract.js`。
 
