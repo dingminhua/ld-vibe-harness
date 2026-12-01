@@ -40,11 +40,10 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验沉淀�
 | Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅（兼容直连与 `call_mcp_tool`） | Hook 验签 Human Gate（2 选项 `ask_question` 统一题面审批） | ✅ | ✅（本地 + 远程自包含 MCP App） |
 | Codex | `.codex-plugin/plugin.json` + `.mcp.json` | ✅ | — | `human_confirmed` / Web / CLI | — | 浏览器 |
 | DSH | `adapters/dsh`（Cordis 插件） | ✅ | — | 内嵌交互 | ✅ | ✅ |
-| Claude Code | `.claude-plugin/plugin.json`（预留） | ✅ | — | `human_confirmed` / Web / CLI | — | 浏览器 |
 
 “—”表示该宿主暂无等价接口，对应能力退化为按 `skills/` 指引由主控自觉执行；事实源、工具与 Git Gate 不受影响。
 
-四个宿主默认**共享同一个数据目录 `~/.ldvh`**：在 Antigravity 里记下的目标与经验，换到 Codex 或 DSH 照样能召回。需要隔离时设置环境变量 `LDVH_DATA_DIR`。
+三个宿主默认**共享同一个数据目录 `~/.ldvh`**：在 Antigravity 里记下的目标与经验，换到 Codex 或 DSH 照样能召回。需要隔离时设置环境变量 `LDVH_DATA_DIR`。
 
 ## 六个业务系统
 
@@ -118,8 +117,7 @@ node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-r
 
 ```text
 plugin.json  mcp_config.json  hooks.json        Antigravity 清单
-.codex-plugin/plugin.json  .mcp.json            Codex 清单（.mcp.json 同时供 Claude Code 使用）
-.claude-plugin/plugin.json                      Claude Code 清单
+.codex-plugin/plugin.json  .mcp.json            Codex 清单
 lib/ server/ hooks/ cli/                        宿主无关核心：事实源、MCP 服务、Hook 引擎、命令行
 adapters/                                       多宿主薄适配层与安装器
 skills/ agents/ rules/                          操作指引、子代理与治理锚点
