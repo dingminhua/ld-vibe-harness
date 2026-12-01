@@ -50,8 +50,8 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验沉淀�
 
 | 价值 | 业务系统 | 作用 |
 | :--- | :--- | :--- |
-| 对齐 Vibe | 目标规划 | Goal / Milestone 承载长期意图与可核对的达成条件 |
-| 对齐 Vibe | 意图记录 | Intent 承接值得跨行动推进的想法与未决问题 |
+| 对齐 Vibe | 目标规划 | Goal 承载项目长期目标陈述与达成边界 |
+| 对齐 Vibe | 意图记录 | Intent 承接项目跨行动要推进的事情与待决方向线 |
 | 对齐 Vibe | 双源召回 | 每轮动手前从规范源与事实源召回相关候选 |
 | 协调 Coding | 把关请示 | 行动前审方案、收口前复核结果、遇复杂外部难题先内查再请示是否联网（人主动提出不重复请示） |
 | 协调 Coding | 调研吸收 | 主控先内查再联网取证，输出三态证据与逐字引证并按需沉淀报告 |
@@ -99,10 +99,10 @@ node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-r
 ## Web 看板
 
 - **多端访问**：本地守护服务默认监听 `0.0.0.0:3299`（端口冲突自动顺延），本机与局域网设备均可访问 `http://127.0.0.1:3299/ldvh/`。Antigravity 面板内的 MCP App（`ui://ldvh/app.html`）采用单文件自包含打包并通过 `ldvh_app_api_proxy` 隧道代理请求，在远程 `antigravity.google.com` 同样全功能直连可用。
-- **核心页面**：聚焦（项目/分支两级视角）、六类事实对象看板、目录、变更、提交、诊断（直读 `~/.ldvh/ldvh/gate-events.jsonl`）、设置（支持跨平台系统原生目录选择框与把关/积累开关）以及全新 5 章节帮助手册（`/help`）。
+- **核心页面**：聚焦（项目/分支两级视角）、五类事实对象看板、目录、变更、提交、诊断（直读 `~/.ldvh/ldvh/gate-events.jsonl`）、设置（支持跨平台系统原生目录选择框与把关/积累开关）以及全新 5 章节帮助手册（`/help`）。
 - **预编译直跑**：前端构建产物包含 `web/api-js` 与 `web/shared-js` 预编译后端，免实时转译启动。
 
-| 聚焦总览（Goal / Milestone / 事实概览） | 结构化事实看板（六类对象管理） |
+| 聚焦总览（Goal / 意图 / 事实概览） | 结构化事实看板（五类对象管理） |
 | :---: | :---: |
 | ![聚焦总览](docs/screenshots/01-focus.png) | ![结构化事实看板](docs/screenshots/02-facts.png) |
 | **诊断与事件账（Hook / Gate Events）** | **五章节交互式帮助手册** |
@@ -110,9 +110,9 @@ node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-r
 
 ## 受控提交与统一署名
 
-- 仓库提供 **30 个模型可见 MCP 工具**（含只读路由自查工具 `ldvh_session_signature`）及 app-only 隧道工具 `ldvh_app_api_proxy`。
+- 仓库提供 **26 个模型可见 MCP 工具**（含只读路由自查工具 `ldvh_session_signature`）及 app-only 隧道工具 `ldvh_app_api_proxy`。
 - 在受管辖仓库中，AI 发起任何 `git commit` 均统一先查询 `ldvh_session_signature`，使用中文标题、`关键变更:` 以及 `LDVH-Provider` / `LDVH-Model` trailer 署名；Git Gate 仅在暂存区触及 `ldvh-base/`、`specs/` 或 `plugin-specs/` 时强拦，不阻碍人类手工提交与 `git merge`。
-- **术语提示**：v2 已将 `Spark → Intent`（`ldvh-base/intents/`）、`SubGoal → Milestone`（`ldvh-base/milestones/`）彻底统一；旧仓迁移指引见看板帮助页「自检与排错」。
+- **术语提示**：v2 已将 `Spark → Intent`（`ldvh-base/intents/`），并移除 `Milestone` 层级、将待推进事项统一收敛至 `Intent`；旧仓迁移指引见看板帮助页「自检与排错」。
 
 ## 目录结构
 
@@ -123,7 +123,7 @@ plugin.json  mcp_config.json  hooks.json        Antigravity 清单
 lib/ server/ hooks/ cli/                        宿主无关核心：事实源、MCP 服务、Hook 引擎、命令行
 adapters/                                       多宿主薄适配层与安装器
 skills/ agents/ rules/                          操作指引、子代理与治理锚点
-plugin-specs/                                   随包内置的运行时结构化规范（17 份 YAML）
+plugin-specs/                                   随包内置的运行时结构化规范（16 份 YAML）
 web/                                            React 看板与 Express 接口
 specs/                                          开发期完整中文规范原文（不随 npm 包分发）
 ```
