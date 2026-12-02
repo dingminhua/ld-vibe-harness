@@ -15,13 +15,13 @@ description: 把一个 Git 仓库接入 LDVH 管辖：检查候选仓库、登�
    - `not_governed`：继续。
 2. **检查候选仓库**：确认目录是 Git 根目录（不是子目录、不是 bare 仓库）。可运行 `ldvh governed-project inspect --project <绝对路径>`，或在 LDVH 设置页（`/ldvh/settings`）点「检查候选仓库」。
 3. **登记并安装 Git Gate**：这是 Human Gate 事项，必须由 Human 明确确认。
-   - 调用 `ldvh_register_governed_project`（宿主会弹出确认）；或让 Human 在设置页点「登记并安装 Git Hook」；或使用 `ldvh governed-project install --project <路径> --id <项目ID> --human-confirmed`（仅在 Human 已明确同意时）。
+   - 在正文呈报目标仓库路径与项目 ID 后，直接调用 `ldvh_register_governed_project` 触发唯一标准确认弹窗，勿提前自造 `ask_question`；或让 Human 在设置页点「登记并安装 Git Hook」；或使用 `ldvh governed-project install --project <路径> --id <项目ID> --human-confirmed`（仅在 Codex 等无 Hook 确认宿主且 Human 已明确同意时）。
    - 在 Codex 中，MCP 登记只更新管辖名册。完成项目接入时使用设置页或上面的 CLI 安装 Git Hook。
    - 完成后再次调用 `ldvh_resolve_governance_scope`，应为 `governed`。
 4. **建立项目目标**：调用 `ldvh_goal_read`。
    - 没有 Goal：与 Human 对话，把长期意图整理成一句话目标，再用 `ldvh_goal_write`（`action=create`）写入。目标的每次修订都需要 Human 确认。
    - 有 Goal：展示给 Human 核对，不擅自改动。
-5. **按需登记首批 Intent**：若有待跨行动推进的事项或待决方向线，用 `ldvh_intent_precheck_create` 预检并经 `ldvh_intent_write`（Human Gate 确认后）登记为 `Intent`。
+5. **按需登记首批 Intent**：若有待跨行动推进的事项或待决方向线，先用 `ldvh_intent_precheck_create` 预检，在正文呈报查重结论、核心问题与停止边界后，直接调用 `ldvh_intent_write` 触发唯一标准 Human Gate 确认弹窗登记为 `Intent`（勿提前自造 `ask_question` 确认弹窗）。
 6. **交付**：说明接入结果、Git Gate 状态与下一步，并提示可用 `ldvh_open_dashboard` 打开看板。
 
 ## 纪律

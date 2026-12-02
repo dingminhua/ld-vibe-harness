@@ -218,6 +218,38 @@ function isHumanGateAction(ldvhName, args) {
   return { gated: false, label: "" };
 }
 
+const REVIEW_ASK_QUESTION_RE = /^\s*LDVH\s*(?:行动前把关|收口前把关|联网调查)\b/;
+const REVIEW_ASK_OPTION_RE = /^(?:代理审核|主控自审|代理复核|主控自查|联网调查|不调查)$/;
+const CUSTOM_GATE_CONFIRM_Q_RE = /(?:是否|确认|同意|批准|放行|请示)/;
+const CUSTOM_GATE_CONFIRM_OPT_RE = /^(?:\(Recommended\)\s*)?(?:(?:确认|同意|批准|立即)(?:受控)?(?:创建|新建|写入|落实|结项|废弃|终结|退役|登记|注册|取消|注销|执行)|(?:确认|同意|批准)(?:该|此|本)?(?:意图|Intent|规范|Norm|操作|提案)?$)/i;
+const CUSTOM_GATE_TARGET_PAIRS = [
+  [/(?:Intent|意图)/i, /(?:创建|新建|新增|建档|登记|写入|落实|结项|废弃|终结|转入终态|implemented|discarded)/i],
+  [/(?:Norm|事实规范|项目规范)/i, /(?:创建|新建|新增|建档|写入|退役|废弃|终结|retired)/i],
+  [/管辖/, /(?:登记|注册|接入|纳入|取消|注销|移除|解除)/],
+];
+
+/**
+ * 识别模型在触发 Hook 门禁前提前自造（或擅自改写）的 Human Gate 动作确认弹窗，避免触发 2 次重复请示。
+ * 严格放行三把关/联网征询弹窗及普通业务澄清、方案二选一提问。
+ */
+export function isCustomHumanGateAsk(questionObj) {
+  const qText = typeof questionObj?.question === "string" ? questionObj.question.trim() : "";
+  const opts = Array.isArray(questionObj?.options)
+    ? questionObj.options.map((o) => (typeof o === "string" ? o.trim() : "")).filter(Boolean)
+    : [];
+  if (!qText) return false;
+  if (REVIEW_ASK_QUESTION_RE.test(qText) || opts.some((o) => REVIEW_ASK_OPTION_RE.test(o))) {
+    return false;
+  }
+  const hasExplicitGateMarker = qText.includes("Human Gate")
+    || (opts.length === 2 && opts[0] === HUMAN_GATE_APPROVE_OPTION && opts[1] === HUMAN_GATE_REJECT_OPTION);
+  if (hasExplicitGateMarker) return true;
+  const matchesPair = CUSTOM_GATE_TARGET_PAIRS.some(([objRe, actRe]) => objRe.test(qText) && actRe.test(qText));
+  return matchesPair
+    && CUSTOM_GATE_CONFIRM_Q_RE.test(qText)
+    && opts.some((o) => CUSTOM_GATE_CONFIRM_OPT_RE.test(o));
+}
+
 function clipText(value, max = 120) {
   const s = typeof value === "string" ? value.trim() : "";
   if (!s) return "";
@@ -1525,18 +1557,19 @@ export function createHookEngine(options = {}) {
         const opts = Array.isArray(q.options) ? q.options : [];
         const looksLikeHumanGate = q.question.includes("Human Gate")
           || opts.includes(HUMAN_GATE_APPROVE_OPTION)
-          || opts.includes(HUMAN_GATE_REJECT_OPTION);
+          || opts.includes(HUMAN_GATE_REJECT_OPTION)
+          || isCustomHumanGateAsk(q);
         if (looksLikeHumanGate) {
           if (gateState.pending.title && !q.question.includes(gateState.pending.title)) {
             return {
               decision: "deny",
-              reason: `LDVH Human Gate 提问守卫：question 必须包含待确认对象标题「${gateState.pending.title}」`,
+              reason: `LDVH Human Gate 提问守卫：question 必须包含待确认对象标题「${gateState.pending.title}」（建议原样使用：${gateState.pending.question}）`,
             };
           }
           if (opts.length !== 2 || opts[0] !== HUMAN_GATE_APPROVE_OPTION || opts[1] !== HUMAN_GATE_REJECT_OPTION) {
             return {
               decision: "deny",
-              reason: `LDVH Human Gate 提问守卫：options 必须恰好为 ${JSON.stringify(HUMAN_GATE_OPTIONS)}（仅 2 项）`,
+              reason: `LDVH Human Gate 提问守卫：options 必须恰好为 ${JSON.stringify(HUMAN_GATE_OPTIONS)}（仅 2 项，建议原样使用：${gateState.pending.question}）`,
             };
           }
           await mutateHumanGateState(dataPath, conversationId, (st) => ({
@@ -1547,6 +1580,15 @@ export function createHookEngine(options = {}) {
             } : null,
             grant: st.grant,
           }));
+        }
+      } else if (!gateState.pending) {
+        for (const q of questions) {
+          if (isCustomHumanGateAsk(q)) {
+            return {
+              decision: "deny",
+              reason: "LDVH Human Gate 防重复请示守卫：禁止在调用受控写入工具前提前自造 ask_question 确认弹窗（会导致 Human 收到 2 次请示）。请先在对话正文写清呈报依据，再直接调用对应的 ldvh_intent_write / ldvh_norm_write / ldvh_register_governed_project / ldvh_unregister_governed_project 工具，由 Hook 下发唯一标准 2 选项门禁题面。",
+            };
+          }
         }
       }
       return { decision: "allow" };

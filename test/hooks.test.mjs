@@ -1729,3 +1729,106 @@ test("子代理冷启动持久化与 experienceArming 跨进程重载：识别�
     await rm(sandbox, { recursive: true, force: true });
   }
 });
+
+test("Human Gate 防重复请示：禁止提前自造确认弹窗，且不误伤三把关与普通澄清提问", async () => {
+  const { sandbox, governedDir, engine } = await makeGovernedSandbox("ldvh-hgate-nodup-");
+  try {
+    const base = { conversationId: "conv-nodup", cwd: governedDir, modelName: "gemini-4-hydrogen-high" };
+
+    // 1) 复现截图原案：未调写入工具前（pending 为空）提前自造「受控创建意图」弹窗必须被拦
+    const screenshotCustom = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ask_question",
+        args: {
+          questions: [{
+            question: "是否确认按上述呈报内容受控创建意图「ReBeL十二档下注池动态选档与菜单条件化路线」（open / P2）？",
+            options: ["(Recommended) 确认创建该意图", "取消"],
+          }],
+        },
+      },
+    });
+    assert.equal(screenshotCustom.decision, "deny");
+    assert.match(screenshotCustom.reason, /防重复请示守卫/);
+    assert.match(screenshotCustom.reason, /ldvh_intent_write/);
+
+    // 2) 其他 Human Gate 自造变体（伪造标准头、退役 Norm、落实超长标题 Intent、取消管辖）均被拦截
+    const customVariants = [
+      {
+        question: "LDVH Human Gate - 是否创建 Intent：测试自造？",
+        options: ["确认执行", "拒绝取消"],
+      },
+      {
+        question: "是否确认退役 Norm「禁止绕过机械门禁」？",
+        options: ["确认退役", "取消"],
+      },
+      {
+        question: "是否确认将 Intent「ReBeL十二档下注池动态选档与菜单条件化路线规划测试」置为 implemented？",
+        options: ["确认落实", "取消"],
+      },
+      {
+        question: "是否确认取消管辖当前仓库？",
+        options: ["确认取消管辖", "保留"],
+      },
+    ];
+    for (const q of customVariants) {
+      const res = await engine.handlePreToolUse({
+        ...base,
+        toolCall: { name: "ask_question", args: { questions: [q] } },
+      });
+      assert.equal(res.decision, "deny", `自造门禁提问应当被拦：${q.question}`);
+      assert.match(res.reason, /防重复请示守卫/);
+    }
+
+    // 3) pending 已生成后，若模型改写了标准选项，同样被拦截并要求原样使用 2 选项
+    const preWrite = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "ldvh_intent_write", args: { action: "create", frontmatter_draft: { title: "标准门禁标题" } } },
+    });
+    assert.equal(preWrite.decision, "deny");
+    const alteredPendingAsk = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ask_question",
+        args: {
+          questions: [{
+            question: "是否确认创建意图「标准门禁标题」？",
+            options: ["(Recommended) 确认创建该意图", "取消"],
+          }],
+        },
+      },
+    });
+    assert.equal(alteredPendingAsk.decision, "deny");
+    assert.match(alteredPendingAsk.reason, /options 必须恰好为/);
+
+    // 4) 零误伤白名单：三把关弹窗、业务参数澄清、方案二选一、非门禁对象确认均放行
+    const cleanConv = { conversationId: "conv-nodup-allow", cwd: governedDir, modelName: "gemini-4-hydrogen-high" };
+    const allowedQuestions = [
+      {
+        question: "LDVH 行动前把关 - 是否审核方案：创建 Intent 并更新 Norm？（计划：创建一条意图）",
+        options: ["代理审核", "主控自审", "直接推进"],
+      },
+      {
+        question: "创建这条 Intent 时，优先级你希望定为 P1 还是 P2？",
+        options: ["(Recommended) P1", "P2"],
+      },
+      {
+        question: "关于是否创建新 Norm，你倾向先做性能优化还是并入既有 Norm？",
+        options: ["同意，先做性能优化", "并入既有 Norm"],
+      },
+      {
+        question: "是否确认生成本次总结报告？",
+        options: ["确认生成", "暂不生成"],
+      },
+    ];
+    for (const q of allowedQuestions) {
+      const res = await engine.handlePreToolUse({
+        ...cleanConv,
+        toolCall: { name: "ask_question", args: { questions: [q] } },
+      });
+      assert.equal(res.decision, "allow", `合法非门禁提问不应被误伤：${q.question}`);
+    }
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
