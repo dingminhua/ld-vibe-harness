@@ -37,12 +37,15 @@ const FINGERPRINT_FILES = [
   "hooks/_client.mjs",
   "server/local-daemon.js",
   "lib/capture-notice.js",
+  "lib/data-root.js",
   "lib/goal-anchor.js",
   "lib/governed-projects.js",
   "lib/guidance-text.js",
   "lib/hook-manager.js",
   "lib/hook-repair.js",
   "lib/review-ask.js",
+  "lib/semver-util.js",
+  "lib/shared-git-gate-runtime.js",
   "lib/source-recall.js",
   "lib/recall-synonyms.js",
   "lib/recall-injection.js",
@@ -249,8 +252,7 @@ export async function startLocalDaemon({
     spaHandler = createSpaHandler(distDir);
     governanceHandler = createGovernanceHandler({
       dshHomePath: dataPath,
-      runnerPath: join(resolvedRepoRoot, "lib", "git-gate-runner.js"),
-      workspaceRoot: resolvedWorkspaceRoot,
+      sourceRoot: resolvedRepoRoot,
     });
     const pair = createWebApiPair();
     webApiProcess = pair.proc;

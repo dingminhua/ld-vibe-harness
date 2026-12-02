@@ -19,6 +19,7 @@ import {
 } from "../lib/governed-projects.js";
 import { parseHookPaths, renderHook } from "../lib/hook-manager.js";
 import { repairGovernedProjectHooks, repairHooksOnStartup } from "../lib/hook-repair.js";
+import { resolveSharedGitGateRuntimePaths } from "../lib/shared-git-gate-runtime.js";
 import { git, initRepo, pluginRoot, runnerPath, withTemp } from "./helpers.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -669,7 +670,8 @@ test("unregisterProject rejects an id/path that is not registered", async () => 
 			assert.equal(refused.error.code, "not_registered");
 			await assert.rejects(readFile(join(unregistered, ".git", "hooks", "commit-msg")), (e) => e?.code === "ENOENT");
 
-			// 2. 通过 CLI 仅修复 repoA
+			const expectedShared = resolveSharedGitGateRuntimePaths({ dataPath: dsh });
+			// 2. 通过 CLI 仅修复 repoA（指向共享运行时）
 			const cliSingle = await execFileAsync(
 				process.execPath,
 				[join(pluginRoot, "cli", "ldvh.mjs"), "governed-project", "repair-hooks", "--project", repoA],
@@ -678,7 +680,9 @@ test("unregisterProject rejects an id/path that is not registered", async () => 
 			const parsedSingle = JSON.parse(cliSingle.stdout);
 			assert.equal(parsedSingle.ok, true);
 			assert.equal(parsedSingle.value.repaired.length, 1);
-			assert.equal(parseHookPaths(await readFile(join(repoA, ".git", "hooks", "commit-msg"), "utf8")).runnerPath, runnerPath);
+			const parsedRepoA = parseHookPaths(await readFile(join(repoA, ".git", "hooks", "commit-msg"), "utf8"));
+			assert.equal(await realpath(parsedRepoA.runnerPath), await realpath(expectedShared.runnerPath));
+			assert.equal(await realpath(parsedRepoA.workspaceRoot), await realpath(expectedShared.workspaceRoot));
 			assert.equal(parseHookPaths(await readFile(join(repoB, ".git", "hooks", "commit-msg"), "utf8")).runnerPath, oldRunner);
 
 			// 3. 通过 CLI 全量修复剩余已登记项目（repoB）
@@ -691,6 +695,8 @@ test("unregisterProject rejects an id/path that is not registered", async () => 
 			assert.equal(parsedAll.ok, true);
 			assert.equal(parsedAll.value.checked, 2);
 			assert.equal(parsedAll.value.repaired.length, 1);
-			assert.equal(parseHookPaths(await readFile(join(repoB, ".git", "hooks", "commit-msg"), "utf8")).runnerPath, runnerPath);
+			const parsedRepoB = parseHookPaths(await readFile(join(repoB, ".git", "hooks", "commit-msg"), "utf8"));
+			assert.equal(await realpath(parsedRepoB.runnerPath), await realpath(expectedShared.runnerPath));
+			assert.equal(await realpath(parsedRepoB.workspaceRoot), await realpath(expectedShared.workspaceRoot));
 		});
 	});

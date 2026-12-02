@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectLdvhTools } from "../../server/tool-registry.js";
 import { createDataPathResolver, readPluginSettings, writePluginSettings } from "../../lib/data-paths.js";
@@ -23,8 +23,7 @@ import { setActiveHost } from "../../lib/session-signature.js";
 export const name = "dsh-ldvh";
 export const inject = ["tools", "systemPrompt"];
 
-const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const GATE_RUNNER_PATH = join(REPO_ROOT, "lib", "git-gate-runner.js");
+const REPO_ROOT = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const WEB_DIST_DIR = join(REPO_ROOT, "web", "dist");
 const API_PREFIX = "/ldvh/api";
 const SPA_PREFIX = "/ldvh";
@@ -230,7 +229,7 @@ export function apply(ctx, config = {}) {
       logger: webCtx.logger,
     });
     const proxy = createProxyHandler(webApiProcess, webCtx.logger);
-    const governance = createGovernanceHandler({ dshHomePath: dataPath, runnerPath: GATE_RUNNER_PATH, workspaceRoot: REPO_ROOT });
+    const governance = createGovernanceHandler({ dshHomePath: dataPath, sourceRoot: REPO_ROOT });
     const disposeApi = webServer.register({
       kind: "prefix",
       path: API_PREFIX,
@@ -363,7 +362,7 @@ export function apply(ctx, config = {}) {
   });
 
   Promise.resolve(ensureRegistrationCarrier(dataPath))
-    .then(() => repairHooksOnStartup({ dshHomePath: dataPath, runnerPath: GATE_RUNNER_PATH, workspaceRoot: REPO_ROOT, logger: ctx.logger }))
+    .then(() => repairHooksOnStartup({ dshHomePath: dataPath, sourceRoot: REPO_ROOT, logger: ctx.logger }))
     .catch((error) => ctx.logger?.warn?.(error));
 
   ctx.effect(() => () => {

@@ -8,8 +8,11 @@ import {
 	HOOK_BUNDLE_VERSION,
 	INTERPRETER_UNAVAILABLE_MARKER,
 	cleanGitEnvironment,
+	defaultInterpreterCandidates,
+	hasValidInterpreterOrder,
 	inspectHook,
 	installHook,
+	parseHookInterpreters,
 	parseHookPaths,
 	parseManagedHook,
 	renderHook,
@@ -475,8 +478,8 @@ test("parseHookPaths 能提取 runnerPath 与 workspaceRoot，路径失效时 in
 	});
 });
 
-test("旧版 1.0.0-dev.3 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至 2.0.0", async () => {
-	assert.equal(HOOK_BUNDLE_VERSION, "2.0.0");
+test("旧版 1.0.0-dev.3 与 2.0.0 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至 2.1.0", async () => {
+	assert.equal(HOOK_BUNDLE_VERSION, "2.1.0");
 	await withTemp("ldvh-hm-legacy.", async (base) => {
 		const root = await initRepo(base);
 		const legacyCommitMsg = renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "1.0.0-dev.3", hookName: "commit-msg" });
@@ -487,12 +490,12 @@ test("旧版 1.0.0-dev.3 钩子即使 runnerPath 仍存在也应判为 outdated 
 		const inspected = await inspectHook(root);
 		assert.equal(inspected.state, "outdated");
 		assert.equal(inspected.hookBundleVersion, "1.0.0-dev.3");
-		assert.equal(inspected.expectedHookBundleVersion, "2.0.0");
+		assert.equal(inspected.expectedHookBundleVersion, "2.1.0");
 
 		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: base });
 		assert.equal(install.ok, true, install.error?.message);
 		assert.equal(install.value.state, "managed");
-		assert.equal(install.value.hookBundleVersion, "2.0.0");
+		assert.equal(install.value.hookBundleVersion, "2.1.0");
 		assert.equal(install.value.rewritten, 2);
 	});
 });
@@ -536,4 +539,154 @@ test("同版本钩子指向其它仍存在的插件路径时，传入目标路�
 		assert.equal(idempotent.ok, true, idempotent.error?.message);
 		assert.equal(idempotent.value.rewritten, 0);
 	});
+});
+
+test("defaultInterpreterCandidates 在 Electron 下优先通用 node 且始终满足顺序不变量", async () => {
+	await withTemp("ldvh-hm-interp.", async (base) => {
+		const fakeBin = join(base, "bin");
+		await mkdir(fakeBin, { recursive: true });
+		const standaloneName = process.platform === "win32" ? "node.exe" : "node";
+		const standaloneNode = join(fakeBin, standaloneName);
+		await writeFile(standaloneNode, "stub\n", { mode: 0o755 });
+
+		const electronCandidates = defaultInterpreterCandidates({
+			isElectron: true,
+			execPath: "C:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe",
+			envPath: fakeBin,
+			disableCache: true,
+		});
+		assert.equal(electronCandidates[0], "node");
+		assert.equal(electronCandidates[1], "nodejs");
+		assert.ok(electronCandidates.includes(standaloneNode));
+		assert.equal(electronCandidates[electronCandidates.length - 1], "C:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe");
+		assert.equal(hasValidInterpreterOrder(electronCandidates), true);
+
+		const nodeCandidates = defaultInterpreterCandidates({
+			isElectron: false,
+			execPath: process.execPath,
+			disableCache: true,
+		});
+		assert.equal(nodeCandidates[0], "node");
+		assert.equal(hasValidInterpreterOrder(nodeCandidates), true);
+		assert.equal(hasValidInterpreterOrder(["C:\\App\\DeepSeek Harness.exe", "node"]), false);
+	});
+});
+
+test("同版本钩子若非标准二进制排在 node 之前判为 outdated，更高版本钩子不被降级", async () => {
+	await withTemp("ldvh-hm-semver.", async (base) => {
+		const root = await initRepo(base);
+		const badOrder = renderHook({
+			runnerPath,
+			workspaceRoot: pluginRoot,
+			bundleVersion: HOOK_BUNDLE_VERSION,
+			interpreterCandidates: ["C:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe", "node", "nodejs"],
+			hookName: "commit-msg",
+		});
+		assert.deepEqual(parseHookInterpreters(badOrder), [
+			"C:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe",
+			"node",
+			"nodejs",
+		]);
+		await writeFile(join(root, ".git", "hooks", "commit-msg"), badOrder, { mode: 0o755 });
+		await writeFile(
+			join(root, ".git", "hooks", "pre-commit"),
+			renderHook({ runnerPath, workspaceRoot: pluginRoot, bundleVersion: HOOK_BUNDLE_VERSION, hookName: "pre-commit" }),
+			{ mode: 0o755 },
+		);
+
+		const inspected = await inspectHook(root, { expectedRunnerPath: runnerPath, expectedWorkspaceRoot: pluginRoot });
+		assert.equal(inspected.state, "outdated");
+		assert.match(inspected.detail, /interpreter order/i);
+
+		const fixed = await installHook({ projectRoot: root, runnerPath, workspaceRoot: pluginRoot });
+		assert.equal(fixed.ok, true, fixed.error?.message);
+		assert.equal(fixed.value.rewritten, 1);
+
+		// 更高版本（2.2.0）且路径存活时，低版本宿主绝不降级覆写
+		const futureDir = join(base, "future-runtime");
+		await mkdir(join(futureDir, "lib"), { recursive: true });
+		const futureRunner = join(futureDir, "lib", "git-gate-runner.js");
+		await writeFile(futureRunner, "// future runner\n", "utf8");
+		const futureHookMsg = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "2.2.0", hookName: "commit-msg" });
+		const futureHookPre = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "2.2.0", hookName: "pre-commit" });
+		await writeFile(join(root, ".git", "hooks", "commit-msg"), futureHookMsg, { mode: 0o755 });
+		await writeFile(join(root, ".git", "hooks", "pre-commit"), futureHookPre, { mode: 0o755 });
+
+		const newerInspect = await inspectHook(root, { expectedRunnerPath: runnerPath, expectedWorkspaceRoot: pluginRoot });
+		assert.equal(newerInspect.state, "managed");
+		assert.equal(newerInspect.hookBundleVersion, "2.2.0");
+
+		const noDowngrade = await installHook({ projectRoot: root, runnerPath, workspaceRoot: pluginRoot });
+		assert.equal(noDowngrade.ok, true, noDowngrade.error?.message);
+		assert.equal(noDowngrade.value.rewritten, 0);
+		assert.equal(await readFile(join(root, ".git", "hooks", "commit-msg"), "utf8"), futureHookMsg);
+	});
+});
+
+test("能力探活能跳过权限拒绝、缺哨兵及假阳性候选并回落到真实 node", async () => {
+	await withTemp("ldvh-hm-probe.", async (base) => {
+		const root = await initRepo(base);
+		await mkdir(join(root, "specs"), { recursive: true });
+		await writeFile(join(root, "specs", "99-fixture.md"), "# fixture\n");
+		await gitOk(root, ["add", "specs/99-fixture.md"]);
+
+		const binDir = join(base, "fake-bins");
+		await mkdir(binDir, { recursive: true });
+		const silentZero = join(binDir, "silent-zero.sh");
+		const noZstd = join(binDir, "no-zstd.sh");
+		const nonExec = join(binDir, "non-exec.sh");
+		await writeFile(silentZero, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+		await writeFile(noZstd, "#!/bin/sh\nprintf 'other-output'\nexit 0\n", { mode: 0o755 });
+		await writeFile(nonExec, "#!/bin/sh\nexit 126\n", { mode: 0o644 });
+
+		const hook = join(base, "commit-msg");
+		const rendered = renderHook({
+			runnerPath,
+			workspaceRoot: pluginRoot,
+			interpreterCandidates: [
+				join(binDir, "missing-bin"),
+				nonExec,
+				silentZero,
+				noZstd,
+				process.execPath,
+			],
+		});
+		await writeFile(hook, rendered, { mode: 0o755 });
+
+		const invalid = join(base, "invalid-message");
+		await writeFile(invalid, "bad header\n", "utf8");
+		const blocked = await runHookWithEnv(hook, invalid, root, { ...gateEnv(signatureEnv()), LDVH_WORKSPACE_ROOT: pluginRoot });
+		assert.notEqual(blocked.code, 0);
+		assert.match(blocked.stderr, /LDVH Git Gate \(commit-msg\) failed/);
+
+		const valid = join(base, "valid-message");
+		await writeFile(valid, VALID_COMMIT_MESSAGE.replace("seed README.md test carrier", "seed README.md and specs/99-fixture.md carriers"), "utf8");
+		const passed = await runHookWithEnv(hook, valid, root, { ...gateEnv(signatureEnv()), LDVH_WORKSPACE_ROOT: pluginRoot });
+		assert.equal(passed.code, 0, passed.stderr);
+	});
+});
+
+test("installHook 的 preflight 在 LDVH_HOST=codex / antigravity 及非空 DSH_SESSION_JSONL 环境下仍通过", async () => {
+	const envKeys = ["LDVH_HOST", "DSH_SESSION_JSONL"];
+	const snapshot = new Map(envKeys.map((k) => [k, Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : undefined]));
+	try {
+		for (const envPatch of [
+			{ LDVH_HOST: "codex", DSH_SESSION_JSONL: "" },
+			{ LDVH_HOST: "antigravity", DSH_SESSION_JSONL: "" },
+			{ LDVH_HOST: "dsh", DSH_SESSION_JSONL: join(process.cwd(), "nonexistent-session.jsonl") },
+		]) {
+			Object.assign(process.env, envPatch);
+			await withTemp("ldvh-hm-hostenv.", async (base) => {
+				const root = await initRepo(base);
+				const res = await installHook({ projectRoot: root, runnerPath, workspaceRoot: pluginRoot });
+				assert.equal(res.ok, true, `${JSON.stringify(envPatch)} failed: ${res.error?.message}`);
+				assert.equal(res.value.state, "managed");
+			});
+		}
+	} finally {
+		for (const [k, v] of snapshot) {
+			if (v === undefined) delete process.env[k];
+			else process.env[k] = v;
+		}
+	}
 });

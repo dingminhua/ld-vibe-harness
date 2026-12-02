@@ -410,3 +410,43 @@ test("Antigravity 安装器：面对不支持 /admin/reload-web 的旧版 daemon
     await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
+
+test("共享运行时安装后，三宿主 host doctor 对同一仓库同时判定 git_hooks 通过且零写盘", async () => {
+  const { ensureRegistrationCarrier, initializeFactSource, registerProject } = await import("../lib/governed-projects.js");
+  const { repairGovernedProjectHooks } = await import("../lib/hook-repair.js");
+  const { runHostDoctor } = await import("../lib/host-doctor.js");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-doctor-shared-"));
+  const repo = join(sandbox, "project");
+  const dataDir = join(sandbox, "data");
+  const dataPath = createDataPathResolver(dataDir);
+  try {
+    await execFileAsync("git", ["init", "-q", repo]);
+    await ensureRegistrationCarrier(dataPath);
+    assert.ok((await registerProject(dataPath, { id: "shared-doc", path: repo })).ok);
+    await initializeFactSource(repo);
+    const repaired = await repairGovernedProjectHooks({ dshHomePath: dataPath, sourceRoot: REPO_ROOT, projectRoot: repo });
+    assert.equal(repaired.ok, true);
+
+    const manifestBefore = await readFile(dataPath("runtime", "git-gate", "manifest.json"), "utf8");
+    const hookBefore = await readFile(join(repo, ".git", "hooks", "commit-msg"), "utf8");
+
+    for (const host of ["antigravity", "codex", "dsh"]) {
+      const report = await runHostDoctor({
+        host,
+        repoRoot: REPO_ROOT,
+        runnerPath: join(REPO_ROOT, "lib", "git-gate-runner.js"),
+        cwd: repo,
+        target: join(sandbox, `missing-${host}`),
+        dataPath,
+      });
+      assert.equal(report.ok, true);
+      const gitHooks = report.checks.find((item) => item.id === "git_hooks");
+      assert.equal(gitHooks?.status, "passed", `${host} doctor 应判定 git_hooks passed: ${JSON.stringify(gitHooks)}`);
+    }
+
+    assert.equal(await readFile(dataPath("runtime", "git-gate", "manifest.json"), "utf8"), manifestBefore);
+    assert.equal(await readFile(join(repo, ".git", "hooks", "commit-msg"), "utf8"), hookBefore);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+  }
+});

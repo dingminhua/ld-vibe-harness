@@ -32,8 +32,26 @@ import { readIntentObject } from "../lib/intent-writer.js";
 import { readNormObject } from "../lib/norm-writer.js";
 
 const execFileAsync = promisify(execFile);
-const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const REPO_ROOT = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
 const RUNNER_PATH = join(REPO_ROOT, "lib", "git-gate-runner.js");
+const IN_FLIGHT_REPAIRS = new Map();
+
+function scheduleBackgroundHookRepair(dataPath, sourceRoot) {
+  const key = resolve(dataPath());
+  const existing = IN_FLIGHT_REPAIRS.get(key);
+  if (existing !== undefined) return existing;
+  const task = Promise.resolve()
+    .then(() => ensureRegistrationCarrier(dataPath))
+    .then(() => repairHooksOnStartup({ dshHomePath: dataPath, sourceRoot }))
+    .catch(() => {})
+    .finally(() => {
+      if (IN_FLIGHT_REPAIRS.get(key) === task) {
+        IN_FLIGHT_REPAIRS.delete(key);
+      }
+    });
+  IN_FLIGHT_REPAIRS.set(key, task);
+  return task;
+}
 const TURN_STATE_TTL_MS = 15 * 60 * 1000;
 const TURN_STATE_MAX_ENTRIES = 20;
 
@@ -836,7 +854,8 @@ export function createHookEngine(options = {}) {
     ? options.dataPath
     : createDataPathResolver(options.dataDir);
   const workspaceRoot = options.workspaceRoot ?? REPO_ROOT;
-  const runnerPath = options.runnerPath ?? RUNNER_PATH;
+  const hasExplicitRunner = typeof options.runnerPath === "string" && options.runnerPath.length > 0;
+  const runnerPath = hasExplicitRunner ? options.runnerPath : RUNNER_PATH;
   const experienceArming = options.experienceArming ?? createExperienceArming({ dshHomePath: dataPath });
   const state = options.state ?? createHookSharedState();
 
@@ -1000,11 +1019,15 @@ export function createHookEngine(options = {}) {
     const cwd = resolveCwd(payload);
     const conversationId = payload.conversationId || "default";
 
-    try {
-      await ensureRegistrationCarrier(dataPath);
-      await repairHooksOnStartup({ dshHomePath: dataPath, runnerPath, workspaceRoot });
-    } catch {
-      // 启动巡检失败不阻断会话初始化
+    if (hasExplicitRunner) {
+      try {
+        await ensureRegistrationCarrier(dataPath);
+        await repairHooksOnStartup({ dshHomePath: dataPath, runnerPath, workspaceRoot });
+      } catch {
+        // 启动巡检失败不阻断会话初始化
+      }
+    } else {
+      state.repairPromise = scheduleBackgroundHookRepair(dataPath, REPO_ROOT);
     }
 
     const scope = await resolveGovernanceScope(dataPath, cwd);

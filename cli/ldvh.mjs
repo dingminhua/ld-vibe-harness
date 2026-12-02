@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
 import {
   inspectCandidate,
@@ -11,14 +11,15 @@ import {
   uninstallHook,
 } from "../lib/governed-projects.js";
 import { repairGovernedProjectHooks } from "../lib/hook-repair.js";
+import { ensureSharedGitGateRuntime, resolveSharedGitGateRuntimePaths } from "../lib/shared-git-gate-runtime.js";
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { runHostDoctor } from "../lib/host-doctor.js";
 import { renderRecallEvaluation, runRecallEvaluation } from "../lib/recall-evaluation.js";
 import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters } from "../adapters/_contract.js";
 
-const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const runnerPath = fileURLToPath(new URL("../lib/git-gate-runner.js", import.meta.url));
+const packageRoot = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
+const runnerPath = join(packageRoot, "lib", "git-gate-runner.js");
 const dataPath = createDataPathResolver();
 
 async function recordCliEvent({ command, status, codes = [], detail = "", cwd = process.cwd(), durationMs }) {
@@ -173,7 +174,8 @@ async function main(argv) {
   const command = argv[1];
   const projectArg = valueAfter(argv, "--project");
   const eventCwd = projectArg ?? process.cwd();
-  const inspectOptions = { expectedRunnerPath: runnerPath, expectedWorkspaceRoot: packageRoot };
+  const sharedPaths = resolveSharedGitGateRuntimePaths({ dataPath });
+  const inspectOptions = { expectedRunnerPath: sharedPaths.runnerPath, expectedWorkspaceRoot: sharedPaths.workspaceRoot };
   let result;
   if (command === "list") {
     result = await readGovernedProjects(dataPath, inspectOptions);
@@ -193,9 +195,9 @@ async function main(argv) {
     }
     result = await repairGovernedProjectHooks({
       dshHomePath: dataPath,
-      runnerPath,
-      workspaceRoot: packageRoot,
+      sourceRoot: packageRoot,
       projectRoot: project,
+      forceRuntimeSync: argv.includes("--force"),
     });
   } else {
     const project = projectArg;
@@ -230,6 +232,7 @@ async function main(argv) {
       if (!argv.includes("--human-confirmed")) {
         result = humanIntentRequired("installation registers the project", "--human-confirmed");
       } else {
+        const runtime = await ensureSharedGitGateRuntime({ dataPath, sourceRoot: packageRoot });
         result = await installProject(
           dataPath,
           {
@@ -238,7 +241,7 @@ async function main(argv) {
             name: valueAfter(argv, "--name"),
             description: valueAfter(argv, "--description"),
           },
-          { runnerPath, workspaceRoot: packageRoot },
+          { runnerPath: runtime.runnerPath, workspaceRoot: runtime.workspaceRoot },
         );
       }
     } else if (command === "uninstall-hook") {

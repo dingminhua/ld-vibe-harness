@@ -1,12 +1,15 @@
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { CODEX_EXPERIENCE_AGENT, CODEX_LDVH_AGENTS } from "../lib/codex-agent-roles.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { resolveGovernanceScope } from "../lib/governance-scope.js";
 import { guidanceTextFor, noticeTextFor } from "../lib/guidance-text.js";
+import { repairGovernedProjectHooks } from "../lib/hook-repair.js";
 import { createHookEngine } from "./hook-engine.js";
+
+const REPO_ROOT = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
 
 function context(hookEventName, additionalContext) {
   return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
@@ -63,6 +66,17 @@ export async function handleCodexHook(payload, { dataPath = createDataPathResolv
   }).catch(() => {});
   if (event === "SessionStart") {
     if (scope.state === "not_governed") return {};
+    if (scope.state === "governed" && typeof scope.project?.path === "string" && scope.project.path.length > 0) {
+      try {
+        await repairGovernedProjectHooks({
+          dshHomePath: dataPath,
+          sourceRoot: REPO_ROOT,
+          projectRoot: scope.project.path,
+        });
+      } catch {
+        // 启动自修失败不阻断 Codex 会话启动
+      }
+    }
     await log("hook:session_start", "completed", [scope.state], "Codex");
     const guidance = guidanceTextFor(scope.state);
     return context(event, [

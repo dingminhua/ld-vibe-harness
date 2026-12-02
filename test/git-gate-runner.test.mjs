@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gateEnv, gitOk, initRepo, pluginRoot, runNode, runnerPath, signatureEnv, VALID_COMMIT_MESSAGE, withTemp } from "./helpers.mjs";
 
@@ -456,6 +456,78 @@ test("Git Gate 写入 git-gate 事件账（含拦截与放行），预检索引�
 		assert.ok(events.some((e) => e.tool === "git-gate:commit-msg" && e.status === "rejected" && e.codes.includes("validation/header_invalid")));
 		assert.ok(events.some((e) => e.tool === "git-gate:commit-msg" && e.status === "completed"));
 		assert.ok(events.some((e) => e.tool === "git-gate:pre-commit" && e.status === "completed"));
+	});
+});
+
+test("pre-commit 在外部共享 workspace-root 下对含 eslint.config.js 的仓库正常执行 ESLint", async () => {
+	await withTemp("ldvh-ggr-extlint.", async (base) => {
+		const root = await initRepo(base, { name: "app" });
+		const externalWorkspace = join(base, "shared-runtime");
+		await mkdir(externalWorkspace, { recursive: true });
+		await mkdir(join(root, "node_modules"), { recursive: true });
+		await writeFile(
+			join(root, "eslint.config.js"),
+			"export default [{ rules: { 'no-unused-vars': 'error' } }];\n",
+		);
+		try {
+			await symlink(
+				join(pluginRoot, "node_modules", "eslint"),
+				join(root, "node_modules", "eslint"),
+				process.platform === "win32" ? "junction" : "dir",
+			);
+		} catch {
+			return;
+		}
+		await writeFile(join(root, "dirty.js"), "const unusedInRepo = 1;\n");
+		await gitOk(root, ["add", "dirty.js"]);
+
+		const envWithoutOverride = { ...process.env };
+		delete envWithoutOverride.LDVH_WORKSPACE_ROOT;
+		const blocked = await runNode(
+			preCommitArgs({ workspaceRoot: externalWorkspace, worktree: root }),
+			{ env: envWithoutOverride },
+		);
+		assert.notEqual(blocked.code, 0);
+		assert.match(blocked.stderr, /validation\/lint_failed/);
+
+		await writeFile(join(root, "dirty.js"), "export const cleanValue = 1;\n");
+		await gitOk(root, ["add", "dirty.js"]);
+		const passed = await runNode(
+			preCommitArgs({ workspaceRoot: externalWorkspace, worktree: root }),
+			{ env: envWithoutOverride },
+		);
+		assert.equal(passed.code, 0, passed.stderr);
+	});
+});
+
+test("pre-commit 在外部共享 workspace-root 且仓库无 eslint.config 时安全跳过", async () => {
+	await withTemp("ldvh-ggr-noeslint.", async (base) => {
+		const root = await initRepo(base, { name: "pyproj" });
+		const externalWorkspace = join(base, "shared-runtime");
+		await mkdir(externalWorkspace, { recursive: true });
+		await writeFile(join(root, "helper.js"), "export const x = 1;\n");
+		await gitOk(root, ["add", "helper.js"]);
+
+		const envWithoutOverride = { ...process.env };
+		delete envWithoutOverride.LDVH_WORKSPACE_ROOT;
+		const passed = await runNode(
+			preCommitArgs({ workspaceRoot: externalWorkspace, worktree: root }),
+			{ env: envWithoutOverride },
+		);
+		assert.equal(passed.code, 0, passed.stderr);
+		assert.match(passed.stderr, /LDVH Git Gate \(pre-commit\) passed/);
+	});
+});
+
+test("直接执行 git-gate-runner.js 在包含 # 与空格的路径中不静默放行", async () => {
+	await withTemp("ldvh-ggr-special.", async (base) => {
+		const specialDir = join(base, "dir #1 with spaces");
+		await mkdir(join(specialDir, "lib"), { recursive: true });
+		await writeFile(join(specialDir, "package.json"), JSON.stringify({ name: "tmp-gate", private: true, type: "module" }));
+		await cp(join(pluginRoot, "lib"), join(specialDir, "lib"), { recursive: true });
+		const copiedRunner = join(specialDir, "lib", "git-gate-runner.js");
+		const result = await runNode([copiedRunner, "git-unknown-command"]);
+		assert.equal(result.code, 1, "含 # 与空格的路径直接执行必须报错而非静默退出码 0");
 	});
 });
 
