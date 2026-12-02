@@ -1,14 +1,18 @@
 # 变更日志
 
-## [未发布]
+## [0.4.0] - 2026-12-02
 
-把 dsh-ldvh 的 DSH 独有能力（Client 平面）迁入本仓，本仓自此同时承载 Host 与 Client 两个平面；dsh-ldvh 随之废弃。
+融合 Codex 原生本地插件与 DSH Host + Client 双平面，收敛为 Antigravity / Codex / DSH 三宿主共享 `~/.ldvh` 体系，扩展至 28 个模型可见 MCP 工具与 30 个公开操作声明，并修复 Antigravity Human Gate 双重请示及跨宿主看板设置一致性问题。
 
 ### 新增
 
+- **Codex 原生本地插件接入**：新增 `.codex-plugin/plugin.json`、`hooks/codex.json`、`hooks/codex.mjs`、`~/.codex/agents/` 独立代理以及 `host setup --host codex --plugin --apply` 安装链路；支持读取本机 Codex `rollout-*.jsonl` 验证回合署名与 `server.elicitInput` 审批。
+- **复核回执与 Intent 追溯工具**：新增 `ldvh_review_receipt`（绑定暂存内容身份的结构化复核回执）与 `ldvh_trace_intent`（已完成 Intent 的事实引用、断链与 Git 证据只读追溯），模型可见工具扩展至 28 个、公开操作声明扩展至 30 个。
+- **经验交接、调研快照、召回评测与宿主体检**：新增 Pitfall 证据回执交接、调研会话快照 `export`/`restore`、召回评测 CLI `recall evaluate` 及宿主体检 CLI `host doctor`。
+- **诊断关联追踪与 DSH 事件落账**：Web 诊断页新增跨渠道事件关联追踪（`web/shared/gateCorrelation.ts`），DSH 适配层包装工具执行并自动落入 `source: "dsh"` 事件账。
 - **DSH 签名宿主通道接线（恢复旧 dsh-ldvh 做法）**：`adapters/dsh/index.js` 在 `apply()` 声明宿主为 `dsh`，并把 `ctx.get("sessionPersistence")` 交给工具注册——precheck 与受控写入的签名自查在宿主进程内经 DSH 当次会话记录取权威路由；Git Hook 独立进程仍走 DSH_* shell 通道，二者读同一份记录。
-- **签名取值的宿主判断**：`lib/session-signature.js` 增加 `setActiveHost` / `isDshHost` / `isDshShellHost`。宿主进程只认显式声明（防继承 DSH_* 的 MCP 工具面误判），独立进程（Git Hook）认 DSH_* 环境信号；判为 DSH 时禁用 Antigravity 的 header / `LDVH_MODEL_NAME` / `active-git-session.json` 兜底，避免 DSH 提交署成 `antigravity/*`；非 DSH 时不再落到 DSH 会话日志。
-- **`session-signature` 公开操作声明补齐**：规范 09 增 §5.4.1/§5.4.2 输入/结果契约与 05 §6.1 声明行，规范 10 增 §5.9 DSH 签名宿主接缝；能力发现现在将该操作判为已声明且当次可调用，消除原「已实现但未声明」缺口。
+- **签名取值的宿主判断**：`lib/session-signature.js` 增加 `setActiveHost` / `isDshHost` / `isDshShellHost`。宿主进程只认显式声明（防继承 DSH_* 的 MCP 工具面误判），独立进程（Git Hook）认 DSH_* 环境信号；判为 DSH 时禁用 Antigravity 的 header / `LDVH_MODEL_NAME` / `active-git-session.json` 兜底，避免 DSH 提交署成 `antigravity/*`；非 DSH 时不再落到 DSH 会话日志，同时保留 Codex `codexSession` 与 `codexRouteFromShell` 优先判定。
+- **`session-signature` 公开操作声明补齐**：规范 09 增 §5.4.1/§5.4.2 输入/结果契约与 §5.8 复核回执契约，规范 10 增 §5.9 DSH 签名宿主接缝，规范 22 增 `trace-intent` 声明；`lib/operation-declarations.bundle.json` 同步重生成（30 ops）。
 - **DSH Client 平面迁入**：新增 `lib/client.js`，在 DSH Web 表层内注册设置页（`settings.section` 与其导航图标）、对话内嵌（`conversation.view`）与侧边栏内嵌（`betterSidebar.registerTab`，软依赖降级）；`package.json` 补 `dsh.client` 声明与 `./client` 导出。
 - **两个挂载开关**：`Config` 新增 `showInConversationTab`、`showInSidebarTab`，从属于 `webEnabled`，与其余设置同源同存。
 - **`/ldvh/state/governance` 路由**：按 `sessionId` 查会话所属管辖项目，未登记时回落 `cwd` 解析，供 Client 平面把 iframe 定位到当前会话的项目。
@@ -17,23 +21,34 @@
 ### 变更
 
 - **设置真相源统一到共享数据根**：DSH 设置页改走 `/ldvh/api/plugin-settings` 写 `~/.ldvh/ldvh/settings.yaml`，不再用宿主 `configForms.mutate` 写 DSH profile——同一份配置不再有两个真相源，DSH 侧改动对 Antigravity / Codex 可见。
+- **Report 精简为三种不可变更形态**：明确为 `research`（外部调研 `urls` 溯源）、`summary`（阶段总结内部锚点逐字摘录，禁 `urls`）、`reference`（未验证外部/对话参考，禁 `urls` 且免内部锚点校验），并在引导文本与看板中补齐选型适配。
+- **收口提示与看板页面精简**：取消向 Human 输出「点位排除：…」机器拼接行；Web 帮助页移除顶部空工具栏与多余分隔线并同步 Codex 能力矩阵，设置页移除顶部页面标题并将管辖项目卡片重构为上下分层布局防止窄宽挤压。
 - **设置面按本仓实现收敛**：移除 `idleCaptureEnabled`、`frictionDiscoveryEnabled` 与整组 `IDLE_LIMITS`——这些在 dsh-ldvh 有开关但本仓无实现，迁入即为空开关。倒计时两项保留并接上实现，见下条。
 - **术语随事实模型对齐**：文案中的「火花」改为「意图」、「发现摩擦」随 `Friction` 系统移除一并删除。
 - **把关倒计时接上实现（DSH 独有）**：`reviewAskTimeoutEnabled` / `reviewAskTimeoutSeconds` 原本只有设置项与结果消费，缺中间生产者；现补齐 `review-ask.js` 的配置解析、`review-ask-tool.js` 的透传与 `host-seams.js` 的 `askTimed` 调用。该能力依赖宿主 `userQuestions.askTimed`，只有 DSH 提供；其它宿主接缝返回 `null`，请求原样退回普通 `ask`，行为不变。
 
 ### 修复
 
-- **DSH 对话 Tab「Web 当前不可用」**：`/ldvh/api/health` 原先只读 `webApiProcess.currentPort()`，但 Web API 子进程是懒启动的——首次请求时还没预热，`currentPort()` 恒为 0，客户端 `applyWebPort(0)` 被校验挡掉，重试 8 次仍拿不到端口，最终渲染降级文案。现 health 在返回前 `await ensureReady()` 触发一次预热（幂等，已有进程时立即返回），首次请求即返回真实 `webPort`。
-- **两处管辖项目列表不一致（DSH 设置页 1 个 / Web 看板 0 个）**：Web 看板前端请求 `/api/governed-projects/with-colors`，独立 Web API 子进程没有该路由而返回 404；同时 `/api/governed-projects` 也只挂在 `/api/settings` 下。现前端统一请求 `/governed-projects`，并在 Web API 增加 `/api/governed-projects` 与 `/api/governed-projects/with-colors` 两条同源路由，两端都读 `~/.ldvh/ldvh/governed-projects.yaml` 与同一份颜色偏好。
+- **消除 Antigravity Human Gate 双重请示**：禁止提前自造 `ask_question` 确认弹窗，在 `hooks/hook-engine.js` 新增 `isCustomHumanGateAsk` 前置拦截并同步 `rules/AGENTS.md`、引导文案与工具提示。
+- **Human Gate 失败授权保留与经验跨进程绑定**：Human Gate 写入或机械校验失败时保留授权直至成功落盘后再消费；修复 Antigravity `hasHookChannel` 下跨进程经验授权绑定自动重载兜底。
+- **DSH 对话 Tab「Web 当前不可用」**：`/ldvh/api/health` 在返回前 `await ensureReady()` 触发一次预热（幂等，已有进程时立即返回），首次请求即返回真实 `webPort`。
+- **三端管辖项目列表与颜色同源**：Web API 补齐 `/api/governed-projects` 与 `/api/governed-projects/with-colors` 两条同源路由，前端 `Settings.tsx` 统一走 `/governed-projects/with-colors` 并兼容两种响应包裹，在 DSH Host、local-daemon 与独立 Web API 三端均能读取同一份 `~/.ldvh/ldvh/governed-projects.yaml` 与项目颜色偏好。
 
-### 打包
+### 移除
 
-- **补 DSH bundle 显示资源**：新增 `locale/zh.json`、`locale/en.json`（`meta.title` / `meta.description` / `meta.detail`）与 `docs/DETAIL.md`，并在 `package.json` 导出 `./locale/*.json` 与 `./icon`、把两者列入 `files`——缺这些时插件在 Plugins 页只有默认图与裸包名。
+- **移除 Claude Code 支持**：从支持宿主清单、文档、插件配置与项目目标中移除 Claude Code，聚焦 Antigravity、Codex 与 DSH 三宿主。
+
+### 打包与规范
+
+- **补 DSH bundle 与安装指引资源**：新增 `locale/zh.json`、`locale/en.json`（`meta.title` / `meta.description` / `meta.detail`）与 `docs/DETAIL.md`，在 `package.json` 导出 `./locale/*.json` 与 `./icon` 并列入 `files`；修正 `adapters/dsh/installer.js` 本地安装命令指向仓库根或 npm 包 `ld-vibe-harness` 以启用 Host + Client 双平面。
 - **共享设置默认值补齐两个 Tab 键**：`DEFAULT_PLUGIN_SETTINGS` 增 `showInConversationTab`、`showInSidebarTab`，与 `Config` 默认值对齐，避免首次读取时缺键。
+- **规范同步**：`specs/10-DSH 环境接入与插件发布规范.md` 新增 §5.5.1 Client 平面与 §5.9 DSH 签名宿主接缝。
 
-### 规范
+### 升级提示
 
-- `specs/10-DSH 环境接入与插件发布规范.md` 新增 §5.5.1 Client 平面：承载点归属、配置真相源唯一、`webPort` 与 state 路由的定位依据、软依赖降级与条件式要求。
+- **Antigravity**：执行 `node cli/ldvh.mjs host setup --host antigravity --apply` 同步到 `~/.gemini/config/plugins/ldvh` 后，在插件管理页刷新 MCP 服务。
+- **Codex**：执行 `node cli/ldvh.mjs host setup --host codex --plugin --apply` 更新本地插件与 `~/.codex/agents`，开启新会话后审核并信任 Hooks。
+- **DSH**：从 npm 更新 `ld-vibe-harness@0.4.0` 或本地执行 `dsh plugin --profile <profile> add <repoRoot>` 启用 Host + Client 双平面。
 
 ## [0.3.0] - 2026-12-02
 
