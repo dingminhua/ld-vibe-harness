@@ -5,6 +5,7 @@ import {
 } from '../services/runtimeDiagnostics.js'
 import { LDVH_WORKSPACE_ROOT } from '../services/pytools.js'
 import { requestProject } from '../services/requestScope.js'
+import { isGateCorrelationField, type GateCorrelation } from '../../shared/gateCorrelation.js'
 
 const router = Router()
 
@@ -14,6 +15,16 @@ function fail(res: Response, status: number, code: string, message: string): voi
 
 router.get('/gate', async (req: Request, res: Response) => {
   try {
+    const { relationField, relationId } = req.query
+    let correlation: GateCorrelation | undefined
+    if (relationField !== undefined || relationId !== undefined) {
+      if (!isGateCorrelationField(relationField) || typeof relationId !== 'string'
+        || !relationId.trim() || relationId.trim().length > 120) {
+        fail(res, 400, 'INVALID_CORRELATION', 'Invalid event relation field or identifier')
+        return
+      }
+      correlation = { field: relationField, value: relationId.trim() }
+    }
     const project = await requestProject(req).catch(() => null)
     const workspaceRoot = project?.path ?? LDVH_WORKSPACE_ROOT
     const projectScope = req.query.projectScope === 'current' ? 'current' : 'all'
@@ -25,6 +36,7 @@ router.get('/gate', async (req: Request, res: Response) => {
       projectScope,
       activeProjectId: project?.id ?? null,
       sourceFilter,
+      correlation,
     })
     res.json({ ok: true, ...report })
   } catch (error) {

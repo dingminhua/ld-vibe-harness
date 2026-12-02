@@ -11,11 +11,12 @@ import {
 } from '@/utils/api';
 import { LDVH_ERROR_TEXT_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
 import type { LocaleKey } from '@/i18n/locales';
+import { GATE_CORRELATION_FIELDS, isGateCorrelationField, type GateCorrelation, type GateCorrelationField } from '@/shared/gateCorrelation';
 
 type Translation = (key: LocaleKey, params?: Record<string, string>) => string;
-type SourceKey = 'all' | 'mcp' | 'hook' | 'cli' | 'git-gate';
+type SourceKey = 'all' | 'mcp' | 'dsh' | 'hook' | 'cli' | 'git-gate';
 
-const SOURCE_OPTIONS: SourceKey[] = ['all', 'mcp', 'hook', 'cli', 'git-gate'];
+const SOURCE_OPTIONS: SourceKey[] = ['all', 'mcp', 'dsh', 'hook', 'cli', 'git-gate'];
 
 const CATEGORY_LABEL_KEYS = {
   missing_arguments: 'diagnostics.category.missingArguments',
@@ -56,11 +57,21 @@ const STATUS_LABEL_KEYS = {
 
 const SOURCE_LABEL_KEYS = {
   mcp: 'diagnostics.source.mcp',
+  dsh: 'diagnostics.source.dsh',
   hook: 'diagnostics.source.hook',
   cli: 'diagnostics.source.cli',
   'git-gate': 'diagnostics.source.git-gate',
   unknown: 'diagnostics.source.unknown',
 } as const satisfies Record<string, LocaleKey>;
+
+const CORRELATION_LABELS = {
+  sessionId: 'diagnostics.detail.session',
+  turnId: 'diagnostics.trace.turn',
+  agentId: 'diagnostics.trace.agent',
+  objectUid: 'diagnostics.trace.object',
+  snapshotIdentity: 'diagnostics.trace.snapshot',
+  reviewContentIdentity: 'diagnostics.trace.reviewContent',
+} as const satisfies Record<GateCorrelationField, LocaleKey>;
 
 function categoryLabel(t: Translation, category: string): string {
   const key = (CATEGORY_LABEL_KEYS as Record<string, LocaleKey | undefined>)[category];
@@ -495,6 +506,87 @@ function GatePanel({
   );
 }
 
+function GateTracePanel({ report, correlation, onFilter, t }: {
+  report: GateReport;
+  correlation: GateCorrelation | null;
+  onFilter: (filter: GateCorrelation | null) => void;
+  t: Translation;
+}) {
+  const [field, setField] = useState<GateCorrelationField>('sessionId');
+  const [identifier, setIdentifier] = useState('');
+  const events = report.recentEvents ?? [];
+  const apply = (next: GateCorrelation) => {
+    setField(next.field);
+    setIdentifier(next.value);
+    onFilter(next);
+  };
+
+  return (
+    <section className="mb-3 rounded-lg border border-ldvh-border bg-ldvh-panel p-3">
+      <h2 className="ldvh-card-title">{t('diagnostics.trace.title')}</h2>
+      <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (identifier.trim()) apply({ field, value: identifier.trim() });
+      }}>
+        <label className="flex flex-col gap-1 text-xs text-ldvh-text-secondary">
+          <span>{t('diagnostics.trace.field')}</span>
+          <select value={field} className="min-h-9 rounded-md border border-ldvh-border bg-ldvh-bg px-2 text-ldvh-text-primary"
+            onChange={(event) => { if (isGateCorrelationField(event.target.value)) setField(event.target.value); }}>
+            {GATE_CORRELATION_FIELDS.map((item) => <option key={item} value={item}>{t(CORRELATION_LABELS[item])}</option>)}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-ldvh-text-secondary">
+          <span>{t('diagnostics.trace.identifier')}</span>
+          <input type="search" value={identifier} maxLength={120} onChange={(event) => setIdentifier(event.target.value)}
+            className="min-h-9 rounded-md border border-ldvh-border bg-ldvh-bg px-2 font-mono text-ldvh-text-primary" />
+        </label>
+        <button type="submit" disabled={!identifier.trim()}
+          className="min-h-9 rounded-md border border-ldvh-border px-3 text-xs text-ldvh-accent disabled:opacity-50">
+          {t('diagnostics.trace.filter')}
+        </button>
+        {correlation && (
+          <button type="button" onClick={() => { setIdentifier(''); onFilter(null); }}
+            className="min-h-9 rounded-md border border-ldvh-border px-3 text-xs text-ldvh-text-primary">
+            {t('diagnostics.trace.clear')}
+          </button>
+        )}
+      </form>
+      {events.length === 0 ? (
+        <p role="status" className="ldvh-body-muted py-2">{t('diagnostics.trace.empty')}</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-ldvh-border/50">
+          {events.map((row, index) => (
+            <li key={`${row.at ?? 'event'}-${row.tool}-${index}`} className="py-1.5">
+              <details>
+                <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs">
+                  <span className="font-mono text-ldvh-text-secondary">{formatTime(row.at)}</span>
+                  <span className="break-all font-mono text-ldvh-text-primary">{row.tool}</span>
+                  <span className="text-ldvh-text-secondary">{sourceLabel(t, row.source)}</span>
+                  <span className={severityTextClass(row.severity)}>{statusLabel(t, row.status)}</span>
+                </summary>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {GATE_CORRELATION_FIELDS.map((item) => {
+                    const value = row[item];
+                    return value && (
+                      <button key={item} type="button" onClick={() => apply({ field: item, value })}
+                        aria-pressed={correlation?.field === item && correlation.value === value}
+                        className="max-w-full break-all rounded-md border border-ldvh-border px-2 py-1 text-left text-xs text-ldvh-text-primary hover:border-ldvh-accent">
+                        <span className="mr-1 text-ldvh-text-secondary">{t(CORRELATION_LABELS[item])}</span>
+                        <code>{value}</code>
+                      </button>
+                    );
+                  })}
+                </div>
+                {row.detail && <p className="mt-1 break-all text-xs text-ldvh-text-secondary">{row.detail}</p>}
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function Diagnostics() {
   const { t } = useI18n();
   const { selectedProject } = useProjectScope();
@@ -502,6 +594,7 @@ export default function Diagnostics() {
   const [projectScope, setProjectScope] = useState<'all' | 'current'>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceKey>('all');
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
+  const [correlation, setCorrelation] = useState<GateCorrelation | null>(null);
   const [failureMode, setFailureMode] = useState<'errors' | 'all'>('errors');
   const [hasManualFailureMode, setHasManualFailureMode] = useState(false);
   const [gate, setGate] = useState<GateReport | null>(null);
@@ -515,7 +608,7 @@ export default function Diagnostics() {
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    fetchGateReport({ projectScope: effectiveScope, source: sourceFilter })
+    fetchGateReport({ projectScope: effectiveScope, source: sourceFilter, correlation })
       .then((result) => {
         if (cancelled) return;
         setGate(result);
@@ -533,7 +626,7 @@ export default function Diagnostics() {
     return () => {
       cancelled = true;
     };
-  }, [effectiveScope, sourceFilter, selectedProject?.id, refreshKey, localRefresh, hasManualFailureMode]);
+  }, [effectiveScope, sourceFilter, selectedProject?.id, refreshKey, localRefresh, hasManualFailureMode, correlation]);
 
   const handleClear = useCallback(async () => {
     setClearing(true);
@@ -652,19 +745,22 @@ export default function Diagnostics() {
           <div className="ldvh-spinner" />
         </div>
       ) : (
-        <GatePanel
-          report={gate}
-          sourceFilter={sourceFilter}
-          onSelectSource={setSourceFilter}
-          selectedTool={selectedTool}
-          onSelectTool={setSelectedTool}
-          failureMode={failureMode}
-          onChangeFailureMode={(mode) => {
-            setHasManualFailureMode(true);
-            setFailureMode(mode);
-          }}
-          t={t}
-        />
+        <>
+          <GateTracePanel report={gate} correlation={correlation} onFilter={setCorrelation} t={t} />
+          <GatePanel
+            report={gate}
+            sourceFilter={sourceFilter}
+            onSelectSource={setSourceFilter}
+            selectedTool={selectedTool}
+            onSelectTool={setSelectedTool}
+            failureMode={failureMode}
+            onChangeFailureMode={(mode) => {
+              setHasManualFailureMode(true);
+              setFailureMode(mode);
+            }}
+            t={t}
+          />
+        </>
       )}
     </div>
   );

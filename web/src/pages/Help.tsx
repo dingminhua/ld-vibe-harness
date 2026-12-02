@@ -213,7 +213,7 @@ const HOST_MATRIX: {
   uiKey: LocaleKey;
 }[] = [
   { name: 'Antigravity', mcp: true, hook: true, subagent: true, uiKey: 'help.workspace.host.antigravity.ui' },
-  { name: 'Codex', mcp: true, hook: false, subagent: false, uiKey: 'help.workspace.host.codex.ui' },
+  { name: 'Codex', mcp: true, hook: true, subagent: true, uiKey: 'help.workspace.host.codex.ui' },
   { name: 'DSH', mcp: true, hook: false, subagent: true, uiKey: 'help.workspace.host.dsh.ui' },
 ];
 

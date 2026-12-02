@@ -32,8 +32,8 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 | 交付方式 | 本仓库承载 |
 | :--- | :--- |
 | AI 工作引导 | `rules/AGENTS.md`、`skills/`、`PreInvocation` 注入文本、`agents/` |
-| 确定性工具 | `server/mcp-server.js` 暴露的 **26 个**模型可见 MCP 工具（另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
-| Web 呈现 | `web/` 看板（含 5 章节帮助手册 `/help`、单页四渠道诊断页 `/diagnostics`、独立「自主召回预算」与「经验积累」卡片及窄宽自适应设置页 `/settings`），经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包（`< 1.5 MiB` 守卫）并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` 并支持热重载与自愈 |
+| 确定性工具 | `server/mcp-server.js` 暴露的 **28 个**模型可见 MCP 工具（含 `ldvh_review_receipt` 与 `ldvh_trace_intent`，另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
+| Web 呈现 | `web/` 看板（含 5 章节帮助手册 `/help`、单页多渠道诊断与关联追踪页 `/diagnostics`、独立「自主召回预算」与「经验积累」卡片及窄宽自适应设置页 `/settings`），经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包（`< 1.5 MiB` 守卫）并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` 并支持热重载与自愈 |
 | Git 机械守护 | 受管辖仓库内的 `commit-msg` / `pre-commit` Git Gate（仅强拦触及 `ldvh-base/`、`specs/` 或 `plugin-specs/` 的受控提交；AI 发起的所有提交按温和引导统一附带 `LDVH-Provider` / `LDVH-Model` 签名） |
 
 ### 1.3 四层防线
@@ -63,7 +63,7 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 | 宿主 | 清单 | 适配点 |
 | :--- | :--- | :--- |
 | Antigravity | `plugin.json`、`mcp_config.json`、`hooks.json`、`rules/AGENTS.md` | Hook 载荷翻译（`hooks/*.mjs`，同时兼容直连工具与懒加载 `call_mcp_tool` / `mcp_tool` 解包及 `overwrite.Arguments._ldvh_context` 注入）、会话签名、`SessionStart` / `PreInvocation` / `PostToolUse` 记账入 `gate-events.jsonl`、MCP App 内嵌看板；安装器同步到 `~/.gemini/config/plugins/ldvh`（必须是真实目录，Junction 会被加载器跳过） |
-| Codex | `.codex-plugin/plugin.json`、`.mcp.json`、`skills/` | 无 Hook 与子代理接口，三把关退化为按 skills 自觉执行；安装器可把 `[mcp_servers.ldvh]`（绝对路径）写入 `~/.codex/config.toml` |
+| Codex | `.codex-plugin/plugin.json`、`hooks/codex.json`、`skills/` | MCP 线程元数据定位 Codex 会话记录，Git Gate 从当前 Shell 的线程 ID 读取同一来源。原生 Hook 承接召回与经验授权绑定，安装器同步 Codex 代理并为插件生成绝对 MCP 入口 |
 | DSH | `adapters/dsh/{package.json,cordis.patch.yml,index.js}` | Cordis 插件：注册核心工具、装宿主接缝、挂载 `/ldvh/api` 与 `/ldvh` |
 
 新增宿主只需：补一份清单、写一个满足 `validateAdapterContract` 的安装器、登记到 `adapters/_contract.js`。
@@ -77,7 +77,9 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 ```text
 ldvh host list
 ldvh host inspect --host <antigravity|codex|dsh> [--target PATH]
+ldvh host doctor  --host <antigravity|codex|dsh> [--project PATH] [--target PATH]
 ldvh host setup   --host <antigravity|codex|dsh> [--apply] [--target PATH]
+ldvh recall evaluate [--cases FILE --project PATH] [--json]
 ```
 
 `setup` 缺省只演练，加 `--apply` 才写盘。
@@ -98,13 +100,13 @@ ldvh host setup   --host <antigravity|codex|dsh> [--apply] [--target PATH]
 
 ### 3.2 已清理的历史包袱
 
-1. 移除 `Milestone` 层级与 `Friction` 业务系统（旧仓残留目录自动忽略，待推进事项收敛至 `Intent`，反复卡点有效规避沉淀为 `Pitfall`），并精简冗余内部工具，模型可见 MCP 工具从 38 个收敛至当前 **26 个**（另含 app-only `ldvh_app_api_proxy`）。
+1. 移除 `Milestone` 层级与 `Friction` 业务系统（旧仓残留目录自动忽略，待推进事项收敛至 `Intent`，反复卡点有效规避沉淀为 `Pitfall`），并精简冗余内部工具，模型可见 MCP 工具先收敛至 26 个，当前扩展为 **28 个**（新增 `ldvh_review_receipt` 与 `ldvh_trace_intent`，另含 app-only `ldvh_app_api_proxy`）。
 2. 删除倒计时自动放行相关设置与文案（`reviewAskTimeoutEnabled`、`reviewAskTimeoutSeconds`），统一把关与 Human Gate 提请题面格式。
 3. Web 诊断页不再依赖旧宿主的会话压缩日志与 `zstd`，改用单页统一观测面板直读本插件事件账。
 
 ### 3.3 已打通的关键闭环
 
-1. **四渠道真实事件账**：`~/.ldvh/ldvh/gate-events.jsonl`（环形保留最近 500 条），聚合 `MCP`、`Hook`、`CLI`、`Git Gate`，诊断页直读。
+1. **多渠道真实事件账与关联追踪**：`~/.ldvh/ldvh/gate-events.jsonl`（环形保留最近 500 条），聚合 `MCP`、`DSH` 原生工具、`Hook`、`CLI`、`Git Gate`，记录 `turnId`、`agentId`、`objectUid`、`snapshotIdentity`、`reviewContentIdentity` 供诊断页直读筛选。
 2. **文件版本基线刷新**：写文件成功后刷新文件版本基线（连续编辑不再被自己拦截）。
 3. **三把关与经验积累协同**：开关状态随会话注入；`ldvh_review_ask` 支持显式留痕，设置页将「自主召回预算」与「经验积累」拆分为独立控制卡片。
 4. **召回可见回显与渐进式精读**：命中召回时附带行内提示；支持按节读取与条款级行号定位。

@@ -354,8 +354,16 @@ test("事件账直读：四来源聚合、异常与待确认分离、新分类�
   const dataPath = createDataPathResolver(dataDir);
   const otherProject = join(sandbox, "other-repo");
 
-  await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", cwd: REPO_ROOT, source: "mcp", durationMs: 12 });
-  await appendGateEvent(dataPath, { tool: "ldvh_goal_read", status: "completed", sessionId: "s1", cwd: REPO_ROOT, source: "mcp", durationMs: 8 });
+  const objectUid = "b650b81d-4624-4f5c-8715-16d8c8147434";
+  const snapshotIdentity = "f".repeat(64);
+  await appendGateEvent(dataPath, {
+    tool: "ldvh_goal_read", status: "completed", sessionId: "s1", turnId: "turn-a",
+    parentSessionId: "s2", agentId: "s1", objectUid, cwd: REPO_ROOT, source: "mcp", durationMs: 12,
+  });
+  await appendGateEvent(dataPath, {
+    tool: "ldvh_goal_read", status: "completed", sessionId: "s1", turnId: "turn-a",
+    snapshotIdentity, cwd: REPO_ROOT, source: "mcp", durationMs: 8,
+  });
   await appendGateEvent(dataPath, {
     tool: "ldvh_intent_write", status: "needs_human_gate", codes: ["force_ask"], detail: "需要 Human 确认", sessionId: "s2", cwd: REPO_ROOT, source: "hook",
   });
@@ -370,6 +378,7 @@ test("事件账直读：四来源聚合、异常与待确认分离、新分类�
   });
   await appendGateEvent(dataPath, {
     tool: "git-gate:commit-msg", status: "rejected", codes: ["validation/header_invalid"], detail: "validation/header_invalid: bad header", cwd: REPO_ROOT, source: "git-gate", durationMs: 22,
+    snapshotIdentity,
   });
 
   const hookEngine = createHookEngine({ dataPath, workspaceRoot: REPO_ROOT });
@@ -425,6 +434,19 @@ test("事件账直读：四来源聚合、异常与待确认分离、新分类�
     const currentOnly = await (await fetch(`${origin}/ldvh/api/diagnostics/gate?projectScope=current`)).json();
     assert.equal(currentOnly.totals.calls, 6);
     assert.equal(currentOnly.scope.totalUnfiltered, 7);
+
+    const lookup = async (relationField, relationId) => {
+      const query = new URLSearchParams({ relationField, relationId });
+      const response = await fetch(`${origin}/ldvh/api/diagnostics/gate?${query}`);
+      assert.equal(response.status, 200);
+      return (await response.json()).recentEvents;
+    };
+    assert.equal((await lookup("turnId", "turn-a")).length, 2);
+    assert.equal((await lookup("sessionId", "s2")).length, 4);
+    assert.equal((await lookup("agentId", "s1"))[0].objectUid, objectUid);
+    assert.deepEqual((await lookup("objectUid", objectUid)).map((row) => row.status), ["completed"]);
+    assert.deepEqual((await lookup("snapshotIdentity", snapshotIdentity)).map((row) => row.source), ["git-gate", "mcp"]);
+    assert.equal((await fetch(`${origin}/ldvh/api/diagnostics/gate?relationField=cwd&relationId=x`)).status, 400);
 
     // 清空接口验证
     const clearRes = await fetch(`${origin}/ldvh/api/diagnostics/gate/clear`, { method: "POST" });

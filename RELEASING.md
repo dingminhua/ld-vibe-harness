@@ -118,4 +118,4 @@ curl -s --noproxy '*' -H "Cache-Control: no-cache" https://registry.npmjs.org/ld
 3. **DSH（Awesome DSH Plugin）**：
    - 如有能力变化，同步更新 `awesome-dsh-plugin-submission/dingminhua__ld-vibe-harness.yml` 并向 `awesome-dsh-plugin/awesome-dsh-plugin` 提 PR。
 4. **Codex**：
-   - 随 GitHub Release / npm 同步可用；Codex 可通过 `node cli/ldvh.mjs host setup --host codex --apply` 接入。
+   - 使用 `node cli/ldvh.mjs host setup --host codex --plugin --apply` 安装本地插件。新会话中审核并信任 Hooks，再验证召回、代理授权与受控提交。

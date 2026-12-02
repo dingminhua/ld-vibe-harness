@@ -1,0 +1,7 @@
+# These build outputs are excluded by Git and included in the npm package.
+!dist/
+!api-js/
+!shared-js/
+node_modules/
+.env
+*.local

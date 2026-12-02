@@ -1,6 +1,9 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import {
+  GATE_CORRELATION_FIELDS, matchesGateCorrelation, type GateCorrelation, type GateCorrelationFields,
+} from '../../shared/gateCorrelation.js'
 
 export function sessionDirNameFor(workspaceRoot: string): string {
   const absolute = path.resolve(workspaceRoot)
@@ -16,7 +19,7 @@ export function dshHomeFromEnvironment(env: NodeJS.ProcessEnv = process.env): st
 
 export type EventSeverity = 'ok' | 'pending' | 'error'
 
-export type ToolCallOutcome = {
+export type ToolCallOutcome = GateCorrelationFields & {
   tool: string
   status: string
   codes: string[]
@@ -78,6 +81,7 @@ export type GateReport = {
   byCategory: { category: string; count: number; severity: 'pending' | 'error' }[]
   byCode: { code: string; count: number }[]
   recentFailures: ToolCallOutcome[]
+  recentEvents: ToolCallOutcome[]
 }
 
 const FAILURE_CATEGORIES: { category: string; patterns: RegExp[] }[] = [
@@ -253,7 +257,7 @@ export function invalidateGateReportCache(): void {
   // 事件账直读无缓存，保留该导出以兼容既有调用方
 }
 
-type GateEventRecord = {
+type GateEventRecord = GateCorrelationFields & {
   at?: string
   tool?: string
   status?: string
@@ -317,6 +321,7 @@ export async function buildGateReport(options: {
   projectScope?: 'all' | 'current'
   activeProjectId?: string | null
   sourceFilter?: string
+  correlation?: GateCorrelation
 }): Promise<GateReport> {
   const dshHome = options.dshHome ?? dshHomeFromEnvironment()
   const filePath = gateEventsPath(dshHome)
@@ -354,6 +359,9 @@ export async function buildGateReport(options: {
     }
     if (typeof record.durationMs === 'number' && Number.isFinite(record.durationMs) && record.durationMs >= 0) {
       outcome.durationMs = Math.round(record.durationMs)
+    }
+    for (const field of [...GATE_CORRELATION_FIELDS, 'parentSessionId'] as const) {
+      if (typeof record[field] === 'string' && record[field]) outcome[field] = record[field]
     }
     return outcome
   })
@@ -458,7 +466,7 @@ export async function buildGateReport(options: {
       totalUnfiltered: allOutcomes.length,
       limits: [
         '数据直接来自 LDVH 落盘的实时事件账 gate-events.jsonl，环形保留最近 500 条，更早的记录已被覆盖。',
-        '事件账已覆盖 MCP 工具调用、宿主 Hook 门禁、CLI 命令（ldvh）与 Git Gate 钩子（pre-commit / commit-msg）。',
+        '事件账已覆盖 MCP、DSH 原生工具、宿主 Hook、CLI 命令与 Git Gate 钩子。',
         '「待确认/半程（needs_human_gate、partial）」属正常交互流转，「实际异常/拦截」才代表失败或阻断；事件账不构成事实源。',
       ],
     },
@@ -492,5 +500,10 @@ export async function buildGateReport(options: {
     byCode: Array.from(codeCounts, ([code, count]) => ({ code, count }))
       .sort((a, b) => b.count - a.count),
     recentFailures,
+    recentEvents: outcomes
+      .filter((item) => options.correlation
+        ? matchesGateCorrelation(item, options.correlation)
+        : GATE_CORRELATION_FIELDS.some((field) => item[field]))
+      .reverse().slice(0, 40),
   }
 }

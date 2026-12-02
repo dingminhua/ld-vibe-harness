@@ -1,4 +1,5 @@
 import type { FactCarrier, FactReadStatus } from '@/utils/factReadMeta';
+import type { GateCorrelation, GateCorrelationFields } from '@/shared/gateCorrelation';
 const API_BASE = `${import.meta.env?.BASE_URL ?? '/'}api`;
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
@@ -754,7 +755,7 @@ export interface GateToolRow {
   sources: string[];
 }
 
-export interface GateFailureRow {
+export interface GateFailureRow extends GateCorrelationFields {
   tool: string;
   status: string;
   codes?: string[];
@@ -786,15 +787,21 @@ export interface GateReport {
   byCategory: { category: string; count: number; severity?: 'pending' | 'error' }[];
   byCode: { code: string; count: number }[];
   recentFailures: GateFailureRow[];
+  recentEvents?: GateFailureRow[];
 }
 
 export async function fetchGateReport(params?: {
   projectScope?: 'all' | 'current';
   source?: string;
+  correlation?: GateCorrelation | null;
 }): Promise<GateReport> {
   const search = new URLSearchParams();
   if (params?.projectScope) search.set('projectScope', params.projectScope);
   if (params?.source && params.source !== 'all') search.set('source', params.source);
+  if (params?.correlation) {
+    search.set('relationField', params.correlation.field);
+    search.set('relationId', params.correlation.value);
+  }
   const query = search.toString();
   return request<GateReport>(`/diagnostics/gate${query ? `?${query}` : ''}`);
 }
