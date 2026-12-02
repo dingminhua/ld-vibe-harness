@@ -1149,14 +1149,35 @@ test("runtime-carrier：全量 16 份 plugin-specs/*.yaml 的 LineCounter 行号
 	assert.equal(invalidEmpty.ok, false);
 });
 
-test("载体条款子行与 renderedFactUids：遵守预算阶梯、不以 '- ' 开头、紧预算自动撤子行且仅记录送达 UID", async () => {
+test("载体条款子行与 renderedFactUids：遵守预算阶梯、不以 '- ' 开头、紧预算自动撤子行且仅记录送达 UID", async (t) => {
+	const project = await mkdtemp(join(tmpdir(), "ldvh-recall-clause-budget-"));
+	t.after(() => rm(project, { recursive: true, force: true }));
+	await seedFactCorpus(project, { norms: [{
+		title: "CommitSeal 受控提交署名",
+		directionKey: "commit-seal",
+		governs: "管 CommitSeal 的 git commit 署名。",
+		whenToRead: "改动 CommitSeal 的受控提交时查阅。",
+	}] });
+	const carrierDir = join(project, "plugin-specs");
+	await mkdir(carrierDir);
+	await writeFile(join(carrierDir, "commit-seal.yaml"), [
+		"ldvh_spec:",
+		"  spec_key: commit-seal",
+		"  spec_kind: spec",
+		"  title: CommitSeal 受控提交",
+		"  canonical_path: plugin-specs/commit-seal.yaml",
+		"  positioning: 管 CommitSeal 受控提交的 git commit 署名",
+		"  scope: 受控提交时查阅",
+		"  requirements:",
+		"    - id: signature",
+		"      title: git commit 署名",
+		"      text: CommitSeal 的受控提交须保留署名。",
+		"",
+	].join("\n"), "utf8");
+	const input = { userText: "执行 CommitSeal 受控提交 git commit 署名规范", projectRoot: project };
 	for (const budgetBytes of [1200, 1600, 2000, 2400, 4000]) {
-		const r = await buildRecallInjection({
-			userText: "受控提交 git commit 署名规范",
-			projectRoot: ROOT,
-			budgetBytes,
-		});
-		if (r.inject !== true) continue;
+		const r = await buildRecallInjection({ ...input, budgetBytes });
+		assert.equal(r.inject, true);
 		const bytes = Buffer.byteLength(r.text, "utf8");
 		assert.ok(bytes <= budgetBytes, `budgetBytes=${budgetBytes} 实测 ${bytes} 超出预算`);
 		const lines = r.text.split("\n");
@@ -1165,14 +1186,12 @@ test("载体条款子行与 renderedFactUids：遵守预算阶梯、不以 '- ' 
 			assert.match(row, /spec_key=/, `'- ' 载体行须带 spec_key=：${row}`);
 		}
 		assert.doesNotMatch(r.text, /heading_path|章节已定位|L3 章节/);
-		assert.ok(Array.isArray(r.result?.render?.renderedFactUids));
+		const delivered = r.result.facts.filter(({ objectUid }) => r.text.includes(` · uid=${objectUid}`));
+		assert.deepEqual(r.result.render.renderedFactUids, delivered.map(({ objectUid }) => objectUid));
+		if (budgetBytes === 1200) assert.doesNotMatch(r.text, /↳ 相关条款/);
 	}
 
-	const generous = await buildRecallInjection({
-		userText: "受控提交 git commit 署名规范",
-		projectRoot: ROOT,
-		budgetBytes: 4000,
-	});
-	assert.equal(generous.inject, true);
-	assert.match(generous.text, / {2}↳ 相关条款：[^\n]+\(L\d+-L\d+\)/);
+	const generous = await buildRecallInjection({ ...input, budgetBytes: 4000 });
+	assert.equal(generous.result.render.renderedFactUids.length, 1);
+	assert.match(generous.text, /^ {2}↳ 相关条款：signature:[^\n]+\(L9-L11\)/m);
 });

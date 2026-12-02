@@ -12,6 +12,7 @@
   "keywords": ["ldvh", "governance", "mcp", "ai-coding", "memory", "git-gate"],
   "mcpServers": "./.mcp.json",
   "skills": "./skills/",
+  "hooks": "./hooks/codex.json",
   "interface": {
     "displayName": "LDVH",
     "shortDescription": "随 Git 演进的 AI 协作事实源与工程护栏：自动召回、人工门禁、独立复核与 Git Gate",

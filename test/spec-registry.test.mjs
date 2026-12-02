@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import {
 	contentFingerprint,
 	extractHeadings,
+	loadOperationDeclarationsBundle,
 	parseIdentityBlock,
+	parseOperationDeclarations,
 	parseSpecDocument,
 	projectLayer,
 	resolveHeadingPath,
@@ -952,7 +954,6 @@ test("parseSpecDocument parses the real specs/00 after the code_consumption cont
 });
 
 test("Windows CRLF 换行回归：splitIdentityBlock、parseSpecDocument、extractHeadings 与 parseOperationDeclarations 全兼容", async () => {
-	const { loadOperationDeclarationsBundle } = await import("../lib/spec-registry.js");
 	const text = (await readFile(join(specsRoot, "00-理念与构成.md"), "utf8")).replace(/\r?\n/g, "\r\n");
 	const result = parseSpecDocument(text, "specs/00-理念与构成.md");
 	assert.equal(result.ok, true, `CRLF specs/00 failed: ${result.error?.code} ${result.error?.message}`);
@@ -960,4 +961,19 @@ test("Windows CRLF 换行回归：splitIdentityBlock、parseSpecDocument、extra
 	const bundle = await loadOperationDeclarationsBundle();
 	assert.equal(bundle.ok, true, bundle.reason);
 	assert.ok(bundle.declarations.size >= 27);
+});
+
+test("shared review and trace declarations resolve in the source and ship in the bundle", async () => {
+	const bundle = await loadOperationDeclarationsBundle();
+	assert.equal(bundle.ok, true, bundle.reason);
+	for (const [file, key] of [
+		["09-受控提交与机械守护规范.md", "review-receipt"],
+		["22-Intent-意图.md", "trace-intent"],
+	]) {
+		const source = await readFile(join(specsRoot, file), "utf8");
+		const declaration = parseOperationDeclarations(source, (path) => resolveHeadingPath(source, path).ok).get(key);
+		assert.ok(declaration, `${file} must declare ${key}`);
+		assert.deepEqual(declaration.anchor_errors, []);
+		assert.equal(bundle.declarations.get(key)?.effect, "read");
+	}
 });

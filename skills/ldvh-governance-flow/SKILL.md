@@ -28,12 +28,21 @@ AI 主动提请仅在对应开关打开时发起（Human 主动要求联网调�
 4. 第三处获准（`decision="research"`）或 Human 主动要求调研时，由**主控亲自执行完整调研工序**（按返回的 `research_template` 检索取证、整理三态证据与逐字引证、收敛判定，并按需走完 `ldvh_report_session` / `ldvh_report_write` 落盘与后续方案衔接），以保证主线工序完整；`ldvh-researcher` 仅作为主控按需拆分的局部有界辅助取证代理，不强制外包。
 5. 前两处拿到代理结论后先自己核一遍再采纳；`silent` 时在交付说明里原样引用 `result.notice`。
 
+在 Codex 中，工具会尝试通过原生 MCP 选择题征询。收到带 `decision` 的结果即可按决定执行。客户端未提供选择题时，在对话中呈现原题与选项，取得真实答复后再记录。派发时用 `spawn_agent`，指定下面对应的代理类型与 `fork_turns="none"`。只传入本次交接材料。
+
+- 行动前审核使用 `ldvh-pre-action-reviewer`，收口前复核使用 `ldvh-post-work-reviewer`。
+- 经验记录使用 `ldvh-experience-recorder`。先取得 `ldvh_pitfall_arm_delegate` 授权，由受信任的 SubagentStart Hook 将授权绑定到该子会话。
+
+需要让收口复核精确对应一次受控提交时，先确定暂存区，再在复核请示中传 `bind_staged_content=true` 与逐条 `claims`。将返回的 `review_handoff` 交给复核者。完成后用 `ldvh_review_receipt` 记录逐条结论与证据，并在预检中显式带回执核对暂存内容。
+
 ## 二、积累经验（Pitfall）
 
 触发信号：解决了一个非显而易见的坑、踩到工具/环境的雷（含已验证有效的临时规避方案）、或被复核代理指出了根因。**主控不自行查重、不亲自落笔**：
 
 1. 在主线工作交付之后，调用 `ldvh_pitfall_arm_delegate` 授权下一个子代理（单次、15 分钟窗口）。
 2. 后台派发 `ldvh-experience-recorder`，把失败机制材料交给它：症状、触发条件、根因、解决、规避、验证、影响范围。由代理自行查重并直接 `ldvh_pitfall_write(action="create")` 落盘（子代理只能创建，不能改动或废弃既有经验），派完即撒手。
+
+可将失败输出、复现位置与步骤、验证方法及结果作为授权工具的 `evidence` 传入。核对成功回执后，将其中的证据交给已授权代理。
 
 ## 三、报告沉淀与形态选型（Report）
 

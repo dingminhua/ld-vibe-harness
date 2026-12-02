@@ -314,6 +314,7 @@ frontmatter 闭集：
 |---|---|---|---|---|
 | `intent-read-object` | 按 object_uid 精确读取一个 Intent 事实对象的身份块、正文与文件指纹 | `read` | `intent-fact-type::13. 受控操作` | `intent-fact-type::15. 验证与证据边界` |
 | `intent-list-objects` | 枚举 Intent 事实对象的 F0/F1 投影（标题、问题、状态、归属与档位） | `read` | `intent-fact-type::13. 受控操作` | `intent-fact-type::15. 验证与证据边界` |
+| `trace-intent` | 只读追溯已完成 Intent 的事实引用、断链与 Git 证据 | `read` | `intent-fact-type::13. 受控操作` | `intent-fact-type::15. 验证与证据边界` |
 | `intent-precheck-create` | 只读机械预检一份 Intent 创建候选，跑与受控创建相同的求值器 | `read` | `intent-fact-type::13. 受控操作` | `intent-fact-type::15. 验证与证据边界` |
 | `intent-write-object` | 对 Intent 事实对象执行受控创建与 CAS 更新（含 change_log 与写后回读） | `may_change_state` | `intent-fact-type::13. 受控操作` | `intent-fact-type::15. 验证与证据边界` |
 

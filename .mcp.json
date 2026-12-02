@@ -3,10 +3,16 @@
     "ldvh": {
       "command": "node",
       "args": ["./server/mcp-server.js"],
+      "env_vars": ["CODEX_HOME", "LDVH_DATA_DIR"],
+      "env": {
+        "LDVH_HOST": "codex",
+        "LDVH_BIND_HOST": "127.0.0.1"
+      },
       "startup_timeout_sec": 20,
       "tool_timeout_sec": 600,
       "default_tools_approval_mode": "approve",
       "tools": {
+        "ldvh_goal_write": { "approval_mode": "prompt" },
         "ldvh_register_governed_project": { "approval_mode": "prompt" },
         "ldvh_unregister_governed_project": { "approval_mode": "prompt" },
         "ldvh_intent_write": { "approval_mode": "prompt" },

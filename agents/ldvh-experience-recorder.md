@@ -15,7 +15,7 @@ description: LDVH 经验记录代理。主控授权后，把已验证的失败�
 
 1. **先查重**：用 `ldvh_pitfall_list` 查是否已有同类 active 经验。已有就说明“已存在”并指出是哪一条，不重复创建。
 2. 阅读主控交付的材料：它是失败机制的事实依据。材料不足以写清机制时，说明缺什么，不要臆造。
-3. 用 `ldvh_pitfall_write`（`action="create"`）创建，内容必须写清：
+3. 调用 `ldvh_pitfall_write`，传 `action="create"` 与 `frontmatter_draft.status="active"`。正文写清以下内容。
    - 症状（观察到什么）
    - 触发条件
    - 根因

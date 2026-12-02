@@ -1,6 +1,6 @@
 {
   "version": "operation-declarations/v1",
-  "fingerprint": "f56da01f09caab46e6c96667ece5be0fe53cf83f462e9d948f141ce14608b8e5",
+  "fingerprint": "8da11c83aacf2ce3097964c31b3e6c3beab75ad9c53450fc20663edb25b6cc02",
   "generated_from": "specs/",
   "declarations": {
     "collect-subagent-results": {
@@ -113,7 +113,7 @@
     },
     "pitfall-arm-delegate": {
       "operation_key": "pitfall-arm-delegate",
-      "summary": "为下一个派生的子代理授予一次经验记录通道（用途、期限与边界）",
+      "summary": "为下一个派生的子代理授予一次经验记录通道，可在回执交接复现材料",
       "effect": "may_change_state",
       "arguments_contract": "pitfall-fact-type::13. 受控操作",
       "result_contract": "pitfall-fact-type::15. 验证与证据边界",
@@ -194,7 +194,7 @@
     },
     "report-session-machine": {
       "operation_key": "report-session-machine",
-      "summary": "驱动调研会话状态机：澄清问题、提交证据轮次、引用与收敛核对、定稿证据包（33 号 §7–§10）",
+      "summary": "驱动调研会话状态机，支持证据核对、导出、恢复和定稿",
       "effect": "read",
       "arguments_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
       "result_contract": "report-fact-type::13. 受控操作/公开操作的输入与结果契约",
@@ -236,6 +236,24 @@
       "result_contract": "gate-consult-system-foundation::9. 答复的效力与留痕",
       "source": "gate-consult-system-foundation",
       "source_path": "specs/32-把关请示系统规范.md"
+    },
+    "review-receipt": {
+      "operation_key": "review-receipt",
+      "summary": "读取暂存内容身份，生成和核对携带该身份的复核回执",
+      "effect": "read",
+      "arguments_contract": "source-of-truth-traceability::5. 受控提交契约/5.8 复核回执的内容身份",
+      "result_contract": "source-of-truth-traceability::5. 受控提交契约/5.8 复核回执的内容身份",
+      "source": "source-of-truth-traceability",
+      "source_path": "specs/09-受控提交与机械守护规范.md"
+    },
+    "trace-intent": {
+      "operation_key": "trace-intent",
+      "summary": "只读追溯已完成 Intent 的事实引用、断链与 Git 证据",
+      "effect": "read",
+      "arguments_contract": "intent-fact-type::13. 受控操作",
+      "result_contract": "intent-fact-type::15. 验证与证据边界",
+      "source": "intent-fact-type",
+      "source_path": "specs/22-Intent-意图.md"
     },
     "unregister-governed-project": {
       "operation_key": "unregister-governed-project",

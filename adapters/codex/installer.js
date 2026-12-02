@@ -3,14 +3,16 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { writeFileAtomic } from "../../lib/atomic-write.js";
 import { pathKind } from "../_fs.js";
+import { prepareAgentProfiles, syncAgentProfiles } from "./agent-profiles.js";
+import { installCodexPlugin } from "./native-plugin.js";
 
 export const host = "codex";
 export const displayName = "Codex";
-export const manifestPaths = Object.freeze([".codex-plugin/plugin.json", ".mcp.json", "skills/"]);
+export const manifestPaths = Object.freeze([".codex-plugin/plugin.json", ".mcp.json", "hooks/codex.json", "skills/"]);
 export const capabilities = Object.freeze({
   mcp: true,
-  hooks: false,
-  subagents: false,
+  hooks: true,
+  subagents: true,
   embeddedUi: false,
   webDashboard: true,
   gitGate: true,
@@ -19,7 +21,7 @@ export const capabilities = Object.freeze({
 const SERVER_NAME = "ldvh";
 
 export function defaultCodexHome() {
-  return join(homedir(), ".codex");
+  return process.env.CODEX_HOME || join(homedir(), ".codex");
 }
 
 function slash(path) {
@@ -33,9 +35,12 @@ export function renderMcpToml({ repoRoot, serverName = SERVER_NAME } = {}) {
     `[mcp_servers.${serverName}]`,
     `command = "node"`,
     `args = ["${root}/server/mcp-server.js"]`,
+    `env_vars = ["CODEX_HOME", "LDVH_DATA_DIR"]`,
     ``,
     `[mcp_servers.${serverName}.env]`,
     `PLUGIN_ROOT = "${root}"`,
+    `LDVH_HOST = "codex"`,
+    `LDVH_BIND_HOST = "127.0.0.1"`,
     ``,
   ].join("\n");
 }
@@ -79,14 +84,20 @@ export async function inspect({ repoRoot, codexHome = defaultCodexHome(), server
   };
 }
 
-export async function install({ repoRoot, codexHome = defaultCodexHome(), apply = false, serverName = SERVER_NAME } = {}) {
+export async function install({ repoRoot, codexHome = defaultCodexHome(), apply = false, serverName = SERVER_NAME, native = false } = {}) {
   const home = resolve(codexHome);
+  if (native) {
+    const directConfigured = hasServer(await readConfig(home), SERVER_NAME);
+    return installCodexPlugin({ repoRoot: resolve(repoRoot), home, apply, directConfigured });
+  }
   const tomlSnippet = renderMcpToml({ repoRoot, serverName });
   const skills = await listSkills(repoRoot);
+  const profiles = await prepareAgentProfiles(repoRoot, home);
   const state = await inspect({ repoRoot, codexHome: home, serverName });
   const plan = {
     appendMcpSection: !state.mcpConfigured,
     syncSkills: skills,
+    syncAgents: profiles.map((profile) => profile.name),
     configPath: join(home, "config.toml"),
   };
   if (apply !== true) {
@@ -103,6 +114,7 @@ export async function install({ repoRoot, codexHome = defaultCodexHome(), apply 
   for (const name of skills) {
     await cp(join(resolve(repoRoot), "skills", name), join(home, "skills", name), { recursive: true, force: true });
   }
+  await syncAgentProfiles(profiles);
   const after = await inspect({ repoRoot, codexHome: home, serverName });
   return {
     ok: after.mcpConfigured && after.skillsMissing.length === 0,
@@ -117,9 +129,9 @@ export function describeSetup({ repoRoot } = {}) {
   const cli = join(resolve(repoRoot ?? "."), "cli", "ldvh.mjs");
   return [
     "Codex 接入（二选一）：",
-    `A. 直连：node "${cli}" host setup --host codex --apply，写入 ~/.codex/config.toml 的 [mcp_servers.ldvh] 并同步 skills。`,
-    "B. 插件：把本仓库作为 Codex 插件目录安装，清单见 .codex-plugin/plugin.json 与 .mcp.json。",
-    "Codex 暂无等价的 Hook 与子代理接口，三把关退化为按 skills 指引由主控自觉调用；工具、事实源与 Git Gate 不受影响。",
+    `A. 原生插件：node "${cli}" host setup --host codex --plugin --apply，安装 LDVH Local 并同步原生代理。`,
+    "在 Codex 打开新会话，审核并信任插件 Hooks 后即可自动召回和绑定经验记录授权。",
+    `B. MCP 直连：node "${cli}" host setup --host codex --apply，配置 MCP 和技能。自动召回与授权绑定请使用原生插件。`,
   ].join("\n");
 }
 

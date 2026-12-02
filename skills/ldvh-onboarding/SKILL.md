@@ -16,6 +16,7 @@ description: 把一个 Git 仓库接入 LDVH 管辖：检查候选仓库、登�
 2. **检查候选仓库**：确认目录是 Git 根目录（不是子目录、不是 bare 仓库）。可运行 `ldvh governed-project inspect --project <绝对路径>`，或在 LDVH 设置页（`/ldvh/settings`）点「检查候选仓库」。
 3. **登记并安装 Git Gate**：这是 Human Gate 事项，必须由 Human 明确确认。
    - 调用 `ldvh_register_governed_project`（宿主会弹出确认）；或让 Human 在设置页点「登记并安装 Git Hook」；或使用 `ldvh governed-project install --project <路径> --id <项目ID> --human-confirmed`（仅在 Human 已明确同意时）。
+   - 在 Codex 中，MCP 登记只更新管辖名册。完成项目接入时使用设置页或上面的 CLI 安装 Git Hook。
    - 完成后再次调用 `ldvh_resolve_governance_scope`，应为 `governed`。
 4. **建立项目目标**：调用 `ldvh_goal_read`。
    - 没有 Goal：与 Human 对话，把长期意图整理成一句话目标，再用 `ldvh_goal_write`（`action=create`）写入。目标的每次修订都需要 Human 确认。

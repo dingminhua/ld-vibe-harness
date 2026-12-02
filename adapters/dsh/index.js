@@ -9,6 +9,7 @@ import { repairHooksOnStartup } from "../../lib/hook-repair.js";
 import { createProxyHandler, createSpaHandler, createWebApiProcess } from "../../lib/web-mount.js";
 import { resolveGovernanceScope } from "../../lib/governance-scope.js";
 import { createAssembleHandler } from "../../lib/guidance.js";
+import { appendGateEvent, toolEventReferences } from "../../lib/gate-events.js";
 
 /**
  * DSH 宿主薄适配层。核心逻辑全部来自根仓 lib/ 与 server/，这里只做三件事：
@@ -130,7 +131,31 @@ export function apply(ctx, config = {}) {
   });
   const disposers = [];
   for (const descriptor of bundle.tools.values()) {
-    disposers.push(ctx.tools.register(descriptor));
+    disposers.push(ctx.tools.register({
+      ...descriptor,
+      async execute(args, exec) {
+        const header = exec?.agent?.session?.header;
+        const startedAt = Date.now();
+        const record = (status, value) => appendGateEvent(dataPath, {
+          tool: descriptor.name,
+          status,
+          sessionId: header?.id ?? exec?.agent?.session?.id,
+          cwd: header?.cwd,
+          source: "dsh",
+          durationMs: Date.now() - startedAt,
+          ...toolEventReferences(header, value),
+        });
+        let outcome;
+        try {
+          outcome = await descriptor.execute(args, exec);
+        } catch (error) {
+          await record("execution_error");
+          throw error;
+        }
+        await record(outcome?.envelope?.outcome ?? "completed", outcome);
+        return outcome;
+      },
+    }));
   }
   for (const seam of hostSeams.snapshot()) {
     ctx.logger?.info?.("[ldvh] host seam %s: %s (%s)", seam.state, seam.seam, seam.detail);

@@ -180,6 +180,18 @@ test("工具描述：点位排除的每个 label **全文**须出现在 ldvh_rev
   );
 });
 
+test("工具描述与载体：严禁再要求向 Human 输出「点位排除：…」机器拼接行", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { REVIEW_ASK_OPERATION } = await import("../lib/review-ask-tool.js");
+  const carrier = await readFile(join(import.meta.dirname, "..", "plugin-specs", "gate-consult-system-foundation.yaml"), "utf8");
+  for (const [name, text] of [["ldvh_review_ask.summary", REVIEW_ASK_OPERATION.summary], ["gate-consult-system-foundation.yaml", carrier]]) {
+    assert.doesNotMatch(text, /不写这行按未请示处理|未写这一行，按未请示处理/, `${name} 不得保留强制输出机器拼接行的惩罚条款`);
+    assert.doesNotMatch(text, /在交付说明里写一行「点位排除/, `${name} 不得要求在交付说明中写点位排除固定格式行`);
+    assert.match(text, /不得在给 Human 的回复里输出|不在给 Human 的回复里附加/, `${name} 须明确禁止将点位排除内部术语行输出给 Human`);
+  }
+});
+
 test("工具参数说明：须写明行动前那处的时点，且不得承诺「答复后才动手」", async () => {
   const { readFile } = await import("node:fs/promises");
   const { join } = await import("node:path");

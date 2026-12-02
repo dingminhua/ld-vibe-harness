@@ -229,6 +229,42 @@ test("CLI：host list 与 host inspect 退出码 0 并输出合法 JSON，且落
   }
 });
 
+test("host doctor distinguishes native hooks from managed Git hooks without changing project data", async () => {
+  const { createDataPathResolver } = await import("../lib/data-paths.js");
+  const { ensureRegistrationCarrier, initializeFactSource, registerProject } = await import("../lib/governed-projects.js");
+  const { installHook } = await import("../lib/hook-manager.js");
+  const { readGateEvents } = await import("../lib/gate-events.js");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-doctor-isolated-"));
+  const repo = join(sandbox, "project");
+  const dir = join(sandbox, "data");
+  const dataPath = createDataPathResolver(dir);
+  try {
+    await execFileAsync("git", ["init", "-q", repo]);
+    const registration = await ensureRegistrationCarrier(dataPath);
+    assert.ok(registration.created);
+    assert.ok((await registerProject(dataPath, { id: "doctor-check", path: repo })).ok);
+    await initializeFactSource(repo);
+    const installed = await installHook({ projectRoot: repo, runnerPath: join(REPO_ROOT, "lib", "git-gate-runner.js"), workspaceRoot: REPO_ROOT });
+    assert.ok(installed.ok, JSON.stringify(installed));
+    const registrationPath = dataPath("ldvh", "governed-projects.yaml");
+    const before = await readFile(registrationPath, "utf8");
+    const { stdout } = await execFileAsync(process.execPath,
+      [join(REPO_ROOT, "cli", "ldvh.mjs"), "host", "doctor", "--host", "dsh", "--project", repo],
+      { env: { ...process.env, LDVH_DATA_DIR: dir } });
+    const result = JSON.parse(stdout);
+    const checks = Object.fromEntries(result.checks.map((entry) => [entry.id, entry.status]));
+    assert.equal(result.ok, true);
+    assert.equal(checks.project, "passed");
+    assert.equal(checks.facts, "passed");
+    assert.equal(checks.host_hooks, "not_applicable");
+    assert.equal(checks.git_hooks, "passed");
+    assert.equal(await readFile(registrationPath, "utf8"), before);
+    assert.deepEqual(await readGateEvents(dataPath), []);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
 test("发布契约守卫：files 含 plugin-specs 不含 specs/ldvh-base，且根 dependencies 覆盖 web/api 运行依赖", async () => {
   const pkg = await readJson("package.json");
   assert.ok(Array.isArray(pkg.files), "package.json 缺少 files 白名单");

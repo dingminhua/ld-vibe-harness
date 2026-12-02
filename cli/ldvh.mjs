@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 import {
   inspectCandidate,
   installProject,
@@ -12,6 +13,8 @@ import {
 import { repairGovernedProjectHooks } from "../lib/hook-repair.js";
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { appendGateEvent } from "../lib/gate-events.js";
+import { runHostDoctor } from "../lib/host-doctor.js";
+import { renderRecallEvaluation, runRecallEvaluation } from "../lib/recall-evaluation.js";
 import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters } from "../adapters/_contract.js";
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -58,7 +61,9 @@ function usage() {
       "  ldvh governed-project <list|inspect|install|uninstall-hook|repair-hooks|register|unregister> [--project ABSOLUTE_GIT_ROOT] [--id PROJECT_ID] [--human-confirmed]",
       "  ldvh host list",
       "  ldvh host inspect --host <antigravity|codex|dsh> [--target PATH]",
-      "  ldvh host setup --host <antigravity|codex|dsh> [--apply] [--target PATH]",
+      "  ldvh host doctor --host <antigravity|codex|dsh> [--project GIT_WORKTREE] [--target PATH]",
+      "  ldvh host setup --host <antigravity|codex|dsh> [--apply] [--target PATH] [--plugin（Codex）]",
+      "  ldvh recall evaluate [--cases FILE --project GIT_WORKTREE] [--json]",
       "",
     ].join("\n"),
   );
@@ -77,7 +82,7 @@ async function runHostCommand(argv) {
       })),
     };
   }
-  if (command !== "inspect" && command !== "setup") return null;
+  if (command !== "inspect" && command !== "setup" && command !== "doctor") return null;
   const hostName = valueAfter(argv, "--host");
   const adapter = hostName === void 0 ? null : getHostAdapter(hostName);
   if (adapter === null) {
@@ -87,18 +92,43 @@ async function runHostCommand(argv) {
     };
   }
   const target = valueAfter(argv, "--target");
+  if (command === "doctor") {
+    const cwd = valueAfter(argv, "--project");
+    const invalidOption = ["--target", "--project"].find((flag) => argv.includes(flag)
+      && (!valueAfter(argv, flag) || valueAfter(argv, flag).startsWith("--")));
+    if (invalidOption) return { ok: false, error: { code: "invalid_request", message: `${invalidOption} 需要一个路径` } };
+    return runHostDoctor({ host: adapter.host, repoRoot: packageRoot, runnerPath, dataPath, cwd, target });
+  }
   const options = { repoRoot: packageRoot };
   if (target !== void 0) {
     if (adapter.host === "codex") options.codexHome = target;
     else options.targetDir = target;
   }
   if (command === "inspect") return { ok: true, ...(await adapter.inspect(options)) };
-  const result = await adapter.install({ ...options, apply: argv.includes("--apply") });
+  const native = argv.includes("--plugin") && adapter.host === "codex";
+  const result = await adapter.install({ ...options, apply: argv.includes("--apply"), native });
   return { ...result, guide: adapter.describeSetup({ repoRoot: packageRoot }) };
 }
 
 async function main(argv) {
   const startedAt = Date.now();
+  if (argv[0] === "recall" && argv[1] === "evaluate") {
+    const casesFile = valueAfter(argv, "--cases");
+    const cwd = valueAfter(argv, "--project");
+    try {
+      if (argv.includes("--cases") && (!casesFile || casesFile.startsWith("--"))) throw new Error("--cases 需要一个 JSON 文件");
+      if (argv.includes("--project") && (!cwd || cwd.startsWith("--"))) throw new Error("--project 需要一个路径");
+      if (cwd && !casesFile) throw new Error("--project 需与 --cases 一起提供");
+      const result = await runRecallEvaluation(casesFile
+        ? { projectRoot: resolve(cwd ?? "."), samples: JSON.parse((await readFile(casesFile, "utf8")).replace(/^\uFEFF/, "")) }
+        : undefined);
+      process.stdout.write(`${argv.includes("--json") ? JSON.stringify(result, null, 2) : renderRecallEvaluation(result)}\n`);
+      return 0;
+    } catch (error) {
+      process.stderr.write(`LDVH 召回评测失败 ${String(error?.message ?? error)}\n`);
+      return 1;
+    }
+  }
   if (argv[0] === "host") {
     const subcmd = argv[1];
     const result = await runHostCommand(argv);
@@ -114,16 +144,18 @@ async function main(argv) {
       return 2;
     }
     const target = valueAfter(argv, "--target");
-    await recordCliEvent({
-      command: `host/${subcmd}`,
-      status: result.ok
-        ? "completed"
-        : (result.error?.code === "unknown_host" ? "invalid_request" : "rejected"),
-      codes: result.ok ? [] : [result.error?.code || "cli_error"],
-      detail: result.ok ? "" : (result.error?.message || ""),
-      cwd: target ?? process.cwd(),
-      durationMs: Date.now() - startedAt,
-    });
+    if (subcmd !== "doctor") {
+      await recordCliEvent({
+        command: `host/${subcmd}`,
+        status: result.ok
+          ? "completed"
+          : (result.error?.code === "unknown_host" ? "invalid_request" : "rejected"),
+        codes: result.ok ? [] : [result.error?.code || "cli_error"],
+        detail: result.ok ? "" : (result.error?.message || ""),
+        cwd: target ?? process.cwd(),
+        durationMs: Date.now() - startedAt,
+      });
+    }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     return result.ok ? 0 : 1;
   }

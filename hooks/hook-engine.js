@@ -408,8 +408,10 @@ async function readTurnPathState(file) {
     if (!Number.isFinite(parsed.at) || (Date.now() - parsed.at) > TURN_STATE_TTL_MS) return null;
     return {
       at: parsed.at,
+      turnId: parsed.turnId,
       readOnlyTurn: parsed.readOnlyTurn === true,
       pendingPaths: Array.isArray(parsed.pendingPaths) ? parsed.pendingPaths.filter((p) => typeof p === "string") : [],
+      seenPaths: Array.isArray(parsed.seenPaths) ? parsed.seenPaths.filter((p) => typeof p === "string") : [],
       notifiedUids: Array.isArray(parsed.notifiedUids) ? parsed.notifiedUids.filter((u) => typeof u === "string") : [],
     };
   } catch {
@@ -1042,7 +1044,9 @@ export function createHookEngine(options = {}) {
     }
 
     const turnStateFile = dataPath("ldvh", "hook-turn-state.json");
-    const inputHash = lastUserInput.length > 0 ? sha256Text(lastUserInput) : "";
+    const inputHash = lastUserInput.length > 0
+      ? sha256Text(payload.turnId ? payload.turnId + "\0" + lastUserInput : lastUserInput)
+      : "";
     const stateKey = turnStateKey(conversationId, cwd);
 
     // 同回合（相同 lastUserInput）只注入一次，避免多轮 tool loop 与冷启动回退反复膨胀上下文
@@ -1178,7 +1182,8 @@ export function createHookEngine(options = {}) {
         if (rel) contextPathSet.add(rel);
       }
     }
-    for (const p of await collectGitChangedPaths(scope.project.path)) {
+    const changedPaths = await collectGitChangedPaths(scope.project.path);
+    for (const p of changedPaths) {
       contextPathSet.add(p);
     }
 
@@ -1213,6 +1218,7 @@ export function createHookEngine(options = {}) {
       await withFileLock(pathFile, async () => {
         await writeFileAtomic(pathFile, `${JSON.stringify({
           at: Date.now(),
+          ...(payload.turnId ? { turnId: payload.turnId, seenPaths: changedPaths } : {}),
           readOnlyTurn: isReadOnlyTurn,
           pendingPaths: [],
           notifiedUids: deliveredFactUids,
@@ -1251,6 +1257,7 @@ export function createHookEngine(options = {}) {
         codes: [scope.state],
         detail: recallNote || "常驻索引/开关注入",
         sessionId: conversationId,
+        turnId: payload.turnId,
         cwd,
         source: "hook",
       });
@@ -1264,6 +1271,38 @@ export function createHookEngine(options = {}) {
         },
       }],
     };
+  }
+
+  // Codex delivers the paths and accepts the follow-up context in PostToolUse.
+  // Keep the same exclusions and per-turn candidate deduplication as recall above.
+  async function handlePathRecall({ cwd, conversationId, turnId, paths, includeGitChanges }) {
+    const scope = await resolveGovernanceScope(dataPath, cwd);
+    if (scope.state !== "governed" || !turnId) return "";
+    const root = scope.project.path;
+    const file = turnPathStateFile(dataPath, conversationId);
+    const explicit = paths.map((p) => toProjectRelativeSourcePath(p, cwd, root)).filter(Boolean);
+    const changed = includeGitChanges ? await collectGitChangedPaths(root) : [];
+    const recall = await withFileLock(file, async () => {
+      const state = await readTurnPathState(file);
+      if (!state || state.turnId !== turnId || state.readOnlyTurn) return null;
+      const seen = new Set(state.seenPaths);
+      const touched = [...new Set([...explicit, ...changed.filter((p) => !seen.has(p))])];
+      if (touched.length === 0) return null;
+      const result = await recallByFilePaths({ root, paths: touched, excludeUids: state.notifiedUids });
+      await writeFileAtomic(file, JSON.stringify({
+        ...state,
+        at: Date.now(),
+        seenPaths: [...new Set([...seen, ...changed])],
+        notifiedUids: [...new Set([...state.notifiedUids, ...(result?.matchedUids ?? [])])],
+      }), { mode: 0o600, dirMode: 0o700 });
+      return result;
+    }, { timeoutMs: 2000, staleMs: 5000 });
+    if (!recall?.text) return "";
+    await appendGateEvent(dataPath, {
+      tool: "hook:path_recall", status: "completed", codes: ["governed"],
+      detail: "路径增量提醒 " + recall.shown + " 条", sessionId: conversationId, turnId, cwd, source: "hook",
+    }).catch(() => {});
+    return recall.text;
   }
 
   async function handlePreToolUse(payload = {}) {
@@ -1893,6 +1932,7 @@ export function createHookEngine(options = {}) {
     experienceArming,
     handleSessionStart,
     handlePreInvocation,
+    handlePathRecall,
     handlePreToolUse,
     handlePostToolUse,
     handleStop,

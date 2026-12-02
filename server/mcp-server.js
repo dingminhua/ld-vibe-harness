@@ -15,7 +15,10 @@ import { createDataPathResolver } from "../lib/data-paths.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { consumeHumanGateGrant, createHookEngine, createHookSharedState } from "../hooks/hook-engine.js";
 import { computePluginCodeFingerprint, startLocalDaemon } from "./local-daemon.js";
-import { appendGateEvent } from "../lib/gate-events.js";
+import { appendGateEvent, toolEventReferences } from "../lib/gate-events.js";
+import { codexSessionForMcp } from "../lib/codex-session.js";
+import { CODEX_EXPERIENCE_AGENT } from "../lib/codex-agent-roles.js";
+import { createCodexHostSeams } from "../lib/codex-host-seams.js";
 import {
   buildDashboardUrl,
   buildLdvhMcpAppHtml,
@@ -153,26 +156,28 @@ const HUMAN_GATE_TOOLS = new Set([
   "ldvh_norm_write",
 ]);
 
-function buildMcpInputSchema(descriptor) {
+function buildMcpInputSchema(descriptor, codex) {
   const base = descriptor?.inputJsonSchema;
   const schema = base && typeof base === "object"
     ? JSON.parse(JSON.stringify(base))
     : { type: "object", properties: {}, additionalProperties: true };
   if (schema.type !== "object") schema.type = "object";
   if (!schema.properties || typeof schema.properties !== "object") schema.properties = {};
-  schema.properties._ldvh_context = { ...CONTEXT_PROPERTY_SCHEMA };
-  if (HUMAN_GATE_TOOLS.has(descriptor?.name) && !schema.properties.human_confirmed) {
+  if (!codex) schema.properties._ldvh_context = { ...CONTEXT_PROPERTY_SCHEMA };
+  const existingGate = HUMAN_GATE_TOOLS.has(descriptor?.name);
+  const codexGoalGate = codex && descriptor?.name === "ldvh_goal_write";
+  if ((existingGate || codexGoalGate) && !schema.properties.human_confirmed) {
     schema.properties.human_confirmed = {
       type: "boolean",
-      description: "仅在无 PreToolUse Hook 的 MCP 宿主（如 Codex）中，向 Human 呈报并取得明确同意后传 true；Antigravity 下忽略此字段、仅认 Hook 验签的 ask_question Human Gate。",
+      description: "在 Codex 等显式确认宿主中，向 Human 呈报并取得明确同意后传 true；Antigravity 下仅认 Hook 验签的 ask_question Human Gate。",
     };
   }
   return schema;
 }
 
-function buildExecFromArguments(rawArgs) {
+async function buildExecFromArguments(rawArgs, { codex, metadata, includeTurnText } = {}) {
   const obj = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs : {};
-  const ctxObj = obj._ldvh_context && typeof obj._ldvh_context === "object" ? obj._ldvh_context : {};
+  const ctxObj = !codex && obj._ldvh_context && typeof obj._ldvh_context === "object" ? obj._ldvh_context : {};
   const explicitHumanConfirmed = obj.human_confirmed === true;
   const hasHookChannel = Boolean(
     (typeof ctxObj.cwd === "string" && ctxObj.cwd.length > 0)
@@ -182,12 +187,14 @@ function buildExecFromArguments(rawArgs) {
   delete cleanArgs._ldvh_context;
   delete cleanArgs.human_confirmed;
 
-  const conversationId = typeof ctxObj.conversationId === "string" && ctxObj.conversationId.length > 0
+  const codexSession = codex ? await codexSessionForMcp(metadata, { includeTurnText }) : null;
+  const nativeSession = codexSession?.value;
+  const conversationId = nativeSession?.id ?? (typeof ctxObj.conversationId === "string" && ctxObj.conversationId.length > 0
     ? ctxObj.conversationId
-    : "mcp-default";
-  const cwd = typeof ctxObj.cwd === "string" && ctxObj.cwd.length > 0
+    : "mcp-default");
+  const cwd = nativeSession?.cwd ?? (typeof ctxObj.cwd === "string" && ctxObj.cwd.length > 0
     ? ctxObj.cwd
-    : (process.env.LDVH_DEFAULT_CWD || process.cwd());
+    : (process.env.LDVH_DEFAULT_CWD || process.cwd()));
   const modelName = typeof ctxObj.modelName === "string" && ctxObj.modelName.length > 0
     ? ctxObj.modelName
     : (process.env.LDVH_MODEL_NAME || "auto");
@@ -201,15 +208,16 @@ function buildExecFromArguments(rawArgs) {
         header: {
           id: conversationId,
           cwd,
-          modelName,
-          origin: isSubagent ? "subagent" : "root",
+          modelName: codex ? nativeSession?.route.model : modelName,
+          origin: nativeSession?.origin ?? (isSubagent ? "subagent" : "root"),
           hasHookChannel,
           humanApprovedViaHook: ctxObj.humanApprovedViaHook === true,
           humanGateFingerprint: typeof ctxObj.humanGateFingerprint === "string" && ctxObj.humanGateFingerprint.length > 0
             ? ctxObj.humanGateFingerprint
             : null,
           explicitHumanConfirmed,
-          transcriptPath: typeof ctxObj.transcriptPath === "string" ? ctxObj.transcriptPath : null,
+          transcriptPath: nativeSession?.transcriptPath ?? (typeof ctxObj.transcriptPath === "string" ? ctxObj.transcriptPath : null),
+          ...(codex ? { host: "codex", codexSession } : {}),
         },
       },
     },
@@ -255,6 +263,7 @@ function subagentRecordsFromState(childrenMap, hookState) {
  * 创建并配置 LDVH MCP Server 实例，暴露治理工具集与 Antigravity MCP App 看板资源。
  */
 export async function createLdvhMcpServer(options = {}) {
+  const codex = (options.host ?? process.env.LDVH_HOST) === "codex";
   const dataPath = typeof options.dataPath === "function"
     ? options.dataPath
     : createDataPathResolver(options.dataDir);
@@ -264,6 +273,10 @@ export async function createLdvhMcpServer(options = {}) {
 
   const registry = collectLdvhTools({
     ...options,
+    hostSeams: options.hostSeams ?? (codex ? createCodexHostSeams(dataPath) : undefined),
+    readCurrentTurnText: options.readCurrentTurnText ?? (codex
+      ? (agent) => agent?.session?.header?.codexSession?.value?.turnText
+      : undefined),
     dataPath,
     experienceArming,
     children,
@@ -359,14 +372,17 @@ export async function createLdvhMcpServer(options = {}) {
     const tools = [...registry.tools.values()].map((descriptor) => ({
       name: descriptor.name,
       description: descriptor.description,
-      inputSchema: buildMcpInputSchema(descriptor),
+      inputSchema: buildMcpInputSchema(descriptor, codex),
     }));
-    tools.push(DASHBOARD_TOOL_DEFINITION);
+    tools.push(codex ? {
+      ...DASHBOARD_TOOL_DEFINITION,
+      description: "获取 LDVH 本地治理看板的浏览器链接，可指定看板子页面或预选管辖项目。",
+    } : DASHBOARD_TOOL_DEFINITION);
     tools.push(APP_API_PROXY_TOOL_DEFINITION);
     return { tools };
   });
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const toolName = request?.params?.name;
 
     if (toolName === DASHBOARD_TOOL_NAME) {
@@ -379,7 +395,7 @@ export async function createLdvhMcpServer(options = {}) {
           content: [{ type: "text", text: `启动或恢复 LDVH 本地治理看板失败: ${String(error?.message ?? error)}` }],
         };
       }
-      const { cleanArgs } = buildExecFromArguments(request?.params?.arguments);
+      const { cleanArgs } = await buildExecFromArguments(request?.params?.arguments, { codex, metadata: request?.params?._meta });
       const page = typeof cleanArgs.page === "string" ? cleanArgs.page : undefined;
       const projectId = typeof cleanArgs.projectId === "string" ? cleanArgs.projectId : undefined;
       const baseWebUrl = activeDaemon?.webUrl ?? null;
@@ -561,10 +577,24 @@ export async function createLdvhMcpServer(options = {}) {
       };
     }
 
-    const { cleanArgs, exec } = buildExecFromArguments(request?.params?.arguments);
+    const { cleanArgs, exec } = await buildExecFromArguments(request?.params?.arguments, {
+      codex, metadata: request?.params?._meta, includeTurnText: toolName === "ldvh_review_ask",
+    });
+    exec.signal = extra.signal;
     const header = exec?.agent?.session?.header ?? {};
+    if (codex && server.getClientCapabilities()?.elicitation) {
+      exec.agent.elicitLdvhChoice = (message, choices, signal) => server.elicitInput({
+        mode: "form",
+        message,
+        requestedSchema: {
+          type: "object",
+          properties: { choice: { type: "string", title: "选择", enum: choices } },
+          required: ["choice"],
+        },
+      }, { signal: signal ?? extra.signal, relatedRequestId: extra.requestId, timeout: 600000 });
+    }
     const startedAt = Date.now();
-    const record = (status, codes, detail) => appendGateEvent(registry.dataPath, {
+    const record = (status, codes, detail, value) => appendGateEvent(registry.dataPath, {
       tool: toolName,
       status,
       codes,
@@ -573,10 +603,22 @@ export async function createLdvhMcpServer(options = {}) {
       cwd: header.cwd ?? "",
       source: "mcp",
       durationMs: Date.now() - startedAt,
+      ...toolEventReferences(header, value),
     });
     let value;
     try {
-      value = await descriptor.execute(cleanArgs, exec);
+      const writes = HUMAN_GATE_TOOLS.has(toolName) || toolName.endsWith("_write") || toolName === "ldvh_pitfall_arm_delegate";
+      const recorderCreate = header.codexSession?.value?.agentRole === CODEX_EXPERIENCE_AGENT
+        && toolName === "ldvh_pitfall_write" && cleanArgs.action === "create";
+      let blocked;
+      if (codex && header.origin === "subagent" && writes && !recorderCreate) {
+        blocked = "Codex 子代理只能在获得授权后通过 LDVH 经验记录代理创建 Pitfall。";
+      } else if (codex && toolName === "ldvh_goal_write" && !header.explicitHumanConfirmed) {
+        blocked = "修改 Goal 之前需要 Human 明确确认。呈报内容并取得确认后，传入 human_confirmed=true。";
+      }
+      value = blocked
+        ? { envelope: { outcome: "rejected", gaps: [blocked] } }
+        : await descriptor.execute(cleanArgs, exec);
     } catch (error) {
       await record("execution_error", ["execution_error"], String(error?.message ?? error));
       throw error;
@@ -606,6 +648,7 @@ export async function createLdvhMcpServer(options = {}) {
       outcome,
       gaps.slice(0, 3).map((g) => (typeof g === "string" ? g.split(":")[0] : "gap")),
       gaps.length > 0 ? String(typeof gaps[0] === "string" ? gaps[0] : JSON.stringify(gaps[0])) : "",
+      value,
     );
     return {
       isError: false,
