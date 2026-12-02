@@ -123,7 +123,9 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
   );
   assert.equal(installed.ok, true);
 
-  const env = { LDVH_DATA_DIR: dataDir, PLUGIN_ROOT: REPO_ROOT };
+  // 显式声明宿主：本用例模拟 Antigravity Hook。CI/开发机可能继承 DSH_* 环境，
+  // 若不声明会被 DSH shell 判定误判为 DSH 而跳过 Antigravity 的 active-git-session 兜底。
+  const env = { LDVH_DATA_DIR: dataDir, PLUGIN_ROOT: REPO_ROOT, LDVH_HOST: "antigravity" };
 
   try {
     // 1) 冷启动路径（尚无 runtime.json）：SessionStart 对未管辖项目静默，对受管辖项目注入引导
@@ -306,7 +308,10 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       );
       assert.equal(gitCmd.decision, "allow");
       const origPluginData = process.env.LDVH_DATA_DIR;
+      const origHost = process.env.LDVH_HOST;
       process.env.LDVH_DATA_DIR = dataDir;
+      // 本断言在测试进程内读取，模拟 Antigravity 宿主；须显式压制继承的 DSH_* 信号。
+      process.env.LDVH_HOST = "antigravity";
       try {
         const route = await currentRouteValuesFromShellEnvironment();
         assert.equal(route.ok, true);
@@ -314,6 +319,8 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       } finally {
         if (origPluginData === undefined) delete process.env.LDVH_DATA_DIR;
         else process.env.LDVH_DATA_DIR = origPluginData;
+        if (origHost === undefined) delete process.env.LDVH_HOST;
+        else process.env.LDVH_HOST = origHost;
       }
 
       // 6) PostToolUse(read_file) + 文件版本守卫

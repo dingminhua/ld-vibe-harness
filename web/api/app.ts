@@ -118,6 +118,9 @@ app.use('/api/changelog', changelogRoutes)
 app.use('/api/docs', docsRoutes)
 app.use('/api/project-files', projectFilesRoutes)
 app.use('/api/settings', settingsRoutes)
+// governed-projects / plugin-settings 等对前端 API_ROOT=/api 的短路径，
+// 与 DSH Host 代理的 /ldvh/api/* 保持同一形状。
+app.use('/api', settingsRoutes)
 app.use('/api/cognition', cognitionRoutes)
 app.use('/api/federation', federationRoutes)
 app.use('/api/diagnostics', diagnosticsRoutes)

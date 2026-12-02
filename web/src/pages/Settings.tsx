@@ -107,15 +107,19 @@ export default function Settings() {
     try {
       const [settingsRes, projectsRes] = await Promise.all([
         fetch(`${API_ROOT}/plugin-settings`).then((r) => r.json()),
-        fetch(`${API_ROOT}/governed-projects/with-colors`).then((r) => r.json()),
+        // 走与 DSH 设置页共用的 /governed-projects：两端（Host 代理与独立 Web API）
+        // 都实现这条路由并读同一份 ~/.ldvh/ldvh/governed-projects.yaml。
+        // /with-colors 只在 Host 侧有，独立看板会拿到 404 从而显示 0 个项目。
+        fetch(`${API_ROOT}/governed-projects`).then((r) => r.json()),
       ]);
       if (settingsRes?.ok && settingsRes.settings) {
         setSettings({ ...DEFAULT_SETTINGS, ...settingsRes.settings });
         setRuntime(settingsRes.runtime ?? {});
       }
-      if (projectsRes?.ok && projectsRes.value) {
-        setProjects(Array.isArray(projectsRes.value.projects) ? projectsRes.value.projects : []);
-        setDefaultProjectId(String(projectsRes.value.defaultProjectId ?? ''));
+      if (projectsRes?.ok) {
+        const list = projectsRes.value ?? projectsRes;
+        setProjects(Array.isArray(list.projects) ? list.projects : []);
+        setDefaultProjectId(String(list.defaultProjectId ?? ''));
       }
     } catch (error) {
       notify('error', error instanceof Error ? error.message : String(error));
@@ -154,10 +158,12 @@ export default function Settings() {
   };
 
   const refreshProjects = async () => {
-    const res = await fetch(`${API_ROOT}/governed-projects/with-colors`).then((r) => r.json());
-    if (res?.ok && res.value) {
-      setProjects(Array.isArray(res.value.projects) ? res.value.projects : []);
-      setDefaultProjectId(String(res.value.defaultProjectId ?? ''));
+    // 与 loadAll 同源：共用 /governed-projects，避免独立看板命中 /with-colors 的 404。
+    const res = await fetch(`${API_ROOT}/governed-projects`).then((r) => r.json());
+    if (res?.ok) {
+      const list = res.value ?? res;
+      setProjects(Array.isArray(list.projects) ? list.projects : []);
+      setDefaultProjectId(String(list.defaultProjectId ?? ''));
     }
     reloadProjects();
   };

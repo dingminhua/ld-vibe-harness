@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "LD Vibe Harness",
+    "description": "Puts engineering reins on AI: goals, intents, norms, and experience become structured facts that are recalled before each turn, high-risk writes need human sign-off, and a Git Gate checks commits.",
+    "detail": "docs/DETAIL.md"
+  }
+}

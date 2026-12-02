@@ -1,6 +1,6 @@
 {
   "version": "operation-declarations/v1",
-  "fingerprint": "f56da01f09caab46e6c96667ece5be0fe53cf83f462e9d948f141ce14608b8e5",
+  "fingerprint": "b3137f82fe7398742e39abcea500393ad86589ad351be2ec15d517349219e879",
   "generated_from": "specs/",
   "declarations": {
     "collect-subagent-results": {
@@ -236,6 +236,15 @@
       "result_contract": "gate-consult-system-foundation::9. 答复的效力与留痕",
       "source": "gate-consult-system-foundation",
       "source_path": "specs/32-把关请示系统规范.md"
+    },
+    "session-signature": {
+      "operation_key": "session-signature",
+      "summary": "从 DSH 当次权威会话记录读取受控提交的 LDVH-Provider / LDVH-Model 署名路由（只读，不声明提交已获授权）",
+      "effect": "read",
+      "arguments_contract": "source-of-truth-traceability::5. 受控提交契约/5.4.1 session-signature 输入契约",
+      "result_contract": "source-of-truth-traceability::5. 受控提交契约/5.4.2 session-signature 结果契约",
+      "source": "source-of-truth-traceability",
+      "source_path": "specs/09-受控提交与机械守护规范.md"
     },
     "unregister-governed-project": {
       "operation_key": "unregister-governed-project",
