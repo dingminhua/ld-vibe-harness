@@ -39,7 +39,7 @@ LDVH puts a harness on the AI. Goals, ideas, norms, and lessons become **structu
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅ (direct & `call_mcp_tool`) | Hook-verified 2-option Human Gate (`ask_question`) | ✅ | ✅ (local + remote self-contained MCP App) |
 | Codex | Local plugin + `~/.codex/agents` | ✅ | ✅ (after hook trust review) | MCP approval + `human_confirmed` / Web / CLI | ✅ (independent Codex agents) | browser |
-| DSH | `adapters/dsh` (Cordis plugin) | ✅ | — | Embedded UI | ✅ | ✅ |
+| DSH | `adapters/dsh` + `lib/client.js` (Host and Client planes) | ✅ | — | Embedded UI | ✅ | ✅ (in-host settings page plus conversation and sidebar tabs) |
 
 "—" means the host has no equivalent interface yet; that capability falls back to the model following the guidance in `skills/`. The fact store, tools and Git Gate are unaffected.
 

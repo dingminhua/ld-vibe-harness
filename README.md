@@ -39,7 +39,7 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验沉淀�
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` | ✅ | ✅（兼容直连与 `call_mcp_tool`） | Hook 验签 Human Gate（2 选项 `ask_question` 统一题面审批） | ✅ | ✅（本地 + 远程自包含 MCP App） |
 | Codex | 原生本地插件 + `~/.codex/agents` | ✅ | ✅（审核并信任 Hooks 后） | MCP 审批 + `human_confirmed` / Web / CLI | ✅（独立 Codex 代理） | 浏览器 |
-| DSH | `adapters/dsh`（Cordis 插件） | ✅ | — | 内嵌交互 | ✅ | ✅ |
+| DSH | `adapters/dsh` + `lib/client.js`（Host + Client 双平面） | ✅ | — | 内嵌交互 | ✅ | ✅（宿主内设置页 + 对话/侧边栏 Tab） |
 
 “—”表示该接入目前没有对应的自动化能力。Codex 会话署名读取本机 Codex 保存的会话与回合记录。
 

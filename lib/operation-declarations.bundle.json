@@ -1,6 +1,6 @@
 {
   "version": "operation-declarations/v1",
-  "fingerprint": "8da11c83aacf2ce3097964c31b3e6c3beab75ad9c53450fc20663edb25b6cc02",
+  "fingerprint": "f5d25108d57bbe1be2697b2c830b696a6b34efb5cb4ac9d9ee1a3b8f57347ece",
   "generated_from": "specs/",
   "declarations": {
     "collect-subagent-results": {
@@ -243,6 +243,15 @@
       "effect": "read",
       "arguments_contract": "source-of-truth-traceability::5. 受控提交契约/5.8 复核回执的内容身份",
       "result_contract": "source-of-truth-traceability::5. 受控提交契约/5.8 复核回执的内容身份",
+      "source": "source-of-truth-traceability",
+      "source_path": "specs/09-受控提交与机械守护规范.md"
+    },
+    "session-signature": {
+      "operation_key": "session-signature",
+      "summary": "从 DSH 当次权威会话记录读取受控提交的 LDVH-Provider / LDVH-Model 署名路由（只读，不声明提交已获授权）",
+      "effect": "read",
+      "arguments_contract": "source-of-truth-traceability::5. 受控提交契约/5.4.1 session-signature 输入契约",
+      "result_contract": "source-of-truth-traceability::5. 受控提交契约/5.4.2 session-signature 结果契约",
       "source": "source-of-truth-traceability",
       "source_path": "specs/09-受控提交与机械守护规范.md"
     },

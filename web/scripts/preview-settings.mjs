@@ -109,13 +109,11 @@ const CONFIG = {
 	webEnabled: !previewOff,
 	showInConversationTab: true,
 	showInSidebarTab: true,
-	idleAssistEnabled: !previewOff,
-	idleCaptureEnabled: true,
-	auxReviewEnabled: true,
-	idleSilenceMs: 300000,
+	experienceAccumulationEnabled: !previewOff,
 	injectionBudgetTier: 10,
 	preActionReviewAskEnabled: true,
 	postWorkReviewAskEnabled: true,
+	researchConsultAskEnabled: true,
 	reviewAskSilentRunEnabled: true,
 };
 
@@ -137,22 +135,15 @@ async function renderSection() {
 	React.__effectsEnabled = true;
 	const registered = [];
 	const dictionaries = {};
-	const scope = {
-		getSnapshot() { return { status: 'ready', value: CONFIG, revision: 1, writable: true }; },
-		subscribe() { return () => {}; },
-		mutate() { return Promise.resolve(true); },
-	};
-	const forms = {
-		describe() { return { getSnapshot() { return { view: { namespaces: [{ ns: 'include:dsh-ldvh' }] } }; } }; },
-		get() { return scope; },
-	};
 	const slots = {
 		inject(name, callback) { return callback(); },
 		register(definition, component) { registered.push({ definition, component }); return () => {}; },
 	};
 	const ctx = {
 		inject(names, callback) {
-			if (names.includes('configForms')) callback({ configForms: forms, slots, effect(fn) { fn(); } });
+			// Client 平面只注入 slots 与 locale；设置读写走 /ldvh/api/plugin-settings，
+			// 不再经宿主的 configForms 通道（那会写进宿主 profile，形成第二个真相源）。
+			if (names.includes('slots')) callback({ slots, effect(fn) { fn(); } });
 			return () => {};
 		},
 		effect(fn) { fn(); },
@@ -181,15 +172,24 @@ async function renderSection() {
 		},
 		document: undefined,
 		fetch(url) {
-			const text = url.includes('/governed-projects/with-colors')
-				? JSON.stringify(PROJECTS)
-				: JSON.stringify({ ok: true, service: 'dsh-ldvh', status: 'ok', webPort: 3299 });
+			let body;
+			if (url.includes('/governed-projects/with-colors')) body = PROJECTS;
+			else if (url.includes('/plugin-settings')) body = { ok: true, settings: CONFIG };
+			else body = { ok: true, service: 'ld-vibe-harness', status: 'ok', webPort: 3299 };
+			const text = JSON.stringify(body);
 			return Promise.resolve({ ok: true, text: () => Promise.resolve(text), json: () => Promise.resolve(JSON.parse(text)) });
 		},
 		console,
 		encodeURIComponent,
 		setTimeout,
 		clearTimeout,
+		// 预览是一次性渲染：定时器照常创建但不拖住进程退出（unref）。
+		setInterval(fn, ms) {
+			const timer = setInterval(fn, ms);
+			if (typeof timer.unref === 'function') timer.unref();
+			return timer;
+		},
+		clearInterval,
 	};
 	vm.runInNewContext(source, context, { filename: 'client.js' });
 	plugin.apply(ctx);

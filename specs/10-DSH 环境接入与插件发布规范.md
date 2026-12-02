@@ -122,6 +122,20 @@ LDVH CLI 确定性服务规范定义的 LDVH CLI 操作经 DSH 正式工具注�
 
 DSH 结构化问询入口为 `ctx.userQuestions.ask(request)`（validation + scoped answerer waterfall；调用者限制 CALLER_NOT_LIVE/DELEGATED_CALLER——子代理直接问人被拒），承载 Human Gate 决策提请、计划审查与验收交还。行动授权不设独立宿主 API：由 DSH 审批通道（user-approval，ApprovalPolicy 'ask'|'never'，与沙箱三档固化联动）与 00 §3 Human 决定权组合承载。语义区分：宿主存在 `ctx.authorization` 服务，但它是凭证获取流程注册表（credential-obtaining flows），不是行动授权通道，本规范不将其作为授权入口消费。**在授权承接规范定义授权包结构之前，不得主张授权包结构已定稿。**
 
+### 5.5.1 Client 平面（Web 表层内嵌）
+
+DSH 的 Web 表层允许插件在宿主页面内注册界面：`package.json` 的 `dsh.client` 声明 `platform` 与 `inject`，并导出 `./client`；该模块由宿主模块加载表按包名懒加载，经 `ctx.slots.inject` / `ctx.slots.register` 注册到槽位，经 `ctx.locale` 提供词条。LDVH 的 Client 平面只承担**呈现与设置编排**，不取得任何领域语义权威：事实的读取与写入仍由 Host 平面工具与 `/ldvh/api` 承担。
+
+承载点与归属：设置面注册在 `settings.section`（并以其 id 注册 `settings.section.icon`），对话内嵌注册在 `conversation.view`，侧边栏内嵌经宿主侧栏插件（`betterSidebar.registerTab`）以**软依赖**接入——该服务不存在时静默降级，不得因宿主未装该插件而使插件整体加载失败。
+
+配置真相源唯一：Client 平面的读写一律经 `/ldvh/api/plugin-settings` 落到共享数据根的 `ldvh/settings.yaml`，**不得**改用宿主 `configForms` 的 `mutate` 通道写入宿主 profile——那会使同一份配置出现两个真相源，并使 DSH 侧改动对 Antigravity / Codex 不可见（`08` 的共享数据根要求）。
+
+内嵌呈现的定位依据：`/ldvh/api/health` 的 `webPort` 是 iframe 源的唯一权威来源，缺失时客户端只能回落到猜测端口，故宿主适配层必须如实回报该值；会话与管辖项目的对应经 `/ldvh/state/governance` 查询（按 `sessionId`，未登记时回落 `cwd`），**不得**在客户端自行推断管辖归属。
+
+两个挂载开关（`showInConversationTab`、`showInSidebarTab`）从属于 Web 总开关：总开关关闭时二者一并失效。开关值与其余设置同源同存，不另设宿主侧配置项。
+
+**条件式要求**：槽位名称、props 形状与宿主服务名按其宿主来源取得，本节不陈述其当前状态；宿主未提供对应槽位或服务时，Client 平面须整体安全降级（Host 平面能力不受影响），并如实披露未兑现范围，不得据本节主张界面已呈现。
+
 ### 5.6 管辖登记接入
 
 管辖范围规范是登记位置、Schema、路径、权限目标、三态判定、写入与迁移规则的唯一权威；LDVH CLI、Git Gate、Skill 与 Web 统一消费其结果。10 只承接宿主接入：接入点为宿主提供的 `ctx.get('dshHomePath')` 服务，即 08 §5.1 所要求的「DSH 正式用户配置根解析接口」在 DSH 侧的具体形态——该接口由宿主解析用户配置根并经 DSH_HOME 环境变量与 `~/.dsh` 默认根确定实际目录，**不得由插件硬编码 `~/.dsh`、`%APPDATA%` 或任何单一系统路径**（本节行文中的 `~/.dsh` 仅为说明默认根来源，不是插件的解析方式；08 §5.1 的禁令针对插件侧实现，宿主自身以该默认根兜底不属违反）。配置根为该解析结果下的 `ldvh/governed-projects.yaml`，跨工作区读写经该路径；宿主 ACL/沙箱结果映射为管辖范围规范的 `available` 或 `unavailable`。10 不复制管辖范围规范的 Schema 或写入规程；**本规范不以 Electron userData 级 API 作为接入点**。
@@ -145,6 +159,15 @@ DSH 结构化问询入口为 `ctx.userQuestions.ask(request)`（validation + sco
 ### 5.8 宿主目标服务接入
 
 插件的受控写入点须接入宿主 `goals` 服务（`ctx.get("goals")`，可选依赖，取用前须做未定义检查）：`get`／`create`／`edit`／`resume`／`pause`／`complete`／`clear`／`disarm`，其 `ref` 取 `{id, revision}`。**服务不可用时按 fail-closed 拒绝该写入**，不得静默跳过，也不得以本地状态冒充宿主目标——**何种写入点必须拒绝、何种可降级为「不做任何事」并如实登记，由使用该能力的事实类型规范定义**。**该服务由会话日志背书**（不落事实源），故其状态**不构成事实对象的回读依据**，也不得据此建立第二账本或状态登记。谁在哪个动作点调用、目标文本的形式要求与冲突处置，同样由该事实类型规范定义；本节只定义接入形态与失败处置。
+
+### 5.9 签名取值的宿主接缝（DSH 专属）
+
+受控提交的署名取值（受控提交与机械守护规范 §5.1）在 DSH 下按**宿主判断**分两条通道读同一份权威会话记录，DSH 适配层装载即为宿主判断的凭据：
+
+- **宿主进程**：适配层在 `apply()` 时声明宿主为 `dsh`，并把 `ctx.get("sessionPersistence")` 交给 LDVH 工具注册（对照本仓旧版 dsh-ldvh 的同名接入）。precheck 与受控写入的签名自查由此在进程内读当次会话路由；`sessionPersistence` 服务不可用时按 fail-closed 返回不可用，不猜测署名。
+- **Git Hook 独立进程**：新起进程取不到宿主服务，改由 DSH 注入的 shell 环境（`DSH_SESSION_JSONL`，或 `DSH_HOME` + `DSH_SESSION_ID`）定位同一会话日志尾读路由；日志按 `session.v<N>.jsonl[.zstd]` 命名取最高版本。
+
+**宿主判断的排除**：Antigravity 侧的 header / `LDVH_MODEL_NAME` / `active-git-session.json` 兜底**只在判为非 DSH 宿主时启用**。宿主进程由适配层声明，独立进程由 `DSH_*` 环境信号判定。判为 DSH 时这些兜底一律不生效，否则会把 DSH 提交署成 `antigravity/*`，使 Git Gate 的署名比对失去意义。此判断是当前 DSH 接入与旧 dsh-ldvh 共有的专属做法，其它宿主不承接。
 
 ### 公开操作声明（05 §6.1 形状）
 

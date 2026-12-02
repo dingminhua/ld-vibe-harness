@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "LD Vibe Harness",
+    "description": "给 AI 套一副工程缰绳：把目标、想法、规范、经验沉淀为结构化事实，每轮动手前自动召回，高风险写入须人工点头，提交前由 Git Gate 机械把关。",
+    "detail": "docs/DETAIL.md"
+  }
+}

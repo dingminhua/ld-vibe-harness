@@ -1,5 +1,40 @@
 # 变更日志
 
+## [未发布]
+
+把 dsh-ldvh 的 DSH 独有能力（Client 平面）迁入本仓，本仓自此同时承载 Host 与 Client 两个平面；dsh-ldvh 随之废弃。
+
+### 新增
+
+- **DSH 签名宿主通道接线（恢复旧 dsh-ldvh 做法）**：`adapters/dsh/index.js` 在 `apply()` 声明宿主为 `dsh`，并把 `ctx.get("sessionPersistence")` 交给工具注册——precheck 与受控写入的签名自查在宿主进程内经 DSH 当次会话记录取权威路由；Git Hook 独立进程仍走 DSH_* shell 通道，二者读同一份记录。
+- **签名取值的宿主判断**：`lib/session-signature.js` 增加 `setActiveHost` / `isDshHost` / `isDshShellHost`。宿主进程只认显式声明（防继承 DSH_* 的 MCP 工具面误判），独立进程（Git Hook）认 DSH_* 环境信号；判为 DSH 时禁用 Antigravity 的 header / `LDVH_MODEL_NAME` / `active-git-session.json` 兜底，避免 DSH 提交署成 `antigravity/*`；非 DSH 时不再落到 DSH 会话日志。
+- **`session-signature` 公开操作声明补齐**：规范 09 增 §5.4.1/§5.4.2 输入/结果契约与 05 §6.1 声明行，规范 10 增 §5.9 DSH 签名宿主接缝；能力发现现在将该操作判为已声明且当次可调用，消除原「已实现但未声明」缺口。
+- **DSH Client 平面迁入**：新增 `lib/client.js`，在 DSH Web 表层内注册设置页（`settings.section` 与其导航图标）、对话内嵌（`conversation.view`）与侧边栏内嵌（`betterSidebar.registerTab`，软依赖降级）；`package.json` 补 `dsh.client` 声明与 `./client` 导出。
+- **两个挂载开关**：`Config` 新增 `showInConversationTab`、`showInSidebarTab`，从属于 `webEnabled`，与其余设置同源同存。
+- **`/ldvh/state/governance` 路由**：按 `sessionId` 查会话所属管辖项目，未登记时回落 `cwd` 解析，供 Client 平面把 iframe 定位到当前会话的项目。
+- **`/ldvh/api/health` 回报 `webPort`**：新增 `status: "ok"` 与权威端口字段；`createWebApiProcess` 补 `currentPort()` 访问口，未预热时如实回 `0` 而非省略。
+
+### 变更
+
+- **设置真相源统一到共享数据根**：DSH 设置页改走 `/ldvh/api/plugin-settings` 写 `~/.ldvh/ldvh/settings.yaml`，不再用宿主 `configForms.mutate` 写 DSH profile——同一份配置不再有两个真相源，DSH 侧改动对 Antigravity / Codex 可见。
+- **设置面按本仓实现收敛**：移除 `idleCaptureEnabled`、`frictionDiscoveryEnabled` 与整组 `IDLE_LIMITS`——这些在 dsh-ldvh 有开关但本仓无实现，迁入即为空开关。倒计时两项保留并接上实现，见下条。
+- **术语随事实模型对齐**：文案中的「火花」改为「意图」、「发现摩擦」随 `Friction` 系统移除一并删除。
+- **把关倒计时接上实现（DSH 独有）**：`reviewAskTimeoutEnabled` / `reviewAskTimeoutSeconds` 原本只有设置项与结果消费，缺中间生产者；现补齐 `review-ask.js` 的配置解析、`review-ask-tool.js` 的透传与 `host-seams.js` 的 `askTimed` 调用。该能力依赖宿主 `userQuestions.askTimed`，只有 DSH 提供；其它宿主接缝返回 `null`，请求原样退回普通 `ask`，行为不变。
+
+### 修复
+
+- **DSH 对话 Tab「Web 当前不可用」**：`/ldvh/api/health` 原先只读 `webApiProcess.currentPort()`，但 Web API 子进程是懒启动的——首次请求时还没预热，`currentPort()` 恒为 0，客户端 `applyWebPort(0)` 被校验挡掉，重试 8 次仍拿不到端口，最终渲染降级文案。现 health 在返回前 `await ensureReady()` 触发一次预热（幂等，已有进程时立即返回），首次请求即返回真实 `webPort`。
+- **两处管辖项目列表不一致（DSH 设置页 1 个 / Web 看板 0 个）**：Web 看板前端请求 `/api/governed-projects/with-colors`，独立 Web API 子进程没有该路由而返回 404；同时 `/api/governed-projects` 也只挂在 `/api/settings` 下。现前端统一请求 `/governed-projects`，并在 Web API 增加 `/api/governed-projects` 与 `/api/governed-projects/with-colors` 两条同源路由，两端都读 `~/.ldvh/ldvh/governed-projects.yaml` 与同一份颜色偏好。
+
+### 打包
+
+- **补 DSH bundle 显示资源**：新增 `locale/zh.json`、`locale/en.json`（`meta.title` / `meta.description` / `meta.detail`）与 `docs/DETAIL.md`，并在 `package.json` 导出 `./locale/*.json` 与 `./icon`、把两者列入 `files`——缺这些时插件在 Plugins 页只有默认图与裸包名。
+- **共享设置默认值补齐两个 Tab 键**：`DEFAULT_PLUGIN_SETTINGS` 增 `showInConversationTab`、`showInSidebarTab`，与 `Config` 默认值对齐，避免首次读取时缺键。
+
+### 规范
+
+- `specs/10-DSH 环境接入与插件发布规范.md` 新增 §5.5.1 Client 平面：承载点归属、配置真相源唯一、`webPort` 与 state 路由的定位依据、软依赖降级与条件式要求。
+
 ## [0.3.0] - 2026-12-02
 
 收敛五类事实模型与 26 个模型可见 MCP 工具，升级两选项中文 Human Gate 与全产品统一提请题面格式，改版联网调查为主控二选一与亲自调研闭环，并完善单页四渠道诊断、内嵌看板热重载/自愈与设置页独立卡片体验。

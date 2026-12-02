@@ -4,10 +4,20 @@ import { scanWorkspaceWorktrees, workspaceRootForWorktreeScan } from '../service
 
 const router = Router()
 
-router.get('/governed-projects', async (_req: Request, res: Response): Promise<void> => {
-  try { res.json({ ok: true, ...(await readGovernedProjectsSettings()) }) }
-  catch (error) { res.status(422).json({ ok: false, error: error instanceof Error ? error.message : String(error) }) }
-})
+// 与 Host 代理共用同一路径形状：前端 API_ROOT=/api 时请求 /api/governed-projects，
+// 而本 router 同时挂在 /api/settings 与 /api 两处，使独立看板与 DSH 内嵌 iframe
+// 都能读到同一份 ~/.ldvh/ldvh/governed-projects.yaml（颜色亦同源）。
+async function listGoverned(_req: Request, res: Response): Promise<void> {
+  try {
+    const settings = await readGovernedProjectsSettings()
+    res.json({ ok: true, value: settings, ...settings })
+  } catch (error) { res.status(422).json({ ok: false, error: error instanceof Error ? error.message : String(error) }) }
+}
+router.get('/governed-projects', listGoverned)
+
+// 兼容旧前端的 /with-colors 路径：独立看板此前请求它得到 404（显示 0 个项目），
+// 现复用同一实现，列名与颜色与 Host 的 readGovernedProjectsWithColors 一致。
+router.get('/governed-projects/with-colors', listGoverned)
 
 router.get('/workspace-worktrees', async (_req: Request, res: Response): Promise<void> => {
   try {

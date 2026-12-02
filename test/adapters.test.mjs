@@ -186,7 +186,9 @@ test("DSH 适配器：入口导出契约完整，inspect 报告就绪", async ()
 
   const source = await readFile(join(REPO_ROOT, "adapters", "dsh", "index.js"), "utf8");
   assert.doesNotMatch(source, /greeting-enforcer/);
-  assert.doesNotMatch(source, /reviewAskTimeout/);
+  // 倒计时是 DSH 独有能力（依赖宿主 userQuestions.askTimed），故须在本适配层有落点；
+  // 它不在 adapters/dsh/index.js 里实现，配置键住在 Config 与共享设置，调用点在 host-seams。
+  assert.match(source, /reviewAskTimeoutEnabled/, "DSH 独有开关须在配置面落位");
 
   const state = await getHostAdapter("dsh").inspect({ repoRoot: REPO_ROOT });
   assert.equal(state.ready, true, `缺少：${state.missing.join(", ")}`);

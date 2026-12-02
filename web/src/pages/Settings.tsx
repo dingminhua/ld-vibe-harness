@@ -107,15 +107,18 @@ export default function Settings() {
     try {
       const [settingsRes, projectsRes] = await Promise.all([
         fetch(`${API_ROOT}/plugin-settings`).then((r) => r.json()),
+        // 走三端（Host 代理、local-daemon 与独立 Web API）均已同源实现的 /governed-projects/with-colors：
+        // 既能在 Host 与 Antigravity 侧返回项目颜色偏好，也能在独立 Express Web API 返回完整列表不 404。
         fetch(`${API_ROOT}/governed-projects/with-colors`).then((r) => r.json()),
       ]);
       if (settingsRes?.ok && settingsRes.settings) {
         setSettings({ ...DEFAULT_SETTINGS, ...settingsRes.settings });
         setRuntime(settingsRes.runtime ?? {});
       }
-      if (projectsRes?.ok && projectsRes.value) {
-        setProjects(Array.isArray(projectsRes.value.projects) ? projectsRes.value.projects : []);
-        setDefaultProjectId(String(projectsRes.value.defaultProjectId ?? ''));
+      if (projectsRes?.ok) {
+        const list = projectsRes.value ?? projectsRes;
+        setProjects(Array.isArray(list.projects) ? list.projects : []);
+        setDefaultProjectId(String(list.defaultProjectId ?? ''));
       }
     } catch (error) {
       notify('error', error instanceof Error ? error.message : String(error));
@@ -154,10 +157,12 @@ export default function Settings() {
   };
 
   const refreshProjects = async () => {
+    // 与 loadAll 同源：三端均实现 /governed-projects/with-colors，兼顾项目列表与颜色偏好。
     const res = await fetch(`${API_ROOT}/governed-projects/with-colors`).then((r) => r.json());
-    if (res?.ok && res.value) {
-      setProjects(Array.isArray(res.value.projects) ? res.value.projects : []);
-      setDefaultProjectId(String(res.value.defaultProjectId ?? ''));
+    if (res?.ok) {
+      const list = res.value ?? res;
+      setProjects(Array.isArray(list.projects) ? list.projects : []);
+      setDefaultProjectId(String(list.defaultProjectId ?? ''));
     }
     reloadProjects();
   };

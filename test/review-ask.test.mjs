@@ -41,13 +41,16 @@ test("resolveReviewAskSettings：两代宿主取值形态都认，缺省按关",
   assert.equal(resolveReviewAskSettings(null).postWork, false);
 });
 
-test("review-ask：倒计时死字段已移除", async () => {
+test("review-ask：倒计时已接上实现，缺省为关", async () => {
   const { DEFAULT_PLUGIN_SETTINGS } = await import("../lib/data-paths.js");
-  assert.equal("reviewAskTimeoutEnabled" in DEFAULT_PLUGIN_SETTINGS, false);
-  assert.equal("reviewAskTimeoutSeconds" in DEFAULT_PLUGIN_SETTINGS, false);
+  // 倒计时曾是无生产的死字段；现由 host-seams 的 askTimed 接缝承载（DSH 独有能力），
+  // 故两键须在共享设置里落位，且默认关闭——不打开就不改变任何宿主的行为。
+  assert.equal(DEFAULT_PLUGIN_SETTINGS.reviewAskTimeoutEnabled, false);
+  assert.equal(DEFAULT_PLUGIN_SETTINGS.reviewAskTimeoutSeconds, 30);
   const settings = resolveReviewAskSettings({ reviewAskTimeoutEnabled: true, reviewAskTimeoutSeconds: 30 });
-  assert.equal("timeoutEnabled" in settings, false);
-  assert.equal("timeoutSeconds" in settings, false);
+  assert.equal(settings.timeoutEnabled, true);
+  assert.equal(settings.timeoutSeconds, 30);
+  assert.equal(resolveReviewAskSettings({}).timeoutEnabled, false, "缺省须为关");
 });
 
 test("askEnabledFor：未知位置一律 false（不猜）", () => {
@@ -1223,4 +1226,73 @@ test("Antigravity 接缝与 executeReviewAsk：待征询时返回三选一及原
     assert.equal(pendingPost.result.question, `LDVH 收口前把关 - 是否复核结果：修把关题面？（结论：${CONCLUSION}）`);
     assert.deepEqual(pendingPost.result.options, ["代理复核", "主控自查", "直接推进"]);
   });
+});
+
+test("倒计时：配置透传到接缝；宿主无 askTimed 时接缝返回 null，请求原样退回普通 ask", async () => {
+  const { createHostSeams } = await import("../lib/host-seams.js");
+  const { resolveReviewAskSettings } = await import("../lib/review-ask.js");
+
+  // 1. 配置解析：开关 + 秒数，非法秒数回默认
+  const on = resolveReviewAskSettings({ preActionReviewAskEnabled: true, reviewAskTimeoutEnabled: true, reviewAskTimeoutSeconds: 60 });
+  assert.equal(on.timeoutEnabled, true);
+  assert.equal(on.timeoutSeconds, 60);
+  const bad = resolveReviewAskSettings({ reviewAskTimeoutEnabled: true, reviewAskTimeoutSeconds: 45 });
+  assert.equal(bad.timeoutSeconds, 30, "非 10/30/60 的秒数须回落默认 30");
+  const off = resolveReviewAskSettings({});
+  assert.equal(off.timeoutEnabled, false, "缺省为关");
+
+  // 2. 无 askTimed 的宿主（Antigravity / Codex 形态）：即便打开倒计时也不得报错，
+  //    且必须退回普通 ask —— 这是「其它宿主不支持」时的降级契约。
+  const seams = createHostSeams();
+  const asked = [];
+  const installed = seams.install({
+    get: (key) => (key === "userQuestions"
+      ? { ask: async (request) => { asked.push(request); return { answers: [] }; } }
+      : undefined),
+  }, { dshHomePath: (rel) => `/tmp/ldvh-timeout-test/${rel}` });
+  assert.ok(installed, "接缝须安装成功");
+  assert.equal(seams.askTimed, null, "无 askTimed 的宿主，接缝须返回 null");
+
+  const outcome = await seams.requestReviewAsk({
+    point: "pre-action",
+    task: "t",
+    candidate_summary: "c",
+    enabled: true,
+    timeoutEnabled: true,
+    timeoutSeconds: 10,
+  });
+  assert.equal(asked.length, 1, "倒计时不可用时须退回普通 ask");
+  assert.equal(outcome.timed_out, undefined, "不得凭空报超时");
+  assert.equal(outcome.asked, true, "确实问过了");
+});
+
+test("倒计时：宿主有 askTimed 且返回 pending 时按未答复推进，不写留痕", async () => {
+  const { createHostSeams } = await import("../lib/host-seams.js");
+  const seams = createHostSeams();
+  const timedCalls = [];
+  seams.install({
+    get: (key) => (key === "userQuestions"
+      ? {
+        ask: async () => { throw new Error("不该走普通 ask"); },
+        askTimed: async (request, callId, timeoutMs) => { timedCalls.push({ callId, timeoutMs }); return { pending: true }; },
+      }
+      : undefined),
+  }, { dshHomePath: (rel) => `/tmp/ldvh-timeout-test-2/${rel}` });
+  assert.equal(typeof seams.askTimed, "function", "有 askTimed 时接缝须可用");
+
+  const outcome = await seams.requestReviewAsk({
+    point: "pre-action",
+    task: "t2",
+    candidate_summary: "c",
+    enabled: true,
+    callId: "call-1",
+    timeoutEnabled: true,
+    timeoutSeconds: 10,
+  });
+  assert.equal(timedCalls.length, 1, "须走带超时的询问");
+  assert.equal(timedCalls[0].timeoutMs, 10000, "秒数须换算成毫秒");
+  assert.equal(outcome.timed_out, true);
+  assert.equal(outcome.timeout_seconds, 10);
+  assert.equal(outcome.decision, null, "超时不是决定");
+  assert.match(outcome.reason, /未取得答复/, "理由须点明未取得答复");
 });

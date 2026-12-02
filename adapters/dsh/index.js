@@ -8,8 +8,10 @@ import { ensureRegistrationCarrier } from "../../lib/governed-projects.js";
 import { repairHooksOnStartup } from "../../lib/hook-repair.js";
 import { createProxyHandler, createSpaHandler, createWebApiProcess } from "../../lib/web-mount.js";
 import { resolveGovernanceScope } from "../../lib/governance-scope.js";
+import { createSessionScopes } from "../../lib/session-scopes.js";
 import { createAssembleHandler } from "../../lib/guidance.js";
 import { appendGateEvent, toolEventReferences } from "../../lib/gate-events.js";
+import { setActiveHost } from "../../lib/session-signature.js";
 
 /**
  * DSH 宿主薄适配层。核心逻辑全部来自根仓 lib/ 与 server/，这里只做三件事：
@@ -26,15 +28,20 @@ const GATE_RUNNER_PATH = join(REPO_ROOT, "lib", "git-gate-runner.js");
 const WEB_DIST_DIR = join(REPO_ROOT, "web", "dist");
 const API_PREFIX = "/ldvh/api";
 const SPA_PREFIX = "/ldvh";
+const STATE_PREFIX = "/ldvh/state";
 
 const DEFAULT_CONFIG = Object.freeze({
   webEnabled: true,
+  showInConversationTab: true,
+  showInSidebarTab: true,
   injectionBudgetTier: 10,
   preActionReviewAskEnabled: false,
   postWorkReviewAskEnabled: false,
   researchConsultAskEnabled: false,
   reviewAskSilentRunEnabled: false,
   experienceAccumulationEnabled: true,
+  reviewAskTimeoutEnabled: false,
+  reviewAskTimeoutSeconds: 30,
 });
 
 /** 配置面：装有 schemastery 时返回带校验的 Schema，否则降级为纯对象默认值。 */
@@ -45,12 +52,16 @@ export async function createConfigSchema() {
     const volatile = (schema) => (typeof schema?.volatile === "function" ? schema.volatile() : schema);
     return z.object({
       webEnabled: volatile(z.boolean().default(true)),
+      showInConversationTab: volatile(z.boolean().default(true)),
+      showInSidebarTab: volatile(z.boolean().default(true)),
       injectionBudgetTier: volatile(z.number().min(10).max(50).step(10).default(10)),
       preActionReviewAskEnabled: volatile(z.boolean().default(false)),
       postWorkReviewAskEnabled: volatile(z.boolean().default(false)),
       researchConsultAskEnabled: volatile(z.boolean().default(false)),
       reviewAskSilentRunEnabled: volatile(z.boolean().default(false)),
       experienceAccumulationEnabled: volatile(z.boolean().default(true)),
+      reviewAskTimeoutEnabled: volatile(z.boolean().default(false)),
+      reviewAskTimeoutSeconds: volatile(z.number().min(10).max(60).step(10).default(30)),
     });
   } catch {
     return { ...DEFAULT_CONFIG };
@@ -73,12 +84,17 @@ function json(res, statusCode, body) {
 const ALLOWED_BUDGET_TIERS = new Set([10, 20, 30, 40, 50]);
 const BOOLEAN_SETTING_KEYS = new Set([
   "webEnabled",
+  "showInConversationTab",
+  "showInSidebarTab",
   "preActionReviewAskEnabled",
   "postWorkReviewAskEnabled",
   "researchConsultAskEnabled",
   "reviewAskSilentRunEnabled",
   "experienceAccumulationEnabled",
+  "reviewAskTimeoutEnabled",
 ]);
+
+const ALLOWED_TIMEOUT_SECONDS = new Set([10, 30, 60]);
 
 async function readJsonBody(req) {
   const chunks = [];
@@ -103,6 +119,14 @@ function validateSettingsPatch(raw) {
       clean[key] = value;
       continue;
     }
+    if (key === "reviewAskTimeoutSeconds") {
+      const numeric = Number(value);
+      if (!Number.isInteger(numeric) || !ALLOWED_TIMEOUT_SECONDS.has(numeric)) {
+        return { ok: false, error: "reviewAskTimeoutSeconds must be one of 10, 30, 60" };
+      }
+      clean.reviewAskTimeoutSeconds = numeric;
+      continue;
+    }
     if (key === "injectionBudgetTier") {
       const numeric = Number(value);
       if (!Number.isInteger(numeric) || !ALLOWED_BUDGET_TIERS.has(numeric)) {
@@ -115,11 +139,19 @@ function validateSettingsPatch(raw) {
 }
 
 export function apply(ctx, config = {}) {
+  // 宿主判断：DSH 专属签名通道（sessionPersistence host 通道 + DSH_* shell 通道）
+  // 只在本适配层被装载时启用；Antigravity / Codex 适配层不会声明 dsh，保持各自语义。
+  setActiveHost("dsh");
   const dataPath = createDataPathResolver();
   const settings = () => ({
     ...DEFAULT_CONFIG,
     ...Object.fromEntries(Object.keys(DEFAULT_CONFIG).map((key) => [key, readValue(config?.[key], DEFAULT_CONFIG[key])])),
   });
+
+  // 会话 → 管辖判定 的登记表。Client 平面（对话 Tab / 侧边栏 Tab）靠
+  // /ldvh/state/governance?sessionId=... 读这里，把 iframe 定位到当前会话所属项目；
+  // 未命中时回落到 cwd 解析。装配钩子是唯一会按会话触发的时机，故在此登记。
+  const sessionScopes = createSessionScopes();
 
   const hostSeams = createHostSeams();
   const seamsInstall = hostSeams.install(ctx, { dshHomePath: dataPath });
@@ -128,6 +160,10 @@ export function apply(ctx, config = {}) {
     workspaceRoot: REPO_ROOT,
     hostSeams,
     getSettings: settings,
+    // DSH 专属：宿主进程内经 sessionPersistence 读当次会话记录取权威路由
+    // （与旧 dsh-ldvh 的 sessionPersistence: () => ctx.get("sessionPersistence") 同源）。
+    // Git Hook 独立进程取不到该服务，走 DSH_* shell 通道；二者读同一份记录。
+    sessionPersistence: () => ctx.get("sessionPersistence"),
   });
   const disposers = [];
   for (const descriptor of bundle.tools.values()) {
@@ -168,7 +204,10 @@ export function apply(ctx, config = {}) {
       disposers.push(sp.register((agent) => createAssembleHandler(agent, {
         resolve: (cwd) => resolveGovernanceScope(dataPath, cwd),
         syncTools: () => {},
-        recordScope: () => {},
+        recordScope: (scope) => {
+          const sessionId = agent?.session?.header?.id ?? agent?.id;
+          if (typeof sessionId === "string" && sessionId.length > 0) sessionScopes.set(sessionId, scope);
+        },
       })));
     }
   } catch {
@@ -206,7 +245,29 @@ export function apply(ctx, config = {}) {
         }
         const path = new URL(req.url ?? "/", "http://ldvh.local").pathname;
         if ((path === `${API_PREFIX}/health`) && (req.method === "GET" || req.method === "HEAD")) {
-          json(res, 200, { ok: true, service: "ld-vibe-harness", host: "dsh" });
+          // webPort 是 Client 平面的权威源：lib/client.js 的 discoverWebPort() 只认这个字段。
+          // 关键：子进程是懒启动的，health 若只读 currentPort() 而未先预热，首次调用必得 0，
+          // 客户端重试 8 次也拿不到端口，对话 Tab 会卡在「Web 当前不可用」。
+          // ensureReady() 幂等且已有进程时立即返回，故在这里触发一次预热。
+          var readyPort = 0;
+          try {
+            if (typeof webApiProcess.ensureReady === "function") {
+              var ready = await webApiProcess.ensureReady();
+              readyPort = typeof ready?.port === "number" ? ready.port : webApiProcess.currentPort();
+            } else {
+              readyPort = webApiProcess.currentPort();
+            }
+          } catch {
+            readyPort = webApiProcess.currentPort();
+          }
+          json(res, 200, {
+            ok: true,
+            status: "ok",
+            service: "ld-vibe-harness",
+            host: "dsh",
+            prefix: API_PREFIX,
+            webPort: readyPort,
+          });
           return;
         }
         if (path === `${API_PREFIX}/plugin-settings`) {
@@ -241,9 +302,62 @@ export function apply(ctx, config = {}) {
       path: SPA_PREFIX,
       handler: createSpaHandler(WEB_DIST_DIR, webCtx.logger),
     });
+    // Client 平面的会话跟随查询口：对话 Tab / 侧边栏 Tab 在挂 iframe 前先问这里，
+    // 拿到当前会话所属管辖项目，再给 /ldvh/ 拼 ?ldvhProject=<id>。
+    // 与 /ldvh/api 分开前缀，避免被 API 的信任栅栏与代理链吞掉。
+    const disposeState = webServer.register({
+      kind: "prefix",
+      path: STATE_PREFIX,
+      handler: async (req, res) => {
+        const connection = webCtx.get?.("connection") ?? ctx.get?.("connection");
+        if (typeof connection?.requestRejection === "function") {
+          const rejection = await connection.requestRejection(req);
+          if (rejection && typeof rejection.statusCode === "number") {
+            json(res, rejection.statusCode, rejection.body ?? { ok: false, error: { code: "FORBIDDEN" } });
+            return;
+          }
+        }
+        const url = new URL(req.url ?? "/", "http://ldvh.local");
+        const path = url.pathname === STATE_PREFIX ? "/" : url.pathname.slice(STATE_PREFIX.length);
+        if ((path === "/governance" || path === "/governance/") && (req.method === "GET" || req.method === "HEAD")) {
+          const sessionId = url.searchParams.get("sessionId");
+          if (typeof sessionId === "string" && sessionId.length > 0) {
+            const known = sessionScopes.get(sessionId);
+            if (known === undefined) {
+              json(res, 200, { ok: true, state: "unknown", project: null });
+              return;
+            }
+            json(res, 200, {
+              ok: true,
+              state: known.state,
+              project: known.project === undefined ? null : { id: known.project.id, name: known.project.name ?? null },
+            });
+            return;
+          }
+          const cwd = url.searchParams.get("cwd");
+          if (typeof cwd !== "string" || cwd.length === 0) {
+            json(res, 400, { ok: false, error: { code: "MISSING_QUERY" }, detail: "sessionId or cwd is required" });
+            return;
+          }
+          try {
+            const scope = await resolveGovernanceScope(dataPath, cwd);
+            json(res, 200, {
+              ok: true,
+              state: scope.state,
+              project: scope.project === undefined ? null : { id: scope.project.id, name: scope.project.name ?? null },
+            });
+          } catch (error) {
+            json(res, 200, { ok: false, state: "unavailable", detail: String(error?.message ?? error) });
+          }
+          return;
+        }
+        json(res, 404, { ok: false, error: { code: "NOT_FOUND" } });
+      },
+    });
     webCtx.effect(() => () => {
       try { disposeApi(); } catch { /* ignore */ }
       try { disposeSpa(); } catch { /* ignore */ }
+      try { disposeState(); } catch { /* ignore */ }
       try { webApiProcess.dispose(); } catch { /* ignore */ }
     }, "ldvh: web routes");
   });
