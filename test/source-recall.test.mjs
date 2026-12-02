@@ -2232,3 +2232,262 @@ test("旧仓兼容：磁盘残留 ldvh-base/frictions/*.md 时静默忽略不报
 	}
 });
 
+test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范定位与五类事实读写全兼容", async () => {
+	const { parseObjectFrontmatter } = await import("../lib/source-recall.js");
+	const { declaredObjectUid } = await import("../lib/carrier-scan.js");
+	const { checkFactCarrierIdentity } = await import("../lib/commit-validation.js");
+	const { normPositioningOf } = await import("../lib/norm-positioning.js");
+	const { readGoalObject } = await import("../lib/goal-writer.js");
+	const { readIntentObject, listIntentObjects } = await import("../lib/intent-writer.js");
+	const { readNormObject, listNormObjects } = await import("../lib/norm-writer.js");
+	const { readPitfallObject, listPitfallObjects } = await import("../lib/pitfall-writer.js");
+	const { readResearchObject, listResearchObjects } = await import("../lib/report-writer.js");
+	const readReport = readResearchObject;
+	const listReports = listResearchObjects;
+
+	const root = await mkdtemp(joinPath(tmpdir(), "ldvh-crlf-facts-"));
+	const baseDir = joinPath(root, "ldvh-base");
+	const crlf = (lines) => `${lines.join("\r\n")}\r\n`;
+
+	try {
+		await Promise.all([
+			mkdir(joinPath(baseDir, "intents"), { recursive: true }),
+			mkdir(joinPath(baseDir, "norms"), { recursive: true }),
+			mkdir(joinPath(baseDir, "pitfalls"), { recursive: true }),
+			mkdir(joinPath(baseDir, "reports"), { recursive: true }),
+		]);
+
+		const goalUid = "11111111-1111-4111-8111-111111111101";
+		const intentUid = "11111111-1111-4111-8111-111111111102";
+		const normUid = "11111111-1111-4111-8111-111111111103";
+		const pitfallUid = "11111111-1111-4111-8111-111111111104";
+		const reportUid = "11111111-1111-4111-8111-111111111105";
+
+		const goalContent = crlf([
+			"---",
+			"title: 项目目标",
+			`object_uid: ${goalUid}`,
+			"fact_type_key: goal",
+			"created_at: 2026-12-03T00:00:00Z",
+			"change_log: []",
+			"---",
+			"",
+			"# 项目目标",
+			"",
+			"## 目标陈述",
+			"",
+			"保证跨平台事实源解析与护栏一致。",
+		]);
+
+		const intentContent = crlf([
+			"---",
+			"title: CRLF 兼容意图",
+			"status: open",
+			"priority: P1",
+			"question: 如何确保 Windows 检出后解析正常",
+			"scope_boundary: 仅覆盖事实源与校验读取路径",
+			"summary: 统一规范化换行后再提取前言和分节",
+			"evolution: []",
+			`object_uid: ${intentUid}`,
+			"fact_type_key: intent",
+			"created_at: 2026-12-03T00:00:00Z",
+			"change_log: []",
+			"---",
+			"",
+			"# CRLF 兼容意图",
+			"",
+			"## 当前理解",
+			"",
+			"统一规范化换行后再提取前言和分节",
+			"",
+			"## 调查问题",
+			"",
+			"如何确保 Windows 检出后解析正常",
+			"",
+			"## 调查边界",
+			"",
+			"仅覆盖事实源与校验读取路径",
+		]);
+
+		const normContent = crlf([
+			"---",
+			"title: CRLF 测试规范",
+			"status: active",
+			"direction_key: crlf-compatibility-check",
+			`object_uid: ${normUid}`,
+			"fact_type_key: norm",
+			"created_at: 2026-12-03T00:00:00Z",
+			"change_log: []",
+			"---",
+			"",
+			"# CRLF 测试规范",
+			"",
+			"## 方向定位与适用范围",
+			"",
+			"**管什么**：规范跨平台文本换行兼容检查。",
+			"",
+			"**何时查阅**：处理事实载体或文档解析器前查阅本规范。",
+			"",
+			"## 核心规则体系",
+			"",
+			"解析前言前须处理 CRLF 换行。",
+			"",
+			"## 约束与反模式",
+			"",
+			"禁止硬编码单字符 LF 前言正则。",
+			"",
+			"## 验证与遵从性检查",
+			"",
+			"用真实 CRLF 测试用例核验。",
+		]);
+
+		const pitfallContent = crlf([
+			"---",
+			"title: CRLF 前言失效踩坑",
+			"status: active",
+			"scope: lib/source-recall.js",
+			"trigger_signal: Windows Git 检出后读取失败",
+			`object_uid: ${pitfallUid}`,
+			"fact_type_key: pitfall",
+			"created_at: 2026-12-03T00:00:00Z",
+			"change_log: []",
+			"---",
+			"",
+			"# CRLF 前言失效踩坑",
+			"",
+			"## 症状",
+			"",
+			"loadFacts 报告缺 status。",
+			"",
+			"## 触发条件",
+			"",
+			"core.autocrlf=true 检出后内容包含 \\r\\n。",
+			"",
+			"## 根因",
+			"",
+			"正则硬编码 /^---\\n/。",
+			"",
+			"## 解决",
+			"",
+			"先规范化 \\r\\n 为 \\n 再解析。",
+			"",
+			"## 规避",
+			"",
+			"增加 CRLF 单元测试。",
+			"",
+			"## 验证",
+			"",
+			"在 CRLF 克隆仓运行通过。",
+			"",
+			"## 影响与适用范围",
+			"",
+			"全部五类事实解析路径。",
+		]);
+
+		const reportContent = crlf([
+			"---",
+			"title: CRLF 排查总结",
+			"status: active",
+			"report_form: reference",
+			"research_purpose: 验证 CRLF 下参考报告读取",
+			"uncertain:",
+			"  - 第三方插件是否受影响待确认",
+			"gaps:",
+			"  - 暂未涵盖外部工具",
+			"implications: 解析层须统一规范化换行",
+			`object_uid: ${reportUid}`,
+			"fact_type_key: report",
+			"created_at: 2026-12-03T00:00:00Z",
+			"change_log: []",
+			"---",
+			"",
+			"# CRLF 排查总结",
+			"",
+			"## 参考内容",
+			"",
+			"9 个解析模块存在硬编码 LF 正则。",
+			"",
+			"## 出处与来源",
+			"",
+			"本地与 GitHub Actions Windows 运行对比。",
+			"",
+			"## 记录理由",
+			"",
+			"验证 reference 形态在 CRLF 换行下可读可用。",
+			"",
+			"## 未验证与疑点",
+			"",
+			"第三方插件兼容性待查。",
+			"",
+			"## 后续核验方向",
+			"",
+			"全部补齐 CRLF 兼容并验证。",
+		]);
+
+		await Promise.all([
+			writeFile(joinPath(baseDir, "goal.md"), goalContent, "utf8"),
+			writeFile(joinPath(baseDir, "intents", `intent-${intentUid}.md`), intentContent, "utf8"),
+			writeFile(joinPath(baseDir, "norms", `norm-${normUid}.md`), normContent, "utf8"),
+			writeFile(joinPath(baseDir, "pitfalls", `pitfall-${pitfallUid}.md`), pitfallContent, "utf8"),
+			writeFile(joinPath(baseDir, "reports", `report-${reportUid}.md`), reportContent, "utf8"),
+		]);
+
+		// 1. 召回加载与前言解析
+		const facts = await loadFacts(baseDir);
+		assert.equal(facts.length, 4);
+		for (const f of facts) {
+			assert.ok(typeof f.status === "string" && f.status !== "", `${f.path} 缺 status`);
+			assert.ok(typeof f.title === "string" && f.title !== "", `${f.path} 缺 title`);
+			assert.ok(f.objectUid, `${f.path} 缺 objectUid`);
+			assert.equal(f.yamlError, null);
+		}
+		assert.equal(parseObjectFrontmatter(pitfallContent).data.status, "active");
+
+		// 2. 载体扫描与提交校验
+		assert.equal(declaredObjectUid(goalContent), goalUid);
+		assert.equal(declaredObjectUid(pitfallContent), pitfallUid);
+		const identityIssues = checkFactCarrierIdentity([
+			{ path: "ldvh-base/goal.md", content: goalContent },
+			{ path: `ldvh-base/intents/intent-${intentUid}.md`, content: intentContent },
+			{ path: `ldvh-base/norms/norm-${normUid}.md`, content: normContent },
+			{ path: `ldvh-base/pitfalls/pitfall-${pitfallUid}.md`, content: pitfallContent },
+			{ path: `ldvh-base/reports/report-${reportUid}.md`, content: reportContent },
+		]);
+		assert.equal(identityIssues.ok, true, JSON.stringify(identityIssues));
+		assert.deepEqual(identityIssues.issues, []);
+
+		// 3. Norm 定位摘录
+		const pos = normPositioningOf(normContent);
+		assert.equal(pos.available, true, pos.unavailable_reason);
+		assert.equal(pos.governs, "规范跨平台文本换行兼容检查。");
+		assert.equal(pos.whenToRead, "处理事实载体或文档解析器前查阅本规范。");
+
+		// 4. 五类事实精确读写与列表
+		const goal = await readGoalObject({ factSourceRoot: baseDir });
+		assert.equal(goal.ok, true, JSON.stringify(goal));
+		assert.equal(goal.value.body_valid, true, JSON.stringify(goal.value.body_issues));
+
+		const intentRead = await readIntentObject({ factSourceRoot: baseDir, objectUid: intentUid });
+		assert.equal(intentRead.ok, true, JSON.stringify(intentRead));
+		assert.equal(intentRead.value.body_valid, true, JSON.stringify(intentRead.value.body_issues));
+		assert.equal((await listIntentObjects({ factSourceRoot: baseDir })).value.items.length, 1);
+
+		const normRead = await readNormObject({ factSourceRoot: baseDir, objectUid: normUid });
+		assert.equal(normRead.ok, true, JSON.stringify(normRead));
+		assert.equal(normRead.value.body_valid, true, JSON.stringify(normRead.value.body_issues));
+		assert.equal((await listNormObjects({ factSourceRoot: baseDir })).value.items.length, 1);
+
+		const pitfallRead = await readPitfallObject({ factSourceRoot: baseDir, objectUid: pitfallUid });
+		assert.equal(pitfallRead.ok, true, JSON.stringify(pitfallRead));
+		assert.equal(pitfallRead.value.body_valid, true, JSON.stringify(pitfallRead.value.body_issues));
+		assert.equal((await listPitfallObjects({ factSourceRoot: baseDir })).value.items.length, 1);
+
+		const reportRead = await readReport({ factSourceRoot: baseDir, objectUid: reportUid });
+		assert.equal(reportRead.ok, true, JSON.stringify(reportRead));
+		assert.equal(reportRead.value.body_valid, true, JSON.stringify(reportRead.value.body_issues));
+		assert.equal((await listReports({ factSourceRoot: baseDir })).value.items.length, 1);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
