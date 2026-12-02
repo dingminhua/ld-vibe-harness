@@ -11,7 +11,6 @@ import {
   MonitorSmartphone,
   ShieldAlert,
 } from 'lucide-react';
-import PageHeader from '@/components/PageHeader';
 import { HELP_ICONS, HELP_TAB_ICONS, NAV_ICONS, ObjectTypeIcon, SYSTEM_ICONS } from '@/components/SemanticIcon';
 import { getTypeLabel, type LocaleKey } from '@/i18n/locales';
 import { getCategoryColor } from '@/utils/categoryColors';
@@ -260,13 +259,7 @@ export default function Help() {
 
   return (
     <div className="ldvh-page-frame">
-      <div className="ldvh-help-column">
-        <div className="ldvh-page-toolbar min-w-0 shrink-0">
-          <PageHeader title={t('help.title')} subtitle={t('help.subtitle')} compact />
-        </div>
-      </div>
-
-      <div ref={barRef} className="sticky top-0 z-20 -mx-6 mt-3 border-b border-ldvh-border bg-ldvh-bg/95 px-6 py-2.5 backdrop-blur">
+      <div ref={barRef} className="sticky top-0 z-20 -mx-6 -mt-6 border-b border-ldvh-border bg-ldvh-bg/95 px-6 py-3 backdrop-blur">
         <div className="ldvh-help-column ldvh-help-index">
           <div className="ldvh-tab-list" aria-label={t('help.tabLabel')}>
             {TABS.map((entry) => {
