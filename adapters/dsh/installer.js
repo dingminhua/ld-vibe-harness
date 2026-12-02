@@ -33,25 +33,25 @@ export async function inspect({ repoRoot } = {}) {
 
 export async function install({ repoRoot, apply = false } = {}) {
   const state = await inspect({ repoRoot });
-  const adapterDir = join(resolve(repoRoot), "adapters", "dsh");
+  const rootDir = resolve(repoRoot ?? ".");
   return {
     ok: state.ready,
     host,
     applied: false,
     state,
-    command: `dsh plugin --profile <profile> add "${adapterDir}"`,
+    command: `dsh plugin --profile <profile> add "${rootDir}"`,
     note: apply === true
-      ? "DSH 的插件由其自身的 plugin 命令登记，这里不代写 profile；请执行上面的命令"
-      : "仅为演练；DSH 插件需用上面的命令登记",
+      ? "DSH 的插件由其自身的 plugin 命令登记（指向仓库根或 npm 包 ld-vibe-harness 可启用 Host + Client 双平面），这里不代写 profile；请执行上面的命令"
+      : "仅为演练；DSH 插件需用上面的命令登记（指向仓库根或 npm 包 ld-vibe-harness 可启用 Host + Client 双平面）",
   };
 }
 
 export function describeSetup({ repoRoot } = {}) {
-  const adapterDir = join(resolve(repoRoot ?? "."), "adapters", "dsh");
+  const rootDir = resolve(repoRoot ?? ".");
   return [
-    "DSH 接入：",
-    "1. 先在仓库根执行 pnpm 构建看板：cd web && pnpm run build:dsh。",
-    `2. 执行 dsh plugin --profile <profile> add "${adapterDir}"。`,
+    "DSH 接入（Host + Client 双平面）：",
+    "1. 先在仓库根构建看板：npm run build:web（或 cd web && pnpm run build:dsh）。",
+    `2. 执行 dsh plugin --profile <profile> add "${rootDir}"（或直接安装 npm 包 ld-vibe-harness）。`,
     "3. 重启 DSH，访问宿主 webServer 下的 /ldvh/。数据目录与其他宿主共享 ~/.ldvh。",
   ].join("\n");
 }

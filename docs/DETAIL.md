@@ -15,7 +15,7 @@
 | 宿主 | 接入方式 |
 | :--- | :--- |
 | Antigravity | `plugin.json` + `mcp_config.json` + `hooks.json` |
-| Codex | `.codex-plugin/plugin.json` + `.mcp.json` |
+| Codex | 原生本地插件 + `~/.codex/agents`（`.codex-plugin/plugin.json` + `.mcp.json` + `hooks/codex.json`） |
 | DSH | 本包同时承载 Host 与 Client 两个平面 |
 
 在 DSH 里，插件提供三处界面：

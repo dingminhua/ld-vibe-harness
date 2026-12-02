@@ -66,8 +66,8 @@ npm pack --dry-run
 - `web/dist/`、`web/api-js/`、`web/shared-js/`、`web/package.json`（预编译看板与服务端，用户免手动编译）；
 - `plugin.json`、`mcp_config.json`、`hooks.json`、`.mcp.json`、`.codex-plugin/plugin.json`、`cordis.patch.yml`、`assets/ldvh-plugin-icon-128.png`；
 - `lib/`、`server/`、`hooks/`、`cli/`、`adapters/`、`skills/`、`agents/`、`rules/`、`plugin-specs/`（16 份运行期结构化规范 YAML）；
-  （打包前 `prepack` 会自动运行 `npm run build:bundles && npm run build:web && node scripts/check-pii.mjs`，生成 `lib/recall-criteria.bundle.json`（5 types）与 `lib/operation-declarations.bundle.json`（27 ops），构建前端与预编译 API 并扫描隐私泄露；仓库内 `specs/` 与 `ldvh-base/` 仅作开发与本项目事实源使用，**不随 npm 包发布**）
-- `docs/PRIVACY.md`、`docs/ARCHITECTURE.md`、`README.md`、`README.en.md`、`CHANGELOG.md`、`LICENSE`。
+  （打包前 `prepack` 会自动运行 `npm run build:bundles && npm run build:web && node scripts/check-pii.mjs`，生成 `lib/recall-criteria.bundle.json`（5 types）与 `lib/operation-declarations.bundle.json`（30 ops），构建前端与预编译 API 并扫描隐私泄露；仓库内 `specs/` 与 `ldvh-base/` 仅作开发与本项目事实源使用，**不随 npm 包发布**）
+- `docs/PRIVACY.md`、`docs/ARCHITECTURE.md`、`docs/DETAIL.md`、`docs/screenshots/`、`locale/`、`README.md`、`README.en.md`、`CHANGELOG.md`、`LICENSE`。
 - 自动化守卫（`npm test` 内已覆盖）：根 `package.json` `dependencies` 必须覆盖 `web/api-js` 运行时依赖；远程自包含 MCP App（`ui://ldvh/app.html`）序列化体积必须 `< 1.5 MiB`（超 1.4 MiB 自动启用 gzip + `DecompressionStream`）。
 
 ### 第 6 步：受控提交、打 Tag 并推送（盯住双平台 CI）
