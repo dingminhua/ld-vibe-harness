@@ -88,18 +88,18 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         injectionBudgetTier: 30,
-        preActionReviewAskEnabled: true,
+        postWorkReviewAskEnabled: true,
       }),
     });
     assert.equal(settingsPost.status, 200);
     const settingsPostJson = await settingsPost.json();
     assert.equal(settingsPostJson.ok, true);
     assert.equal(settingsPostJson.settings.injectionBudgetTier, 30);
-    assert.equal(settingsPostJson.settings.preActionReviewAskEnabled, true);
+    assert.equal(settingsPostJson.settings.postWorkReviewAskEnabled, true);
 
     const settingsVerify = await fetch(`${origin}/ldvh/api/plugin-settings`).then((r) => r.json());
     assert.equal(settingsVerify.settings.injectionBudgetTier, 30);
-    assert.equal(settingsVerify.settings.preActionReviewAskEnabled, true);
+    assert.equal(settingsVerify.settings.postWorkReviewAskEnabled, true);
 
     // 4. 局域网 Origin 放行 & 公网跨站非法 Origin 拦截
     const lanPost = await fetch(`${origin}/ldvh/api/plugin-settings`, {

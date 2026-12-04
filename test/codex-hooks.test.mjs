@@ -46,7 +46,7 @@ test("Codex review agents must start without the parent conversation", async () 
   const event = {
     hook_event_name: "PreToolUse", session_id: "host", cwd: process.cwd(),
     tool_name: "collaborationspawn_agent",
-    tool_input: { agent_type: "ldvh-pre-action-reviewer", fork_turns: "all" },
+    tool_input: { agent_type: "ldvh-post-work-reviewer", fork_turns: "all" },
   };
   assert.equal((await handleCodexHook(event)).hookSpecificOutput.permissionDecision, "deny");
   assert.deepEqual(await handleCodexHook({ ...event, tool_input: { ...event.tool_input, fork_turns: "none" } }), {});
@@ -113,7 +113,7 @@ test("Codex records an elicited choice and reuses it without asking again", asyn
       },
     };
     const request = {
-      task: "验收保存逻辑", point: "pre-action", candidate_summary: "准备核对保存失败后重试一次的方案。", enabled: true, agent,
+      task: "验收保存逻辑", point: "post-work", conclusion_summary: "已完成保存失败重试一次实现并通过验证。", enabled: true, agent,
     };
     const result = await seams.requestReviewAsk(request);
     assert.equal(result.decision, "review");

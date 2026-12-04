@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   validateAskText,
   askTextDenial,
+  isProhibitedPitfallCreateAsk,
+  pitfallCreateAskDenial,
 } from "../lib/ask-text-guard.js";
 import { createHostSeams } from "../lib/host-seams.js";
 
@@ -197,4 +199,63 @@ test("两个挂载点对同一份畸形提请给出同因拒绝", async () => {
   assert.match(guardDenial, /detail/);
   assert.match(serviceError, /detail/);
   assert.equal(called, 0);
+});
+
+test("经验自动沉淀守卫：拦截自造「是否沉淀 Pitfall」弹窗，放行废止、归类分流与非管辖会话", async () => {
+  const prohibitedCases = [
+    {
+      question: "是否要将该问题沉淀为 Pitfall 踩坑经验？",
+      options: [{ label: "确认沉淀" }, { label: "暂不沉淀" }],
+    },
+    {
+      question: "要不要派发 ldvh-experience-recorder 把这次修复记录为项目经验？",
+      options: ["(Recommended) 是，立即记录", "不需要"],
+    },
+    {
+      question: "需要我将本次踩坑规避写入 Pitfall 经验卡片吗？",
+      options: [{ label: "写入经验" }, { label: "跳过" }],
+    },
+  ];
+  for (const item of prohibitedCases) {
+    assert.equal(isProhibitedPitfallCreateAsk(item), true, `应拦截自造 Pitfall 创建询问：${item.question}`);
+    const denial = pitfallCreateAskDenial({ questions: [item] });
+    assert.match(denial ?? "", /ldvh_pitfall_arm_delegate/);
+    assert.match(denial ?? "", /ldvh-experience-recorder/);
+  }
+
+  const allowedCases = [
+    {
+      question: "是否确认废止旧 Pitfall「Windows CRLF 解析错误」？",
+      options: [{ label: "确认废止" }, { label: "保留" }],
+    },
+    {
+      question: "这条机制你希望上升为 Norm 规范，还是仅保留为 Pitfall 经验？",
+      options: [{ label: "上升为 Norm" }, { label: "记录为 Pitfall" }],
+    },
+    {
+      question: "是否确认生成本次总结报告？",
+      options: [{ label: "确认生成" }, { label: "暂不生成" }],
+    },
+    {
+      question: "LDVH 收口前把关 - 是否复核结果：修改 3 个核心文件？（结论：全部通过）",
+      options: ["代理复核", "主控自查", "直接推进"],
+    },
+  ];
+  for (const item of allowedCases) {
+    assert.equal(isProhibitedPitfallCreateAsk(item), false, `合法请示不应误伤：${item.question}`);
+    assert.equal(pitfallCreateAskDenial({ questions: [item] }), undefined);
+  }
+
+  // 验证 DSH tools.guard 在受辖会话拦截、在 not_governed 会话放行
+  const { recordJudgementForGuard } = await import("../lib/host-seams.js");
+  const guard = guardOf(createHostSeams());
+  const dshForbidden = validQuestion({
+    question: "是否将本次排查结论沉淀为 Pitfall 踩坑经验？",
+    options: [{ label: "沉淀" }, { label: "不沉淀" }],
+  });
+  recordJudgementForGuard("/gov-pitfall", "governed");
+  assert.match(guard(execAt("/gov-pitfall", dshForbidden)) ?? "", /经验自动沉淀守卫/);
+
+  recordJudgementForGuard("/not-gov-pitfall", "not_governed");
+  assert.equal(guard(execAt("/not-gov-pitfall", dshForbidden)), undefined);
 });

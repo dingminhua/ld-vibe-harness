@@ -85,6 +85,8 @@ test("设置面只暴露本仓真实存在的开关，不留空开关", () => {
 		"IDLE_LIMITS",
 		"capacityMaintenanceEnabled",
 		"memoryHealthEnabled",
+		"preActionReviewAskEnabled",
+		"researchConsultAskEnabled",
 	]) {
 		assert.ok(!source.includes(gone), `不得残留无实现的开关 ${gone}`);
 	}
@@ -95,9 +97,7 @@ test("设置面只暴露本仓真实存在的开关，不留空开关", () => {
 		"reviewAskTimeoutEnabled",
 		"reviewAskTimeoutSeconds",
 		"injectionBudgetTier",
-		"preActionReviewAskEnabled",
 		"postWorkReviewAskEnabled",
-		"researchConsultAskEnabled",
 		"reviewAskSilentRunEnabled",
 	]) {
 		assert.ok(source.includes(key), `设置面须含 ${key}`);

@@ -18,9 +18,7 @@ import { useProjectScope } from '@/utils/projectContext';
 interface PluginSettings {
   webEnabled: boolean;
   injectionBudgetTier: number;
-  preActionReviewAskEnabled: boolean;
   postWorkReviewAskEnabled: boolean;
-  researchConsultAskEnabled: boolean;
   reviewAskSilentRunEnabled: boolean;
   experienceAccumulationEnabled: boolean;
 }
@@ -55,9 +53,7 @@ const BUDGET_TIERS = [10, 20, 30, 40, 50] as const;
 const DEFAULT_SETTINGS: PluginSettings = {
   webEnabled: true,
   injectionBudgetTier: 10,
-  preActionReviewAskEnabled: false,
   postWorkReviewAskEnabled: false,
-  researchConsultAskEnabled: false,
   reviewAskSilentRunEnabled: false,
   experienceAccumulationEnabled: true,
 };
@@ -419,36 +415,20 @@ export default function Settings() {
         : '允许主控或授权的经验记录子代理将排障踩坑沉淀为 Pitfall 经验卡片。',
     },
     {
-      key: 'preActionReviewAskEnabled',
-      group: 'review',
-      title: isEn ? 'Pre-action review gate' : '行动前审查请示',
-      desc: isEn
-        ? 'Pause before risky mutations and confirm action plan with Human via ask_question.'
-        : '开启后，执行重要变更或分流前引导模型先调用 ask_question 向你确认。',
-    },
-    {
       key: 'postWorkReviewAskEnabled',
       group: 'review',
-      title: isEn ? 'Post-work review gate' : '行动后复核请示',
+      title: isEn ? 'Post-work review prompt' : '收口前复核请示',
       desc: isEn
-        ? 'Ask Human to verify acceptance criteria after major deliverables.'
-        : '开启后，阶段交付完成时引导模型向你确认验收结果与遗留项。',
-    },
-    {
-      key: 'researchConsultAskEnabled',
-      group: 'review',
-      title: isEn ? 'Research consult gate' : '遇难题联网调查请示',
-      desc: isEn
-        ? 'Let AI proactively ask "Web Research / Do Not Research" when facing complex unknown external facts (does not restrict direct user requests).'
-        : '开启后，AI 自查遇复杂外部难题且内部未查过时主动请示是否联网调查（不限制人主动要求调研）。',
+        ? 'When enabled, prompts at close-out for a 3-way choice: agent verification, self-check, or proceed directly.'
+        : '开启后，复杂任务做完准备收口时，三选一请示是否安排独立代理复核、主控自查或直接推进。',
     },
     {
       key: 'reviewAskSilentRunEnabled',
       group: 'review',
-      title: isEn ? 'Silent execution mode' : '静默执行开关',
+      title: isEn ? 'Silent run (dispatch directly)' : '静默执行（不问直接复核）',
       desc: isEn
-        ? 'Suppress optional review confirmations when autonomous flow is preferred.'
-        : '开启后尽量减少非强制性把关中断，仅保留核心高风险写入的 PreToolUse 门禁。',
+        ? 'Applies when the post-work review prompt is enabled: skips the prompt on complex tasks, directly dispatches post-work verification with a silent trace, and never bypasses high-risk Human Gates.'
+        : '仅在开启「收口前复核请示」时生效：判为复杂任务后不再逐次弹窗询问，直接派发收口前独立复核并留静默痕迹；不影响高风险写入的 Human Gate。',
     },
   ];
 
@@ -634,13 +614,13 @@ export default function Settings() {
         </div>
       </section>
 
-      {/* 4. 把关请示与审查开关 */}
+      {/* 4. 收口前复核开关 */}
       <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
-        <h2 className="ldvh-section-title">{isEn ? 'Human Review Gates' : '把关请示与审查开关'}</h2>
+        <h2 className="ldvh-section-title">{isEn ? 'Post-Work Review Gate' : '收口前复核开关'}</h2>
         <p className="ldvh-caption mt-0.5">
           {isEn
-            ? 'Note: Critical writes (project registration, Intent/Norm creation or terminal transitions) are always guarded by Hook-verified 2-option Human Gate.'
-            : '提示：管辖登记、Intent/Norm 创建与终态迁移等高风险写入始终受 Hook 验签的两选项 Human Gate 门禁保护。'}
+            ? 'Note: Critical writes (project registration, Intent/Norm creation or terminal transitions) are always guarded by Human Gate; in side chats without confirmation dialogs, presenting the basis in chat and receiving explicit text approval allows human_confirmed=true fallback (always blocked for subagents).'
+            : '提示：管辖登记、Intent/Norm 创建与终态迁移等高风险写入始终受 Human Gate 保护；若当前处于侧边聊天等无法弹出交互确认卡片的会话，在正文呈报并取得你的明确文字同意后可凭 human_confirmed=true 降级放行（子代理始终禁止）。'}
         </p>
         <div className="mt-4 grid gap-2.5 md:grid-cols-2">
           {switchItems.filter((item) => item.group === 'review').map(renderToggleRow)}

@@ -20,9 +20,7 @@ const BODY_LIMIT = 4 * 1024 * 1024;
 const ALLOWED_BUDGET_TIERS = new Set([10, 20, 30, 40, 50]);
 const BOOLEAN_SETTING_KEYS = new Set([
   "webEnabled",
-  "preActionReviewAskEnabled",
   "postWorkReviewAskEnabled",
-  "researchConsultAskEnabled",
   "reviewAskSilentRunEnabled",
   "experienceAccumulationEnabled",
 ]);

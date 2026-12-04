@@ -81,7 +81,7 @@ export async function handleCodexHook(payload, { dataPath = createDataPathResolv
     const guidance = guidanceTextFor(scope.state);
     return context(event, [
       noticeTextFor(scope), guidance,
-      scope.state === "governed" ? "Codex 宿主接入：把关按 LDVH MCP 工具的人员确认结果执行。独立审核、复核和经验记录按 ldvh-governance-flow 技能使用指定 Codex 代理，派发时设置 fork_turns=\"none\"。" : "",
+      scope.state === "governed" ? "Codex 宿主接入：把关按 LDVH MCP 工具的人员确认结果执行。收口前独立复核和经验记录按 ldvh-governance-flow 技能使用指定 Codex 代理，派发时设置 fork_turns=\"none\"。" : "",
     ].filter(Boolean).join("\n\n"));
   }
   if (scope.state !== "governed" || !CODEX_LDVH_AGENTS.includes(payload.agent_type)) return {};

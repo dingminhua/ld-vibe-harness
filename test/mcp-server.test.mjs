@@ -49,10 +49,10 @@ test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安�
     const listRes = await client.listTools();
     const modelTools = listRes.tools.filter((t) => !(t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app"));
     const appOnlyTools = listRes.tools.filter((t) => t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app");
-    assert.equal(modelTools.length, 28, `预期恰好 28 个模型可见工具，实际 ${modelTools.length}`);
+    assert.equal(modelTools.length, 27, `预期恰好 27 个模型可见工具，实际 ${modelTools.length}`);
     assert.deepEqual(appOnlyTools.map((t) => t.name), ["ldvh_app_api_proxy"]);
     const names = new Set(modelTools.map((tool) => tool.name));
-    for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results", "ldvh_read_specification_candidates", "ldvh_read_specification_content", "ldvh_friction_list", "ldvh_friction_read", "ldvh_friction_write", "ldvh_friction_record_observation"]) {
+    for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results", "ldvh_read_specification_candidates", "ldvh_read_specification_content", "ldvh_friction_list", "ldvh_friction_read", "ldvh_friction_write", "ldvh_friction_record_observation", "ldvh_research_consult"]) {
       assert.equal(names.has(removed), false, `${removed} 已被清理，不应再出现`);
     }
     assert.ok(names.has("ldvh_open_dashboard"), "缺少 ldvh_open_dashboard");

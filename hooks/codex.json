@@ -49,7 +49,7 @@
     ],
     "SubagentStart": [
       {
-        "matcher": "^ldvh-(pre-action-reviewer|post-work-reviewer|researcher|experience-recorder)$",
+        "matcher": "^ldvh-(post-work-reviewer|experience-recorder)$",
         "hooks": [
           {
             "type": "command",
@@ -61,7 +61,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "^ldvh-(pre-action-reviewer|post-work-reviewer|researcher|experience-recorder)$",
+        "matcher": "^ldvh-(post-work-reviewer|experience-recorder)$",
         "hooks": [
           {
             "type": "command",

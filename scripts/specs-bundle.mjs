@@ -28,6 +28,7 @@ const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const RETIRED_OPERATION_KEYS = new Set([
   "read-specification-candidates",
   "read-specification-content",
+  "research-consult",
 ]);
 
 export async function buildRecallCriteriaBundle(sourceRoot) {

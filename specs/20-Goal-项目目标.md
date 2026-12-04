@@ -39,7 +39,7 @@ Goal 对象存在、状态为 active 或 change_log 条目存在，均不能单�
 3. Goal 的字段契约（frontmatter 闭集、正文单一块固定 H2——目标陈述）；
 4. 项目收官判定（目标陈述达成且 Human 决定）与 goal 修订的核对边界；
 5. Goal 的状态闭集（active/achieved）与翻转条件；
-6. Goal 的消费点（行动前请示 / Web 呈现 / 方案收敛 / systemPrompt 注入）；
+6. Goal 的消费点（收口前复核 / Web 呈现 / 方案收敛 / systemPrompt 注入）；
 7. Goal 的受控操作（创建、更新、级联、翻转）与升级路径。
 
 ### 3.2 本文不负责
@@ -60,7 +60,7 @@ Goal 对象存在、状态为 active 或 change_log 条目存在，均不能单�
 1. 管辖项目中的单例 Goal 对象（`ldvh-base/goal.md`）；
 2. 项目收官判定与 goal 修订级联。
 
-本规范用于 Goal 的创建（项目初始化对话）、更新（陈述精化）、修订核对、状态翻转（achieved 判定）与消费（行动前请示 / Web 呈现 / 讨论 / systemPrompt）。
+本规范用于 Goal 的创建（项目初始化对话）、更新（陈述精化）、修订核对、状态翻转（achieved 判定）与消费（收口前复核 / Web 呈现 / 讨论 / systemPrompt）。
 
 ### 4.2 明确排除与证明边界
 

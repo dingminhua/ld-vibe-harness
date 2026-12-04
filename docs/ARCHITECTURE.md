@@ -23,8 +23,8 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 1. **目标规划**：Goal 承载项目长期目标陈述与达成边界。
 2. **意图记录**：Intent 承接项目跨行动要推进的事情与待决方向线。
 3. **双源召回**：每轮动手前，按预算从运行期规范源（`plugin-specs/`）与事实源（`ldvh-base/`）召回轻量候选索引并注入上下文（附常驻 Goal 锚点与同回合路径上下文增量提醒），支持按节渐进式精读。
-4. **把关请示**：统一三类提请题面格式——行动前问是否安排代理审核计划、收口前问是否安排代理复核结果（三选一）；遇到不掌握的外部信息，先查内部事实源再二选一请示是否联网调查（人主动要求时不重复请示）。
-5. **调研吸收**：主控先内查再亲自联网取证（可选派发 `ldvh-researcher` 局部辅助），输出三态结论与逐字锚点并按需沉淀 Report。
+4. **把关请示**：统一收口前把关提请题面格式——在工作完成、准备收口时按开关问是否安排代理复核结果（`代理复核 / 主控自查 / 直接推进` 三选一，支持静默执行模式）。
+5. **调研吸收**：主控先内查再按需收集外部或代码证据，输出三态结论与逐字锚点并按需沉淀 Report。
 6. **经验积累**：已验证失败机制与反复卡点有效临时规避统一沉淀为 Pitfall，由后台代理异步记录（`ldvh-experience-recorder`）。
 
 ### 1.2 四种交付方式
@@ -32,13 +32,13 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 | 交付方式 | 本仓库承载 |
 | :--- | :--- |
 | AI 工作引导 | `rules/AGENTS.md`、`skills/`、`PreInvocation` 注入文本、`agents/` |
-| 确定性工具 | `server/mcp-server.js` 暴露的 **28 个**模型可见 MCP 工具（含 `ldvh_review_receipt` 与 `ldvh_trace_intent`，另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
+| 确定性工具 | `server/mcp-server.js` 暴露的 **27 个**模型可见 MCP 工具（含 `ldvh_review_receipt` 与 `ldvh_trace_intent`，另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
 | Web 呈现 | `web/` 看板（含 5 章节帮助手册 `/help`、单页多渠道诊断与关联追踪页 `/diagnostics`、独立「自主召回预算」与「经验积累」卡片及窄宽自适应设置页 `/settings`），经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包（`< 1.5 MiB` 守卫）并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` 并支持热重载与自愈 |
 | Git 机械守护 | 受管辖仓库内的 `commit-msg` / `pre-commit` Git Gate（仅强拦触及 `ldvh-base/`、`specs/` 或 `plugin-specs/` 的受控提交；AI 发起的所有提交按温和引导统一附带 `LDVH-Provider` / `LDVH-Model` 签名） |
 
-### 1.3 四层防线
+### 1.3 三层防线
 
-主控自查 → 机械校验（受控写入、写后回读、Git Gate 终闸）→ 可选独立代理审核（动手前挑刺）→ 可选独立代理复核（收口前核证）。高风险写入（登记/取消管辖、Intent/Norm 创建与终态）始终走 Hook 验签 Human Gate（2 选项中文审批，统一题面 `LDVH Human Gate - 是否<动作>：<对象>？`）人工门禁。
+主控自查 → 机械校验（受控写入、写后回读、Git Gate 终闸）→ 可选独立代理复核（收口前核证）。高风险写入（登记/取消管辖、Intent/Norm 创建与终态）始终走 Hook 验签 Human Gate（2 选项中文审批，统一题面 `LDVH Human Gate - 是否<动作>：<对象>？`）人工门禁。
 
 ## 2. 单核多壳：哪些通用，哪些要按宿主包装
 
@@ -88,19 +88,19 @@ ldvh recall evaluate [--cases FILE --project PATH] [--json]
 
 - **完全通用**：五类事实源、Git Gate、CLI、Web 看板、MCP 工具。
 - **依赖宿主 Hook**：自主召回注入、Hook 验签 Human Gate 门禁、文件版本守卫。宿主若没有等价 Hook，这几项会降级为“靠 AI 自觉按 Skill 调用”，机械保障变弱。
-- **依赖宿主子代理**：三把关与经验记录需要宿主能派独立子代理；没有则只能由主控自查。
+- **依赖宿主子代理**：收口前复核与经验记录需要宿主能派独立子代理；没有则只能由主控自查。
 
 ## 3. 架构演进：核心保留、历史清理与机制打通
 
 ### 3.1 核心保留
 
 1. 五类事实对象（Goal、Intent、Norm、Report、Pitfall）+ CAS 并发保护 + Git Gate 终闸。
-2. 高风险写入 Hook 验签 Human Gate 门禁 + 三处把关请示。
+2. 高风险写入 Hook 验签 Human Gate 门禁 + 收口前把关请示。
 3. 经验后台代理记录通道（`ldvh-experience-recorder`）。
 
 ### 3.2 已清理的历史包袱
 
-1. 移除 `Milestone` 层级与 `Friction` 业务系统（旧仓残留目录自动忽略，待推进事项收敛至 `Intent`，反复卡点有效规避沉淀为 `Pitfall`），并精简冗余内部工具，模型可见 MCP 工具先收敛至 26 个，当前扩展为 **28 个**（新增 `ldvh_review_receipt` 与 `ldvh_trace_intent`，另含 app-only `ldvh_app_api_proxy`）。
+1. 移除 `Milestone` 层级与 `Friction` 业务系统（旧仓残留目录自动忽略，待推进事项收敛至 `Intent`，反复卡点有效规避沉淀为 `Pitfall`），并精简冗余内部工具；移除行动前审查请示与联网调查提请（`ldvh_research_consult`、`ldvh-pre-action-reviewer`、`ldvh-researcher`），模型可见 MCP 工具收敛为 **27 个**（另含 app-only `ldvh_app_api_proxy`）。
 2. 删除倒计时自动放行相关设置与文案（`reviewAskTimeoutEnabled`、`reviewAskTimeoutSeconds`），统一把关与 Human Gate 提请题面格式。
 3. Web 诊断页不再依赖旧宿主的会话压缩日志与 `zstd`，改用单页统一观测面板直读本插件事件账。
 

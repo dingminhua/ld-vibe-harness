@@ -27,7 +27,7 @@ import { recordRun } from "../lib/idle-runlog.js";
 import { withFileLock, writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { buildCaptureNotice, resolveCaptureSwitches } from "../lib/capture-notice.js";
-import { buildResearchFingerprintTask } from "../lib/research-consult.js";
+import { isProhibitedPitfallCreateAsk, PITFALL_CREATE_ASK_DENIAL_REASON } from "../lib/ask-text-guard.js";
 import { readIntentObject } from "../lib/intent-writer.js";
 import { readNormObject } from "../lib/norm-writer.js";
 
@@ -236,8 +236,8 @@ function isHumanGateAction(ldvhName, args) {
   return { gated: false, label: "" };
 }
 
-const REVIEW_ASK_QUESTION_RE = /^\s*LDVH\s*(?:行动前把关|收口前把关|联网调查)\b/;
-const REVIEW_ASK_OPTION_RE = /^(?:代理审核|主控自审|代理复核|主控自查|联网调查|不调查)$/;
+const REVIEW_ASK_QUESTION_RE = /^\s*LDVH\s*收口前把关\b/;
+const REVIEW_ASK_OPTION_RE = /^(?:代理复核|主控自查)$/;
 const CUSTOM_GATE_CONFIRM_Q_RE = /(?:是否|确认|同意|批准|放行|请示)/;
 const CUSTOM_GATE_CONFIRM_OPT_RE = /^(?:\(Recommended\)\s*)?(?:(?:确认|同意|批准|立即)(?:受控)?(?:创建|新建|写入|落实|结项|废弃|终结|退役|登记|注册|取消|注销|执行)|(?:确认|同意|批准)(?:该|此|本)?(?:意图|Intent|规范|Norm|操作|提案)?$)/i;
 const CUSTOM_GATE_TARGET_PAIRS = [
@@ -248,7 +248,7 @@ const CUSTOM_GATE_TARGET_PAIRS = [
 
 /**
  * 识别模型在触发 Hook 门禁前提前自造（或擅自改写）的 Human Gate 动作确认弹窗，避免触发 2 次重复请示。
- * 严格放行三把关/联网征询弹窗及普通业务澄清、方案二选一提问。
+ * 严格放行收口前把关征询弹窗及普通业务澄清、方案二选一提问。
  */
 export function isCustomHumanGateAsk(questionObj) {
   const qText = typeof questionObj?.question === "string" ? questionObj.question.trim() : "";
@@ -402,13 +402,9 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
 }
 
 function buildReviewSwitchHint(settings) {
-  const active = [];
-  if (settings.preAction) active.push("行动前审查");
-  if (settings.postWork) active.push("收口前复核");
-  if (settings.researchConsult) active.push("遇难题联网调查提请");
-  if (active.length === 0) return "";
-  const mode = settings.silentRun ? "静默执行（仅作用于前两处直接给派发模板；第三处联网调查始终征询）" : "征询模式（经 ldvh_review_ask / ask_question 请示）";
-  return `【LDVH 把关请示开关】已开启：${active.join("、")}｜模式：${mode}。`;
+  if (!settings.postWork) return "";
+  const mode = settings.silentRun ? "静默执行（直接给派发模板）" : "征询模式（经 ldvh_review_ask / ask_question 请示）";
+  return `【LDVH 把关请示开关】已开启：收口前复核｜模式：${mode}。`;
 }
 
 function buildAssistSwitchHint(settings) {
@@ -637,15 +633,11 @@ function extractSubagentIdFromTranscript(events, afterStepIndex = null) {
 
 function extractAskAnswerFromTranscript(events, afterStepIndex = null) {
   const candidateLabels = [
-    "代理审核",
-    "主控自审",
     "代理复核",
     "主控自查",
     "直接推进",
     "安排代理",
     "跳过，直接推进",
-    "联网调查",
-    "不调查",
   ];
   const labelSet = new Set(candidateLabels);
   const pickSelected = (raw) => {
@@ -708,6 +700,30 @@ function isInsideProtectedHookState(targetPath, cwd, dataPath) {
   return false;
 }
 
+const EXPLICIT_CHAT_REJECTION_RE = /^(?:取消|拒绝|不同意|不要|不用|算了|停止|终止|不执行|不创建|不修改|不写入|不登记|不取消|拒绝取消|cancel|reject|deny|abort|stop|no|nope)(?:[！!。.,，\s]|$)/i;
+
+function isExplicitChatRejection(text) {
+  const trimmed = String(text ?? "").trim();
+  if (trimmed.length === 0) return false;
+  return EXPLICIT_CHAT_REJECTION_RE.test(trimmed);
+}
+
+function extractTranscriptUserReply(events, afterStepIndex = null) {
+  for (let i = (events?.length ?? 0) - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (!ev || typeof ev !== "object") continue;
+    if (afterStepIndex !== null && (typeof ev?.step_index !== "number" || ev.step_index <= afterStepIndex)) {
+      continue;
+    }
+    if (ev.type !== "USER_INPUT" && ev.role !== "user") continue;
+    const raw = ev.content ?? ev.text ?? ev.userInput ?? ev.message ?? "";
+    const text = typeof raw === "string" ? raw.trim() : "";
+    if (text.length === 0) continue;
+    return isExplicitChatRejection(text) ? "rejected" : "replied";
+  }
+  return null;
+}
+
 function pruneExpiredHumanGateState(raw, now = Date.now()) {
   const pending = raw?.pending && typeof raw.pending === "object" && Number(raw.pending.expiresAt) > now
     ? raw.pending
@@ -715,7 +731,17 @@ function pruneExpiredHumanGateState(raw, now = Date.now()) {
   const grant = raw?.grant && typeof raw.grant === "object" && Number(raw.grant.expiresAt) > now
     ? raw.grant
     : null;
-  return { pending, grant };
+  const lastInput = raw?.lastInput
+    && typeof raw.lastInput === "object"
+    && typeof raw.lastInput.hash === "string"
+    && Number(raw.lastInput.expiresAt) > now
+    ? raw.lastInput
+    : null;
+  return {
+    pending,
+    grant,
+    ...(lastInput === null ? {} : { lastInput }),
+  };
 }
 
 async function readHumanGateState(dataPath, conversationId) {
@@ -737,7 +763,11 @@ async function mutateHumanGateState(dataPath, conversationId, mutator) {
     } catch {
       current = { pending: null, grant: null };
     }
-    const next = pruneExpiredHumanGateState(await mutator(current));
+    const rawNext = await mutator(current);
+    const merged = rawNext && typeof rawNext === "object" && !Object.hasOwn(rawNext, "lastInput") && current.lastInput
+      ? { ...rawNext, lastInput: current.lastInput }
+      : rawNext;
+    const next = pruneExpiredHumanGateState(merged);
     await writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
     return next;
   }, { timeoutMs: 3000, staleMs: 5000 });
@@ -982,17 +1012,12 @@ export function createHookEngine(options = {}) {
     const answerLabel = extractAskAnswerFromTranscript(events, pending.afterStepIndex ?? null);
     if (!answerLabel) return false;
     let answer = null;
-    if (pending.point === REVIEW_ASK_POINTS.RESEARCH) {
-      if (answerLabel === "联网调查") answer = REVIEW_ASK_ANSWERS.REVIEW;
-      else if (answerLabel === "不调查") answer = REVIEW_ASK_ANSWERS.SKIP;
-    } else {
-      if (answerLabel === "代理审核" || answerLabel === "代理复核" || answerLabel === "安排代理") {
-        answer = REVIEW_ASK_ANSWERS.REVIEW;
-      } else if (answerLabel === "主控自审" || answerLabel === "主控自查") {
-        answer = REVIEW_ASK_ANSWERS.SELF;
-      } else if (answerLabel === "直接推进" || answerLabel === "跳过，直接推进") {
-        answer = REVIEW_ASK_ANSWERS.SKIP;
-      }
+    if (answerLabel === "代理复核" || answerLabel === "安排代理") {
+      answer = REVIEW_ASK_ANSWERS.REVIEW;
+    } else if (answerLabel === "主控自查") {
+      answer = REVIEW_ASK_ANSWERS.SELF;
+    } else if (answerLabel === "直接推进" || answerLabel === "跳过，直接推进") {
+      answer = REVIEW_ASK_ANSWERS.SKIP;
     }
     if (answer !== null) {
       const scopeKey = `session:${conversationId}${cwd ? `|cwd:${cwd}` : ""}`;
@@ -1001,7 +1026,6 @@ export function createHookEngine(options = {}) {
         point: pending.point,
         task: pending.task,
         scope: scopeKey,
-        candidate_summary: pending.candidate_summary,
         conclusion_summary: pending.conclusion_summary,
       });
       await recordReviewAskDecision(dataPath, {
@@ -1078,6 +1102,47 @@ export function createHookEngine(options = {}) {
     const lastUserInput = typeof payload.lastUserInput === "string" ? payload.lastUserInput : "";
     if (typeof payload.transcriptPath === "string" && payload.transcriptPath.length > 0) {
       await settlePendingReviewAsk(conversationId, cwd, payload.transcriptPath).catch(() => {});
+    }
+    const trimmedInput = lastUserInput.trim();
+    if (trimmedInput.length > 0) {
+      const rawInputHash = sha256Text(trimmedInput);
+      try {
+        const currentGate = await readHumanGateState(dataPath, conversationId);
+        const needUpdateLastInput = currentGate.lastInput?.hash !== rawInputHash;
+        const needMarkReply = Boolean(
+          currentGate.pending
+          && currentGate.pending.originInputHash !== rawInputHash
+          && currentGate.pending.humanRepliedInChat !== true,
+        );
+        if (needUpdateLastInput || needMarkReply) {
+          const now = Date.now();
+          await mutateHumanGateState(dataPath, conversationId, (st) => {
+            const nextLastInput = { hash: rawInputHash, at: now, expiresAt: now + HUMAN_GATE_TTL_MS };
+            if (st.pending && st.pending.originInputHash !== rawInputHash) {
+              if (isExplicitChatRejection(trimmedInput)) {
+                return { pending: null, grant: null, lastInput: nextLastInput };
+              }
+              return {
+                pending: {
+                  ...st.pending,
+                  humanRepliedInChat: true,
+                  repliedAt: now,
+                  replyInputHash: rawInputHash,
+                },
+                grant: st.grant,
+                lastInput: nextLastInput,
+              };
+            }
+            return {
+              pending: st.pending,
+              grant: st.grant,
+              lastInput: nextLastInput,
+            };
+          });
+        }
+      } catch {
+        // 状态更新失败不阻断 PreInvocation
+      }
     }
     const scope = await resolveGovernanceScope(dataPath, cwd);
 
@@ -1512,15 +1577,75 @@ export function createHookEngine(options = {}) {
             };
           }
         }
-        const reuseVerifiedPending = currentGateState.pending
+        if (
+          !isSubagent
+          && toolArgs.human_confirmed === true
+          && currentGateState.pending
           && currentGateState.pending.fingerprint === gate.fingerprint
-          && currentGateState.pending.askVerified === true;
+        ) {
+          let transcriptReply = null;
+          if (transcriptPath) {
+            const eventsForReply = await readJsonLinesTail(transcriptPath);
+            transcriptReply = extractTranscriptUserReply(
+              eventsForReply,
+              currentGateState.pending.afterStepIndex ?? null,
+            );
+            if (transcriptReply === "rejected") {
+              await mutateHumanGateState(dataPath, conversationId, () => ({
+                pending: null,
+                grant: null,
+              }));
+              return {
+                decision: "deny",
+                _humanGateEvent: true,
+                reason: `LDVH Human Gate：Human 已在对话中明确拒绝，已终止执行「${gate.label}」。`,
+              };
+            }
+          }
+          const pendingEntry = currentGateState.pending;
+          const textFallbackApproved = pendingEntry.humanRepliedInChat === true
+            || transcriptReply === "replied"
+            || (pendingEntry.channelMode === "text_fallback" && !pendingEntry.originInputHash);
+          if (textFallbackApproved) {
+            const now = Date.now();
+            await mutateHumanGateState(dataPath, conversationId, () => ({
+              pending: null,
+              grant: {
+                fingerprint: gate.fingerprint,
+                ldvhName: gate.ldvhName,
+                action: gate.action,
+                title: gate.title,
+                channel: "chat_text_fallback",
+                grantedAt: now,
+                expiresAt: now + HUMAN_GATE_TTL_MS,
+              },
+            }));
+            trustedCtx.humanApprovedViaHook = true;
+            trustedCtx.humanGateFingerprint = gate.fingerprint;
+            return {
+              decision: "allow",
+              overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
+            };
+          }
+        }
+        const samePending = Boolean(
+          currentGateState.pending && currentGateState.pending.fingerprint === gate.fingerprint,
+        );
+        const reuseVerifiedPending = samePending && currentGateState.pending.askVerified === true;
         const events = !reuseVerifiedPending && transcriptPath
           ? await readJsonLinesTail(transcriptPath)
           : [];
-        const afterStepIndex = reuseVerifiedPending
+        const afterStepIndex = samePending
           ? (currentGateState.pending.afterStepIndex ?? null)
           : (transcriptPath ? latestStepIndexFromTranscript(events) : null);
+        const originInputHash = samePending
+          ? (currentGateState.pending.originInputHash ?? null)
+          : (currentGateState.lastInput?.hash ?? null);
+        const channelMode = samePending
+          ? (currentGateState.pending.channelMode ?? (transcriptPath ? "dialog" : "text_fallback"))
+          : (transcriptPath ? "dialog" : "text_fallback");
+        const askFailed = samePending && currentGateState.pending.askFailed === true;
+        const humanRepliedInChat = samePending && currentGateState.pending.humanRepliedInChat === true;
         const now = Date.now();
         await mutateHumanGateState(dataPath, conversationId, () => ({
           pending: {
@@ -1532,6 +1657,16 @@ export function createHookEngine(options = {}) {
             question: gate.question,
             options: gate.options,
             afterStepIndex,
+            originInputHash,
+            channelMode,
+            askFailed,
+            humanRepliedInChat,
+            ...(samePending && currentGateState.pending.repliedAt
+              ? { repliedAt: currentGateState.pending.repliedAt }
+              : {}),
+            ...(samePending && currentGateState.pending.replyInputHash
+              ? { replyInputHash: currentGateState.pending.replyInputHash }
+              : {}),
             askVerified: reuseVerifiedPending === true,
             ...(reuseVerifiedPending && currentGateState.pending.askVerifiedAt
               ? { askVerifiedAt: currentGateState.pending.askVerifiedAt }
@@ -1541,15 +1676,19 @@ export function createHookEngine(options = {}) {
           },
           grant: null,
         }));
+        const inTextFallbackMode = !transcriptPath || askFailed === true;
         return {
           decision: "deny",
           _humanGateEvent: true,
           reason: [
-            `LDVH Human Gate：该操作需先向 Human 呈报依据并通过 ask_question 取得确认。`,
+            inTextFallbackMode
+              ? "LDVH Human Gate：当前会话已进入无弹窗文字确认模式，请先在正文向 Human 呈报完整依据。"
+              : "LDVH Human Gate：该操作需先向 Human 呈报依据并通过 ask_question 取得确认。",
             `待确认对象与动作：${gate.label}`,
             `请先在正文向 Human 呈报完整依据，再原样使用以下参数调用 ask_question（必须保留对象标题且仅提供 2 个选项）：`,
             `- questions: ${JSON.stringify([{ question: gate.question, options: gate.options }])}`,
             `取得「${HUMAN_GATE_APPROVE_OPTION}」后直接重试本次工具调用，Hook 将自动放行；若写入因校验失败被拒，修正参数后直接重试即可，无需重复请示（写入成功后授权自动失效）。`,
+            `若当前处于侧边聊天等无 ask_question 弹窗通道（或弹窗调用报错），请先在正文完整呈报上述依据并结束本回合，待 Human 在对话中明确文字回复同意后，携带 human_confirmed: true 重试本次工具调用。`,
           ].join("\n"),
         };
       }
@@ -1572,6 +1711,9 @@ export function createHookEngine(options = {}) {
         }
         if (typeof q.question !== "string" || q.question.trim().length === 0) {
           return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题缺少非空 question 标题` };
+        }
+        if (isProhibitedPitfallCreateAsk(q)) {
+          return { decision: "deny", reason: PITFALL_CREATE_ASK_DENIAL_REASON };
         }
       }
       const gateState = await readHumanGateState(dataPath, conversationId);
@@ -1704,12 +1846,22 @@ export function createHookEngine(options = {}) {
     const transcriptPath = typeof payload.transcriptPath === "string" ? payload.transcriptPath : null;
     const entry = getTurnEntry(conversationId);
 
-    if (typeof payload.error === "string" && payload.error.trim().length > 0) {
+    const hasPayloadError = (typeof payload.error === "string" && payload.error.trim().length > 0) || Boolean(payload.error);
+    if (hasPayloadError) {
       entry.errorSignals += 1;
-      return {};
-    }
-    if (payload.error) {
-      entry.errorSignals += 1;
+      if (rawName === "ask_question") {
+        await mutateHumanGateState(dataPath, conversationId, (st) => {
+          if (!st.pending) return st;
+          return {
+            pending: {
+              ...st.pending,
+              channelMode: "text_fallback",
+              askFailed: true,
+            },
+            grant: st.grant,
+          };
+        }).catch(() => {});
+      }
       return {};
     }
 
@@ -1823,32 +1975,21 @@ export function createHookEngine(options = {}) {
     if (unwrapped?.ldvhName === "ldvh_pitfall_arm_delegate" || unwrapped?.ldvhName === "ldvh_pitfall_write") {
       entry.calledExperienceAction = true;
     }
-    if (unwrapped && (unwrapped.ldvhName === "ldvh_review_ask" || unwrapped.ldvhName === "ldvh_research_consult")) {
-      const { ldvhName, toolArgs } = unwrapped;
-      if (ldvhName === "ldvh_review_ask" && toolArgs.point === REVIEW_ASK_POINTS.POST_WORK) {
-        entry.calledPostWorkAsk = true;
+    if (unwrapped && unwrapped.ldvhName === "ldvh_review_ask") {
+      const { toolArgs } = unwrapped;
+      if (toolArgs.point !== REVIEW_ASK_POINTS.POST_WORK) {
+        return {};
       }
-      if (toolArgs.human_requested === true || (typeof toolArgs.record_decision === "string" && toolArgs.record_decision.length > 0)) {
+      entry.calledPostWorkAsk = true;
+      if (typeof toolArgs.record_decision === "string" && toolArgs.record_decision.length > 0) {
         await clearPendingAsk(conversationId);
         return {};
       }
-      const point = ldvhName === "ldvh_research_consult" || toolArgs.point === REVIEW_ASK_POINTS.RESEARCH
-        ? REVIEW_ASK_POINTS.RESEARCH
-        : (toolArgs.point === REVIEW_ASK_POINTS.POST_WORK ? REVIEW_ASK_POINTS.POST_WORK : REVIEW_ASK_POINTS.PRE_ACTION);
-      const task = point === REVIEW_ASK_POINTS.RESEARCH
-        ? buildResearchFingerprintTask({
-          need: toolArgs.need,
-          purpose: toolArgs.purpose,
-          scope: toolArgs.scope,
-          keywords: toolArgs.keywords,
-        })
-        : (toolArgs.task ?? "");
       const events = transcriptPath ? await readJsonLinesTail(transcriptPath) : [];
       const afterStepIndex = transcriptPath ? latestStepIndexFromTranscript(events) : null;
       await writePendingAsk(conversationId, {
-        point,
-        task,
-        candidate_summary: toolArgs.candidate_summary,
+        point: REVIEW_ASK_POINTS.POST_WORK,
+        task: toolArgs.task ?? "",
         conclusion_summary: toolArgs.conclusion_summary,
         fingerprint: payload?.toolResult?.fingerprint ?? null,
         afterStepIndex,
@@ -1967,7 +2108,7 @@ export function createHookEngine(options = {}) {
     }
     if (captureSwitches.experienceEnabled && entry.hadFailureThenEdit && !entry.calledExperienceAction) {
       reminders.push(
-        "本回合经历了报错/拦截并随后修改了文件，请完成当场经验自查：主控不自行查重或落笔，若有可回指的失败机制材料，请调用 `ldvh_pitfall_arm_delegate` 授权并后台派发 `ldvh-experience-recorder`（派完即撒手）；若无则简述跳过原因。",
+        "本回合经历了报错/拦截并随后修改了文件，请完成当场经验自查：主控不自行查重或落笔，若有可回指的失败机制材料，**免事前询问 Human（严禁弹窗或文字反问是否沉淀），直接授权并后台派发**：请调用 `ldvh_pitfall_arm_delegate` 授权并后台派发 `ldvh-experience-recorder`（派完即撒手）；若无则简述跳过原因。",
       );
     }
 

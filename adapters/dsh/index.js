@@ -34,9 +34,7 @@ const DEFAULT_CONFIG = Object.freeze({
   showInConversationTab: true,
   showInSidebarTab: true,
   injectionBudgetTier: 10,
-  preActionReviewAskEnabled: false,
   postWorkReviewAskEnabled: false,
-  researchConsultAskEnabled: false,
   reviewAskSilentRunEnabled: false,
   experienceAccumulationEnabled: true,
   reviewAskTimeoutEnabled: false,
@@ -54,9 +52,7 @@ export async function createConfigSchema() {
       showInConversationTab: volatile(z.boolean().default(true)),
       showInSidebarTab: volatile(z.boolean().default(true)),
       injectionBudgetTier: volatile(z.number().min(10).max(50).step(10).default(10)),
-      preActionReviewAskEnabled: volatile(z.boolean().default(false)),
       postWorkReviewAskEnabled: volatile(z.boolean().default(false)),
-      researchConsultAskEnabled: volatile(z.boolean().default(false)),
       reviewAskSilentRunEnabled: volatile(z.boolean().default(false)),
       experienceAccumulationEnabled: volatile(z.boolean().default(true)),
       reviewAskTimeoutEnabled: volatile(z.boolean().default(false)),
@@ -85,9 +81,7 @@ const BOOLEAN_SETTING_KEYS = new Set([
   "webEnabled",
   "showInConversationTab",
   "showInSidebarTab",
-  "preActionReviewAskEnabled",
   "postWorkReviewAskEnabled",
-  "researchConsultAskEnabled",
   "reviewAskSilentRunEnabled",
   "experienceAccumulationEnabled",
   "reviewAskTimeoutEnabled",
@@ -171,20 +165,31 @@ export function apply(ctx, config = {}) {
       async execute(args, exec) {
         const header = exec?.agent?.session?.header;
         const startedAt = Date.now();
-        const record = (status, value) => appendGateEvent(dataPath, {
-          tool: descriptor.name,
-          status,
-          sessionId: header?.id ?? exec?.agent?.session?.id,
-          cwd: header?.cwd,
-          source: "dsh",
-          durationMs: Date.now() - startedAt,
-          ...toolEventReferences(header, value),
-        });
+        const record = (status, value, errorDetail) => {
+          const gaps = Array.isArray(value?.envelope?.gaps) ? value.envelope.gaps : [];
+          const codes = status === "execution_error"
+            ? ["execution_error"]
+            : gaps.slice(0, 3).map((g) => (typeof g === "string" ? g.split(":")[0] : "gap"));
+          const detail = status === "execution_error"
+            ? String(errorDetail ?? "")
+            : (gaps.length > 0 ? String(typeof gaps[0] === "string" ? gaps[0] : JSON.stringify(gaps[0])) : "");
+          return appendGateEvent(dataPath, {
+            tool: descriptor.name,
+            status,
+            codes,
+            detail,
+            sessionId: header?.id ?? exec?.agent?.session?.id,
+            cwd: header?.cwd,
+            source: "dsh",
+            durationMs: Date.now() - startedAt,
+            ...toolEventReferences(header, value),
+          });
+        };
         let outcome;
         try {
           outcome = await descriptor.execute(args, exec);
         } catch (error) {
-          await record("execution_error");
+          await record("execution_error", undefined, error?.message ?? error);
           throw error;
         }
         await record(outcome?.envelope?.outcome ?? "completed", outcome);

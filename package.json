@@ -2,7 +2,7 @@
   "name": "ld-vibe-harness",
   "displayName": "LD Vibe Harness (LDVH)",
   "version": "0.4.0",
-  "description": "LD Vibe Harness（LDVH）把 AI 编程中的目标、意图、项目规范、报告与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；每次动手前按预算只注入轻量候选索引（不灌全文、按需精读），高风险写入强制 Human 确认，复杂任务可派零上下文子代理审方案、核结果与异步沉淀经验，遇外部难题先内查再请示联网取证，提交由 Git Gate 机械校验并附会话签名，配本地/远程 Web 看板，跨 Antigravity / Codex / DSH 共享 ~/.ldvh。",
+  "description": "LD Vibe Harness（LDVH）把 AI 编程中的目标、意图、项目规范、报告与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；每次动手前按预算只注入轻量候选索引（不灌全文、按需精读），高风险写入强制 Human 确认，复杂任务可派零上下文子代理在收口前核结果并异步沉淀经验，提交由 Git Gate 机械校验并附会话签名，配本地/远程 Web 看板，跨 Antigravity / Codex / DSH 共享 ~/.ldvh。",
   "keywords": [
     "ldvh",
     "ld-vibe-harness",

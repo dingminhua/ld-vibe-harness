@@ -1,11 +1,12 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import { CODEX_LDVH_AGENTS } from "../../lib/codex-agent-roles.js";
 import { writeFileAtomic } from "../../lib/atomic-write.js";
 import { pathKind } from "../_fs.js";
 
 const COMMENT = "# Managed by LDVH";
+const OBSOLETE_CODEX_AGENTS = Object.freeze(["ldvh-pre-action-reviewer", "ldvh-researcher"]);
 
 export async function prepareAgentProfiles(repoRoot, home) {
   const profiles = [];
@@ -38,5 +39,16 @@ export async function prepareAgentProfiles(repoRoot, home) {
 export async function syncAgentProfiles(profiles) {
   for (const profile of profiles) {
     if (profile.changed) await writeFileAtomic(profile.target, profile.text);
+  }
+  if (profiles.length > 0) {
+    const agentsDir = dirname(profiles[0].target);
+    for (const name of OBSOLETE_CODEX_AGENTS) {
+      const target = join(agentsDir, `${name}.toml`);
+      if ((await pathKind(target)) !== "file") continue;
+      const existing = await readFile(target, "utf8").catch(() => "");
+      if (existing.split(/\r?\n/, 1)[0] === COMMENT) {
+        await rm(target, { force: true });
+      }
+    }
   }
 }

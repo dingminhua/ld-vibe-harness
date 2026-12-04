@@ -87,9 +87,7 @@ test("hooks.json 合法且全部脚本与子代理文件真实存在", async () 
     await access(join(REPO_ROOT, m[1]));
   }
   for (const agentFile of [
-    "ldvh-pre-action-reviewer.md",
     "ldvh-post-work-reviewer.md",
-    "ldvh-researcher.md",
     "ldvh-experience-recorder.md",
   ]) {
     await access(join(REPO_ROOT, "agents", agentFile));
@@ -162,7 +160,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       assert.equal(unauth.status, 401);
 
       // 3) PreInvocation 热路径：首次注入召回 + Norm 目录，同回合相同输入去重，新输入重新注入
-      await writePluginSettings(dataPath, { preActionReviewAskEnabled: true });
+      await writePluginSettings(dataPath, { postWorkReviewAskEnabled: true });
       const inv1 = await runHookScript(
         "hooks/pre-invocation.mjs",
         {
@@ -176,7 +174,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       const inv1Text = inv1.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
       assert.match(inv1Text, /【双源召回/);
       assert.match(inv1Text, /【事实规范目录/);
-      assert.match(inv1Text, /行动前审查/);
+      assert.match(inv1Text, /收口前复核/);
 
       const invDup = await runHookScript(
         "hooks/pre-invocation.mjs",
@@ -440,7 +438,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         {
           conversationId: "conv-hot",
           cwd: governedDir,
-          toolCall: { name: "ldvh_review_ask", args: { point: "pre-action", task: "修改核心方案" } },
+          toolCall: { name: "ldvh_review_ask", args: { point: "post-work", task: "修改核心方案" } },
         },
         env,
       );
@@ -455,7 +453,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         env,
       );
       const expectedFp = reviewAskFingerprint({
-        point: "pre-action",
+        point: "post-work",
         task: "修改核心方案",
         scope: `session:conv-hot|cwd:${governedDir}`,
       });
@@ -463,10 +461,9 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       assert.equal(recordedAsk.ok, true);
       assert.equal(recordedAsk.value?.answer, "review");
 
-      // 8b) 新三选一标签（代理审核 / 主控自审 / 主控自查 / 直接推进）及多选项回显优先取结构化 selected
+      // 8b) 新三选一标签（代理复核 / 主控自查 / 直接推进）及多选项回显优先取结构化 selected
       for (const [point, selectedLabel, expectedAnswer] of [
-        ["pre-action", "代理审核", "review"],
-        ["pre-action", "主控自审", "self-review"],
+        ["post-work", "代理复核", "review"],
         ["post-work", "主控自查", "self-review"],
         ["post-work", "直接推进", "skip"],
       ]) {
@@ -476,7 +473,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
           `${JSON.stringify({
             type: "tool_result",
             name: "ask_question",
-            options: ["代理审核", "主控自审", "直接推进"],
+            options: ["代理复核", "主控自查", "直接推进"],
             selected: selectedLabel,
           })}\n`,
           "utf8",
@@ -509,128 +506,6 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         assert.equal(rec.ok, true);
         assert.equal(rec.value?.answer, expectedAnswer, `${selectedLabel} 应记录为 ${expectedAnswer}`);
       }
-
-      // 8c) 第三处 point=research：二选一「联网调查 / 不调查」与 buildResearchFingerprintTask 同源指纹、human_requested/record_decision 不挂起、禁写 self-review
-      const { buildResearchFingerprintTask } = await import("../lib/research-consult.js");
-      for (const [selectedLabel, expectedAnswer] of [
-        ["联网调查", "review"],
-        ["不调查", "skip"],
-      ]) {
-        const researchArgs = {
-          point: "research",
-          need: `查 ${selectedLabel} 规范`,
-          purpose: "决定实现方案",
-          scope: "v2",
-          keywords: ["ldvh", selectedLabel],
-        };
-        await writeFile(
-          transcriptPath,
-          `${JSON.stringify({
-            type: "tool_result",
-            name: "ask_question",
-            options: ["联网调查", "不调查"],
-            selected: selectedLabel,
-          })}\n`,
-          "utf8",
-        );
-        await runHookScript(
-          "hooks/post-tool-use.mjs",
-          {
-            conversationId: "conv-hot",
-            cwd: governedDir,
-            toolCall: { name: "ldvh_review_ask", args: researchArgs },
-          },
-          env,
-        );
-        await runHookScript(
-          "hooks/post-tool-use.mjs",
-          {
-            conversationId: "conv-hot",
-            cwd: governedDir,
-            transcriptPath,
-            toolCall: { name: "ask_question", args: {} },
-          },
-          env,
-        );
-        const fp = reviewAskFingerprint({
-          point: "research",
-          task: buildResearchFingerprintTask(researchArgs),
-          scope: `session:conv-hot|cwd:${governedDir}`,
-        });
-        const rec = await findReviewAskDecision(dataPath, fp);
-        assert.equal(rec.ok, true);
-        assert.equal(rec.value?.answer, expectedAnswer, `第三处选择 ${selectedLabel} 应记为 ${expectedAnswer}`);
-      }
-
-      // human_requested=true 与 record_decision 均不得写入 pendingAsks（后续 ask_question 不得误写账本）
-      for (const extraArg of [{ human_requested: true }, { record_decision: "research" }]) {
-        const needText = `免挂起验证-${Object.keys(extraArg)[0]}`;
-        await writeFile(
-          transcriptPath,
-          `${JSON.stringify({ type: "tool_result", name: "ask_question", selected: "联网调查" })}\n`,
-          "utf8",
-        );
-        await runHookScript(
-          "hooks/post-tool-use.mjs",
-          {
-            conversationId: "conv-hot",
-            cwd: governedDir,
-            toolCall: { name: "ldvh_review_ask", args: { point: "research", need: needText, ...extraArg } },
-          },
-          env,
-        );
-        await runHookScript(
-          "hooks/post-tool-use.mjs",
-          {
-            conversationId: "conv-hot",
-            cwd: governedDir,
-            transcriptPath,
-            toolCall: { name: "ask_question", args: {} },
-          },
-          env,
-        );
-        const fpSkip = reviewAskFingerprint({
-          point: "research",
-          task: buildResearchFingerprintTask({ need: needText }),
-          scope: `session:conv-hot|cwd:${governedDir}`,
-        });
-        const recSkip = await findReviewAskDecision(dataPath, fpSkip);
-        assert.equal(recSkip.ok, true);
-        assert.equal(recSkip.value, null, `${needText} 不应挂起 pendingAsks 或误写账本`);
-      }
-
-      // 第三处遇到非「联网调查 / 不调查」标签（如误回「主控自审」）绝不写入 self-review
-      await writeFile(
-        transcriptPath,
-        `${JSON.stringify({ type: "tool_result", name: "ask_question", selected: "主控自审" })}\n`,
-        "utf8",
-      );
-      await runHookScript(
-        "hooks/post-tool-use.mjs",
-        {
-          conversationId: "conv-hot",
-          cwd: governedDir,
-          toolCall: { name: "ldvh_review_ask", args: { point: "research", need: "禁self验证" } },
-        },
-        env,
-      );
-      await runHookScript(
-        "hooks/post-tool-use.mjs",
-        {
-          conversationId: "conv-hot",
-          cwd: governedDir,
-          transcriptPath,
-          toolCall: { name: "ask_question", args: {} },
-        },
-        env,
-      );
-      const fpNoSelf = reviewAskFingerprint({
-        point: "research",
-        task: buildResearchFingerprintTask({ need: "禁self验证" }),
-        scope: `session:conv-hot|cwd:${governedDir}`,
-      });
-      const recNoSelf = await findReviewAskDecision(dataPath, fpNoSelf);
-      assert.equal(recNoSelf.value, null, "第三处绝不能把非二选一标签写入 self-review");
 
       // 9) Stop 钩子写入运行日志并放行
       const stopRes = await runHookScript(
@@ -918,7 +793,7 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
         args: {
           ServerName: "ldvh_ldvh",
           ToolName: "ldvh_review_ask",
-          Arguments: { point: "pre-action", task: "懒加载审查任务" },
+          Arguments: { point: "post-work", task: "懒加载复核任务" },
         },
       },
     });
@@ -928,8 +803,8 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
       toolCall: { name: "ask_question", args: {} },
     });
     const fp = reviewAskFingerprint({
-      point: "pre-action",
-      task: "懒加载审查任务",
+      point: "post-work",
+      task: "懒加载复核任务",
       scope: `session:conv-lazy|cwd:${governedDir}`,
     });
     const found = await findReviewAskDecision(dataPath, fp);
@@ -1623,7 +1498,7 @@ test("把关请示回归：绝不误把 PLANNER_RESPONSE 选项当作回答，�
     const conv = "conv-review-lag";
     const base = { conversationId: conv, cwd: governedDir, transcriptPath, modelName: "gemini-4-hydrogen-medium" };
 
-    // 1) 发起 ldvh_review_ask，此时 transcript 只有模型自己发出的选项（包含 代理审核）
+    // 1) 发起 ldvh_review_ask，此时 transcript 只有模型自己发出的选项（包含 代理复核）
     await writeFile(
       transcriptPath,
       [
@@ -1631,7 +1506,7 @@ test("把关请示回归：绝不误把 PLANNER_RESPONSE 选项当作回答，�
           step_index: 20,
           type: "PLANNER_RESPONSE",
           status: "DONE",
-          tool_calls: [{ name: "ask_question", args: { questions: [{ options: ["代理审核", "主控自审", "直接推进"] }] } }],
+          tool_calls: [{ name: "ask_question", args: { questions: [{ options: ["代理复核", "主控自查", "直接推进"] }] } }],
         }),
       ].join("\n") + "\n",
       "utf8",
@@ -1640,12 +1515,12 @@ test("把关请示回归：绝不误把 PLANNER_RESPONSE 选项当作回答，�
       ...base,
       toolCall: {
         name: "ldvh_review_ask",
-        args: { point: "pre-action", task: "回归测试任务", candidate_summary: "验证不会误匹配 options" },
+        args: { point: "post-work", task: "回归测试任务", conclusion_summary: "验证不会误匹配 options" },
       },
       toolResult: { fingerprint: "fp-review-lag-1" },
     });
 
-    // 2) PostToolUse(ask_question) 触发时，A1 尚未刷盘：不得误把 PLANNER_RESPONSE 中的“代理审核”写入账本
+    // 2) PostToolUse(ask_question) 触发时，A1 尚未刷盘：不得误把 PLANNER_RESPONSE 中的“代理复核”写入账本
     await engine.handlePostToolUse({ ...base, toolCall: { name: "ask_question", args: {} } });
     const premature = await findReviewAskDecision(dataPath, "fp-review-lag-1");
     assert.equal(premature.value, null, "不得误把 PLANNER_RESPONSE 选项当作用户选择");
@@ -1658,7 +1533,7 @@ test("把关请示回归：绝不误把 PLANNER_RESPONSE 选项当作回答，�
           step_index: 20,
           type: "PLANNER_RESPONSE",
           status: "DONE",
-          tool_calls: [{ name: "ask_question", args: { questions: [{ options: ["代理审核", "主控自审", "直接推进"] }] } }],
+          tool_calls: [{ name: "ask_question", args: { questions: [{ options: ["代理复核", "主控自查", "直接推进"] }] } }],
         }),
         JSON.stringify({ step_index: 21, type: "GENERIC", status: "DONE", content: "Created At: x\nA1: 直接推进" }),
       ].join("\n") + "\n",
@@ -1737,7 +1612,7 @@ test("子代理冷启动持久化与 experienceArming 跨进程重载：识别�
   }
 });
 
-test("Human Gate 防重复请示：禁止提前自造确认弹窗，且不误伤三把关与普通澄清提问", async () => {
+test("Human Gate 防重复请示：禁止提前自造确认弹窗，且不误伤收口前把关与普通澄清提问", async () => {
   const { sandbox, governedDir, engine } = await makeGovernedSandbox("ldvh-hgate-nodup-");
   try {
     const base = { conversationId: "conv-nodup", cwd: governedDir, modelName: "gemini-4-hydrogen-high" };
@@ -1808,12 +1683,12 @@ test("Human Gate 防重复请示：禁止提前自造确认弹窗，且不误伤
     assert.equal(alteredPendingAsk.decision, "deny");
     assert.match(alteredPendingAsk.reason, /options 必须恰好为/);
 
-    // 4) 零误伤白名单：三把关弹窗、业务参数澄清、方案二选一、非门禁对象确认均放行
+    // 4) 零误伤白名单：收口前把关弹窗、业务参数澄清、方案二选一、非门禁对象确认均放行
     const cleanConv = { conversationId: "conv-nodup-allow", cwd: governedDir, modelName: "gemini-4-hydrogen-high" };
     const allowedQuestions = [
       {
-        question: "LDVH 行动前把关 - 是否审核方案：创建 Intent 并更新 Norm？（计划：创建一条意图）",
-        options: ["代理审核", "主控自审", "直接推进"],
+        question: "LDVH 收口前把关 - 是否复核结果：创建 Intent 并更新 Norm？（结论：已完成创建并跑通验证）",
+        options: ["代理复核", "主控自查", "直接推进"],
       },
       {
         question: "创建这条 Intent 时，优先级你希望定为 P1 还是 P2？",
@@ -1834,6 +1709,252 @@ test("Human Gate 防重复请示：禁止提前自造确认弹窗，且不误伤
         toolCall: { name: "ask_question", args: { questions: [q] } },
       });
       assert.equal(res.decision, "allow", `合法非门禁提问不应被误伤：${q.question}`);
+    }
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Human Gate 侧边聊天文字确认降级：两回合防自批闭环、拒绝清空与无 transcriptPath 场景", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-hgate-side-");
+  try {
+    const transcriptPath = join(sandbox, "transcript.jsonl");
+    await writeFile(transcriptPath, JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }) + "\n", "utf8");
+    const conv = "conv-side-chat-1";
+    const base = { conversationId: conv, cwd: governedDir, transcriptPath, modelName: "gemini-4-hydrogen-medium" };
+    const intentCall = {
+      name: "ldvh_intent_write",
+      args: { action: "create", frontmatter_draft: { title: "侧边聊天创建意图" } },
+    };
+
+    // 用例 A1：第一回合用户输入后触发首次拦截，提示包含文字确认降级说明
+    await engine.handlePreInvocation({ ...base, lastUserInput: "帮我新建一条 Intent" });
+    const firstDeny = await engine.handlePreToolUse({ ...base, toolCall: intentCall });
+    assert.equal(firstDeny.decision, "deny");
+    assert.match(firstDeny.reason, /若当前处于侧边聊天等无 ask_question 弹窗通道/);
+
+    // 用例 A2：同回合尚未等用户回复就偷偷传 human_confirmed=true 必须依然拦截（防自批）
+    const selfApproved = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: { ...intentCall.args, human_confirmed: true },
+      },
+    });
+    assert.equal(selfApproved.decision, "deny", "同回合未取得用户文字回复前不得凭借 human_confirmed=true 自批");
+
+    // 用例 A3：下一回合用户在聊天回复文字同意，冷启动引擎带 human_confirmed=true 重试必须放行
+    await engine.handlePreInvocation({ ...base, lastUserInput: "我已核对依据，确认执行创建。" });
+    const coldEngine = createHookEngine({ dataPath });
+    const allowed = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: { ...intentCall.args, human_confirmed: true },
+      },
+    });
+    assert.equal(allowed.decision, "allow", JSON.stringify(allowed));
+    assert.equal(allowed.overwrite._ldvh_context.humanApprovedViaHook, true);
+    assert.ok(allowed.overwrite._ldvh_context.humanGateFingerprint);
+
+    // 落盘后消费授权，再次调用重新拦截
+    await coldEngine.handlePostToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_intent_write",
+        args: { ...intentCall.args, human_confirmed: true, _ldvh_context: allowed.overwrite._ldvh_context },
+      },
+      toolResult: "LDVH intent-write-object: completed",
+    });
+    const reblocked = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "ldvh_intent_write", args: { ...intentCall.args, human_confirmed: true } },
+    });
+    assert.equal(reblocked.decision, "deny", "授权消费后再次调用必须重新拦截");
+
+    // 用例 B：新一轮用户输入明确拒绝词，清空 pending，即使带 human_confirmed=true 也不得放行
+    await coldEngine.handlePreInvocation({ ...base, lastUserInput: "取消，先不建了" });
+    const afterReject = await coldEngine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "ldvh_intent_write", args: { ...intentCall.args, human_confirmed: true } },
+    });
+    assert.equal(afterReject.decision, "deny");
+
+    // 用例 C：无 transcriptPath 且无 PreInvocation 的最小侧边聊天，首次即便自带 human_confirmed=true 仍建 pending 拦截，二次带 human_confirmed=true 放行
+    const minimalBase = { conversationId: "conv-minimal-side", cwd: governedDir, modelName: "gemini-4-hydrogen-medium" };
+    const minimalFirst = await engine.handlePreToolUse({
+      ...minimalBase,
+      toolCall: {
+        name: "ldvh_norm_write",
+        args: { action: "create", frontmatter_draft: { title: "最小侧边规范" }, human_confirmed: true },
+      },
+    });
+    assert.equal(minimalFirst.decision, "deny");
+    assert.match(minimalFirst.reason, /无弹窗文字确认模式/);
+
+    const minimalSecond = await engine.handlePreToolUse({
+      ...minimalBase,
+      toolCall: {
+        name: "ldvh_norm_write",
+        args: { action: "create", frontmatter_draft: { title: "最小侧边规范" }, human_confirmed: true },
+      },
+    });
+    assert.equal(minimalSecond.decision, "allow", JSON.stringify(minimalSecond));
+    assert.equal(minimalSecond.overwrite._ldvh_context.humanApprovedViaHook, true);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Human Gate 侧边聊天：ask_question 报错标记降级、transcript USER_INPUT 放行/拒绝与 not_governed/子代理边界", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-hgate-side-edges-");
+  try {
+    // 用例 D1：ask_question 在 PostToolUse 报错后标记 text_fallback + askFailed，并在 transcript 出现 USER_INPUT 同意后放行
+    const transcriptPath = join(sandbox, "transcript-edges.jsonl");
+    await writeFile(transcriptPath, JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE" }) + "\n", "utf8");
+    const conv = "conv-side-ask-err";
+    const base = { conversationId: conv, cwd: governedDir, transcriptPath, modelName: "gemini-4-hydrogen-medium" };
+    const intentCall = {
+      name: "ldvh_intent_write",
+      args: { action: "create", frontmatter_draft: { title: "弹窗失败降级意图" } },
+    };
+
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: intentCall })).decision, "deny");
+    await engine.handlePostToolUse({
+      ...base,
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否创建 Intent：弹窗失败降级意图？", options: ["确认执行", "拒绝取消"] }] } },
+      error: "ask_question tool unavailable in side chat",
+    });
+    // 再次拦截应提示已进入无弹窗文字确认模式
+    const secondPrompt = await engine.handlePreToolUse({ ...base, toolCall: intentCall });
+    assert.equal(secondPrompt.decision, "deny");
+    assert.match(secondPrompt.reason, /无弹窗文字确认模式/);
+
+    // transcript 追加 USER_INPUT 拒绝词，必须立刻终止并清空 pending
+    await writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE" }),
+        JSON.stringify({ step_index: 3, type: "USER_INPUT", content: "不同意，放弃创建" }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const rejectedByTranscript = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "ldvh_intent_write", args: { ...intentCall.args, human_confirmed: true } },
+    });
+    assert.equal(rejectedByTranscript.decision, "deny");
+    assert.match(rejectedByTranscript.reason, /明确拒绝/);
+
+    // 重建 pending 后写入 USER_INPUT 同意，带 human_confirmed=true 放行
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: intentCall })).decision, "deny");
+    await writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE" }),
+        JSON.stringify({ step_index: 3, type: "USER_INPUT", content: "不同意，放弃创建" }),
+        JSON.stringify({ step_index: 4, type: "USER_INPUT", content: "我已核对并同意创建" }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const approvedByTranscript = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "ldvh_intent_write", args: { ...intentCall.args, human_confirmed: true } },
+    });
+    assert.equal(approvedByTranscript.decision, "allow", JSON.stringify(approvedByTranscript));
+    assert.equal(approvedByTranscript.overwrite._ldvh_context.humanApprovedViaHook, true);
+
+    // 用例 E1：not_governed 仓库执行 ldvh_register_governed_project 经 PreInvocation 文字同意放行
+    const ungovDir = join(sandbox, "ungov-repo");
+    await mkdir(ungovDir, { recursive: true });
+    await initTempRepo(ungovDir);
+    const regBase = { conversationId: "conv-ungov-reg", cwd: ungovDir, modelName: "gemini-4-hydrogen-medium" };
+    await engine.handlePreInvocation({ ...regBase, lastUserInput: "把当前仓库接入 LDVH" });
+    const regDeny = await engine.handlePreToolUse({
+      ...regBase,
+      toolCall: { name: "ldvh_register_governed_project", args: { id: "ungov-demo", path: ungovDir } },
+    });
+    assert.equal(regDeny.decision, "deny");
+    await engine.handlePreInvocation({ ...regBase, lastUserInput: "同意接入，继续登记" });
+    const regAllow = await engine.handlePreToolUse({
+      ...regBase,
+      toolCall: { name: "ldvh_register_governed_project", args: { id: "ungov-demo", path: ungovDir, human_confirmed: true } },
+    });
+    assert.equal(regAllow.decision, "allow");
+    assert.equal(regAllow.overwrite._ldvh_context.humanApprovedViaHook, true);
+
+    // 用例 E2：子代理即使自带 human_confirmed=true 依然被绝对禁止
+    const childId = "conv-child-side-deny";
+    await engine.handlePreToolUse({
+      conversationId: "conv-parent-side",
+      cwd: governedDir,
+      transcriptPath,
+      toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-experience-recorder" } },
+    });
+    await writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", status: "DONE" }),
+        JSON.stringify({ step_index: 5, type: "GENERIC", status: "DONE", content: JSON.stringify({ conversationId: childId }) }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    await engine.handlePostToolUse({
+      conversationId: "conv-parent-side",
+      cwd: governedDir,
+      transcriptPath,
+      toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-experience-recorder" } },
+    });
+    const coldEngine = createHookEngine({ dataPath });
+    const subagentDeny = await coldEngine.handlePreToolUse({
+      conversationId: childId,
+      cwd: governedDir,
+      toolCall: { name: "ldvh_intent_write", args: { ...intentCall.args, human_confirmed: true } },
+    });
+    assert.equal(subagentDeny.decision, "deny");
+    assert.match(subagentDeny.reason, /子代理无权触发 Human Gate/);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("经验自动沉淀守卫：Antigravity PreToolUse(ask_question) 拦截询问是否沉淀 Pitfall，放行废止与归类分流", async () => {
+  const { sandbox, governedDir, engine } = await makeGovernedSandbox("ldvh-pitfall-ask-guard-");
+  try {
+    const base = { conversationId: "conv-pitfall-guard", cwd: governedDir, modelName: "gemini-4-hydrogen-high" };
+
+    const blockedAsk = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ask_question",
+        args: {
+          questions: [{
+            question: "是否要将这次踩坑规避沉淀为 Pitfall 经验？",
+            options: ["(Recommended) 沉淀并派发代理", "跳过"],
+          }],
+        },
+      },
+    });
+    assert.equal(blockedAsk.decision, "deny");
+    assert.match(blockedAsk.reason, /经验自动沉淀守卫/);
+    assert.match(blockedAsk.reason, /ldvh_pitfall_arm_delegate/);
+    assert.match(blockedAsk.reason, /ldvh-experience-recorder/);
+
+    for (const q of [
+      {
+        question: "是否确认废止旧 Pitfall「测试经验条目」？",
+        options: ["确认废止", "保留"],
+      },
+      {
+        question: "该机制是上升为 Norm 规范，还是沉淀为 Pitfall 经验？",
+        options: ["上升为 Norm", "保留为 Pitfall"],
+      },
+    ]) {
+      const allowed = await engine.handlePreToolUse({
+        ...base,
+        toolCall: { name: "ask_question", args: { questions: [q] } },
+      });
+      assert.equal(allowed.decision, "allow", `合法废止/归类分流不应误伤：${q.question}`);
     }
   } finally {
     await rm(sandbox, { recursive: true, force: true });

@@ -131,7 +131,6 @@ const DEFENSE_LAYERS: { key: string; title: LocaleKey; body: LocaleKey }[] = [
   { key: 'l1', title: 'help.guards.layer1.title', body: 'help.guards.layer1.body' },
   { key: 'l2', title: 'help.guards.layer2.title', body: 'help.guards.layer2.body' },
   { key: 'l3', title: 'help.guards.layer3.title', body: 'help.guards.layer3.body' },
-  { key: 'l4', title: 'help.guards.layer4.title', body: 'help.guards.layer4.body' },
 ];
 
 const HUMAN_GATES: LocaleKey[] = [

@@ -76,13 +76,13 @@ test("行业清单：五份根清单与 DSH 子包清单都是合法 JSON 且关
   assert.equal(dsh.dsh?.bundle?.patch, "./cordis.patch.yml");
 });
 
-test("3 个通用 skills 与 4 个子代理说明存在且带 frontmatter", async () => {
+test("3 个通用 skills 与 2 个子代理说明存在且带 frontmatter", async () => {
   for (const name of ["ldvh-onboarding", "ldvh-controlled-commit", "ldvh-governance-flow"]) {
     const text = await readFile(join(REPO_ROOT, "skills", name, "SKILL.md"), "utf8");
     assert.match(text, /^---\r?\nname: /, `${name} 缺少 frontmatter`);
   }
   const agents = await readdir(join(REPO_ROOT, "agents"));
-  assert.equal(agents.filter((file) => file.endsWith(".md")).length, 4);
+  assert.equal(agents.filter((file) => file.endsWith(".md")).length, 2);
 });
 
 test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清掉废弃文件、联接依赖", async () => {
@@ -95,22 +95,22 @@ test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清�
     assert.equal(dry.applied, false);
     assert.equal(await lstat(target).then(() => true, () => false), false, "演练不得创建目标目录");
 
-    // 预置一个“旧版本”：含 3 个废弃文件与陈旧版本号
+    // 预置一个“旧版本”：含 5 个废弃文件与陈旧版本号
     await mkdir(join(target, "lib"), { recursive: true });
-    for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js"]) {
+    for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js", "research-consult.js", "research-consult-tools.js"]) {
       await writeFile(join(target, "lib", stale), "// stale\n", "utf8");
     }
     await writeFile(join(target, "plugin.json"), JSON.stringify({ name: "ldvh", version: "0.0.1-stale" }), "utf8");
     const before = await adapter.inspect({ repoRoot: REPO_ROOT, targetDir: target });
     assert.equal(before.upToDate, false);
-    assert.equal(before.obsoleteFiles.length, 3);
+    assert.equal(before.obsoleteFiles.length, 5);
 
     const applied = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true, restartDaemon: false });
     assert.equal(applied.ok, true, JSON.stringify(applied.error ?? applied.state));
     assert.equal(applied.state.realDirectory, true);
     assert.equal(applied.state.upToDate, true);
     assert.deepEqual(applied.state.obsoleteFiles, []);
-    for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js"]) {
+    for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js", "research-consult.js", "research-consult-tools.js"]) {
       assert.equal(await lstat(join(target, "lib", stale)).then(() => true, () => false), false, `${stale} 应已被清除`);
     }
     assert.equal(applied.links.nodeModules.linked, true);
@@ -329,10 +329,10 @@ test("DSH 适配器：/ldvh/api/plugin-settings GET/POST 路由读写正常", as
     const getRes = await invoke("GET");
     assert.equal(getRes.status, 200);
     assert.equal(getRes.body.ok, true);
-    const postRes = await invoke("POST", { injectionBudgetTier: 30, preActionReviewAskEnabled: true });
+    const postRes = await invoke("POST", { injectionBudgetTier: 30, postWorkReviewAskEnabled: true });
     assert.equal(postRes.status, 200);
     assert.equal(postRes.body.settings.injectionBudgetTier, 30);
-    assert.equal(postRes.body.settings.preActionReviewAskEnabled, true);
+    assert.equal(postRes.body.settings.postWorkReviewAskEnabled, true);
   } finally {
     for (const d of disposers) {
       try { if (typeof d === "function") d(); } catch { /* ignore */ }
@@ -450,3 +450,225 @@ test("共享运行时安装后，三宿主 host doctor 对同一仓库同时判�
     await rm(sandbox, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
   }
 });
+
+test("DSH 侧边聊天接缝：userQuestions 缺失/抛错/空应答时凭 human_confirmed=true 降级放行，取消与子代理严禁降级", async () => {
+  const { createHostSeams } = await import("../lib/host-seams.js");
+
+  const installWithAsk = (askImpl) => {
+    const seams = createHostSeams();
+    seams.install({
+      get: (key) => ({
+        tools: { guard: () => () => {} },
+        invariants: { register: () => () => {} },
+        userQuestions: askImpl ? { ask: askImpl } : undefined,
+        fs: { resolve: async (p) => ({ targetKey: `tk:${p}`, displayPath: p }), stat: async () => ({ version: "v", type: "file" }) },
+      }[key]),
+      on: () => () => {},
+      emit: () => {},
+      logger: { info() {} },
+    }, { dshHomePath: (rel) => `/tmp/ldvh-dsh-side/${rel}` });
+    return seams;
+  };
+
+  // 用例 A1：userQuestions 缺失时，未带 human_confirmed 拒绝并提示可降级（保留 no human-answerer），带 human_confirmed=true 放行
+  {
+    const seams = installWithAsk(null);
+    const agent = { session: { id: "dsh-side-missing", header: { id: "dsh-side-missing", cwd: "/repo" } } };
+    const denied = await seams.requestIntentConsent({
+      action: "create",
+      objectTitle: "侧边缺失弹窗",
+      summary: "呈报正文",
+      agent,
+    });
+    assert.equal(denied.granted, false);
+    assert.equal(denied.fallback_available, true);
+    assert.match(denied.reason, /no human-answerer/);
+
+    const granted = await seams.requestIntentConsent({
+      action: "create",
+      objectTitle: "侧边缺失弹窗",
+      summary: "呈报正文",
+      humanConfirmed: true,
+      agent,
+    });
+    assert.equal(granted.granted, true);
+    assert.equal(granted.answer, "chat_text_confirmed");
+  }
+
+  // 用例 A2：ask 抛错与返回空应答时标记 textFallbackSessions，二次带 human_confirmed=true 直接放行不再重试失败弹窗
+  for (const mode of ["throw", "empty"]) {
+    let askCount = 0;
+    const seams = installWithAsk(async () => {
+      askCount += 1;
+      if (mode === "throw") throw new Error("side-chat dialog unsupported");
+      return { answers: [] };
+    });
+    const agent = { session: { id: `dsh-side-${mode}`, header: { id: `dsh-side-${mode}`, cwd: "/repo" } } };
+    const first = await seams.requestNormConsent({
+      action: "create",
+      objectTitle: "侧边异常规范",
+      summary: "呈报正文",
+      agent,
+    });
+    assert.equal(first.granted, false);
+    assert.equal(first.fallback_available, true);
+    assert.equal(askCount, 1);
+
+    const second = await seams.requestNormConsent({
+      action: "create",
+      objectTitle: "侧边异常规范",
+      summary: "呈报正文",
+      humanConfirmed: true,
+      agent,
+    });
+    assert.equal(second.granted, true);
+    assert.equal(second.answer, "chat_text_confirmed");
+    assert.equal(askCount, 1, "已记录降级会话后再次带 human_confirmed=true 不得重复触发失败弹窗");
+  }
+
+  // 用例 B：明确点击取消 / cancelled / custom_note 绝不降级；主对话弹窗正常时即使带 human_confirmed=true 也优先弹交互卡片
+  {
+    const seamsCancel = installWithAsk(async () => ({ answers: [{ id: "ldvh-intent-consent", selected: "取消" }] }));
+    const cancelRes = await seamsCancel.requestIntentConsent({
+      action: "create",
+      objectTitle: "取消测试",
+      summary: "呈报正文",
+      humanConfirmed: true,
+      agent: { session: { id: "dsh-cancel", header: { id: "dsh-cancel", cwd: "/repo" } } },
+    });
+    assert.equal(cancelRes.granted, false);
+    assert.equal(cancelRes.fallback_available, undefined);
+
+    const seamsCancelledFlag = installWithAsk(async () => ({ cancelled: true, answers: [] }));
+    const cancelledRes = await seamsCancelledFlag.requestRegistrationConsent({
+      action: "register",
+      projectId: "p1",
+      projectPath: "/repo",
+      humanConfirmed: true,
+      agent: { session: { id: "dsh-cancelled-flag", header: { id: "dsh-cancelled-flag", cwd: "/repo" } } },
+    });
+    assert.equal(cancelledRes.granted, false);
+
+    const seamsCustom = installWithAsk(async () => ({ answers: [{ id: "ldvh-norm-consent", custom: "再改改措辞" }] }));
+    const customRes = await seamsCustom.requestNormConsent({
+      action: "create",
+      objectTitle: "自由文本不放行",
+      summary: "呈报正文",
+      humanConfirmed: true,
+      agent: { session: { id: "dsh-custom", header: { id: "dsh-custom", cwd: "/repo" } } },
+    });
+    assert.equal(customRes.granted, false);
+    assert.equal(customRes.custom_note, "再改改措辞");
+
+    let dialogShown = 0;
+    const seamsMain = installWithAsk(async () => {
+      dialogShown += 1;
+      return { answers: [{ id: "ldvh-intent-consent", selected: "确认" }] };
+    });
+    const mainRes = await seamsMain.requestIntentConsent({
+      action: "create",
+      objectTitle: "主对话弹窗优先",
+      summary: "呈报正文",
+      humanConfirmed: true,
+      agent: { session: { id: "dsh-main", header: { id: "dsh-main", cwd: "/repo" } } },
+    });
+    assert.equal(dialogShown, 1, "主对话弹窗正常时即使带 human_confirmed=true 也必须先弹交互卡片");
+    assert.equal(mainRes.granted, true);
+    assert.equal(mainRes.answer, "确认");
+  }
+
+  // 用例 C：子代理（origin=subagent 或非 seeded parentSession）禁止降级；DSH seeded 侧边会话允许降级
+  {
+    const seams = installWithAsk(null);
+    const sub1 = await seams.requestIntentConsent({
+      action: "create",
+      objectTitle: "子代理越权",
+      summary: "呈报正文",
+      humanConfirmed: true,
+      agent: { session: { id: "sub-1", header: { id: "sub-1", cwd: "/repo", origin: "subagent" } } },
+    });
+    assert.equal(sub1.granted, false);
+    assert.match(sub1.reason, /subagent/);
+
+    const sub2 = await seams.requestIntentConsent({
+      action: "create",
+      objectTitle: "派生子会话越权",
+      summary: "呈报正文",
+      humanConfirmed: true,
+      agent: { session: { id: "sub-2", header: { id: "sub-2", cwd: "/repo", parentSession: "root-1", isSeeded: false, delegationDepth: 1 } } },
+    });
+    assert.equal(sub2.granted, false);
+    assert.match(sub2.reason, /subagent/);
+
+    const seededSide = await seams.requestIntentConsent({
+      action: "create",
+      objectTitle: "DSH seeded 侧边会话",
+      summary: "呈报正文",
+      humanConfirmed: true,
+      agent: { session: { id: "side-seeded-1", header: { id: "side-seeded-1", cwd: "/repo", parentSession: "root-1", isSeeded: true, delegationDepth: 0 } } },
+    });
+    assert.equal(seededSide.granted, true);
+    assert.equal(seededSide.answer, "chat_text_confirmed");
+  }
+});
+
+test("DSH 适配器：事件账写入携带非空 codes 与 detail", async () => {
+  const { apply } = await import("../adapters/dsh/index.js");
+  const { readGateEvents } = await import("../lib/gate-events.js");
+  const { getActiveHost, setActiveHost } = await import("../lib/session-signature.js");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-dsh-events-"));
+  const prevDataDir = process.env.LDVH_DATA_DIR;
+  const prevHost = getActiveHost();
+  process.env.LDVH_DATA_DIR = sandbox;
+  try {
+    const toolsByName = new Map();
+    const cleanups = [];
+    const toolsService = {
+      register: (desc) => { toolsByName.set(desc.name, desc); return () => {}; },
+      guard: () => () => {},
+    };
+    const mockCtx = {
+      tools: toolsService,
+      get: (key) => {
+        if (key === "tools") return toolsService;
+        if (key === "invariants") return { register: () => () => {} };
+        return undefined;
+      },
+      on: () => () => {},
+      emit: () => {},
+      inject: () => {},
+      effect: (factory) => {
+        const stop = factory?.();
+        if (typeof stop === "function") cleanups.push(stop);
+      },
+      logger: { info() {}, warn() {} },
+    };
+    apply(mockCtx, {});
+    try {
+      const regTool = toolsByName.get("ldvh_register_governed_project");
+      assert.ok(regTool, "DSH 适配器应注册 ldvh_register_governed_project");
+      const res = await regTool.execute(
+        { id: "dsh-demo", path: join(sandbox, "missing-repo") },
+        { agent: { session: { id: "dsh-ev-1", header: { id: "dsh-ev-1", cwd: sandbox } } } },
+      );
+      assert.equal(res.envelope.outcome, "rejected");
+
+      const events = await readGateEvents(createDataPathResolver(sandbox));
+      const dshEvent = events.find((e) => e.source === "dsh" && e.tool === "ldvh_register_governed_project");
+      assert.ok(dshEvent, "应记录 source=dsh 的工具事件");
+      assert.equal(dshEvent.status, "rejected");
+      assert.ok(Array.isArray(dshEvent.codes) && dshEvent.codes.length > 0, `codes 不得为空: ${JSON.stringify(dshEvent)}`);
+      assert.ok(typeof dshEvent.detail === "string" && dshEvent.detail.length > 0, `detail 不得为空: ${JSON.stringify(dshEvent)}`);
+    } finally {
+      for (const stop of cleanups) {
+        try { stop(); } catch { /* ignore */ }
+      }
+    }
+  } finally {
+    setActiveHost(prevHost);
+    if (prevDataDir === undefined) delete process.env.LDVH_DATA_DIR;
+    else process.env.LDVH_DATA_DIR = prevDataDir;
+    await rm(sandbox, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+  }
+});
+

@@ -1,6 +1,6 @@
 {
   "version": "operation-declarations/v1",
-  "fingerprint": "f5d25108d57bbe1be2697b2c830b696a6b34efb5cb4ac9d9ee1a3b8f57347ece",
+  "fingerprint": "0f69a809cd8dba6f693bfd0cb81ab8fdab80901ddfeaed194233327beb411aa1",
   "generated_from": "specs/",
   "declarations": {
     "collect-subagent-results": {
@@ -210,15 +210,6 @@
       "source": "report-fact-type",
       "source_path": "specs/24-Report-报告.md"
     },
-    "research-consult": {
-      "operation_key": "research-consult",
-      "summary": "第三处：先查内部事实源，未命中才向 Human 请示是否联网调查，并交还读数与答复",
-      "effect": "read",
-      "arguments_contract": "gate-consult-system-foundation::7. 输入与前置条件",
-      "result_contract": "gate-consult-system-foundation::9. 答复的效力与留痕",
-      "source": "gate-consult-system-foundation",
-      "source_path": "specs/32-把关请示系统规范.md"
-    },
     "resolve-governance-scope": {
       "operation_key": "resolve-governance-scope",
       "summary": "解析当前会话工作目录的管辖状态（governed/not_governed/unavailable）",
@@ -230,7 +221,7 @@
     },
     "review-ask": {
       "operation_key": "review-ask",
-      "summary": "在行动前与收口前两处向 Human 请示是否安排一次核对，并交还答复与留痕",
+      "summary": "在收口前向 Human 请示是否安排一次独立复核，并交还答复与留痕",
       "effect": "may_change_state",
       "arguments_contract": "gate-consult-system-foundation::7. 输入与前置条件",
       "result_contract": "gate-consult-system-foundation::9. 答复的效力与留痕",

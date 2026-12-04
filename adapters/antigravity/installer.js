@@ -23,7 +23,13 @@ const WEB_FILES = Object.freeze([
   "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.app.json",
   "tsconfig.node.json", "vite.config.ts", "tailwind.config.js", "postcss.config.js", "index.html",
 ]);
-const OBSOLETE_LIB_FILES = Object.freeze(["host-automation-probe.js", "module-freshness.js", "subagent-result.js"]);
+const OBSOLETE_LIB_FILES = Object.freeze([
+  "host-automation-probe.js",
+  "module-freshness.js",
+  "subagent-result.js",
+  "research-consult.js",
+  "research-consult-tools.js",
+]);
 
 export function defaultTargetDir() {
   return join(homedir(), ".gemini", "config", "plugins", "ldvh");
