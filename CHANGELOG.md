@@ -1,5 +1,34 @@
 # 变更日志
 
+## [0.5.0] - 2026-12-05
+
+精简把关点位至收口前独立复核、统一跨宿主共享 Git Gate 运行时并打通三宿主侧边/无弹窗聊天事实对象写入与经验自动沉淀机械守卫，模型可见 MCP 工具收敛至 27 个。
+
+### 新增
+
+- **跨宿主共享 Git Gate 运行时**：统一提取受管辖项目 Git Gate 运行时及 Node/Shell 解释器能力探活，修复外部宿主覆写钩子后在会话终端无法执行、及跨宿主共享 `~/.ldvh` 时的钩子自修与体检一致性问题。
+- **三宿主侧边/无弹窗聊天文字确认降级**：打通 Antigravity、DSH 与 Codex 在侧边聊天或无弹窗会话中的事实对象受控写入（`ldvh_register_governed_project`、`ldvh_unregister_governed_project`、`ldvh_intent_write`、`ldvh_norm_write` 新增可选 `human_confirmed` 参数），主对话仍优先走交互确认，跨回合防自批，子代理严禁降级；同时在 `adapters/dsh/index.js` 补全 `gate-events.jsonl` 的 `codes` 与 `detail` 明细。
+- **经验（Pitfall）自动沉淀机械守卫**：在 `lib/ask-text-guard.js`、Antigravity `PreToolUse(ask_question)` 与 DSH `tools.guard` 新增自造「是否沉淀 Pitfall」弹窗拦截，放行既有 Pitfall 废止与归类分流请示，纠偏直接调用 `ldvh_pitfall_arm_delegate` 并后台派发 `ldvh-experience-recorder`。
+
+### 变更
+
+- **全量同步文档、设置页与帮助手册**：同步更新 `README.md`、`README.en.md`、`docs/DETAIL.md`、`docs/ARCHITECTURE.md`、`web/src/pages/Settings.tsx`、`web/src/i18n/locales.ts`、`lib/client.js` 与指引技能文本（修正 27 工具计数、收口前复核开关与 DSH 倒计时说明、侧边聊天降级规则及免事前请示沉淀经验规范）。
+
+### 修复
+
+- **Windows CRLF 换行兼容**：修复 `specs/` 与 `ldvh-base/` 载体在 Windows CRLF 换行下的前言与正文解析错误，消除 Windows CI 失败。
+- **经验沉淀规范消歧与陈旧回执**：消除 `plugin-specs/experience-accumulation-system-foundation.yaml` 与 `plugin-specs/gate-consult-system-foundation.yaml` 中泛化措辞对 Pitfall 主动创建的歧义，并同步修正 `ldvh_pitfall_arm_delegate` 的陈旧回读提示。
+
+### 移除
+
+- **移除行动前审查与联网调查提请**：删除 `lib/research-consult.js`、`lib/research-consult-tools.js`、`agents/ldvh-pre-action-reviewer.md`、`agents/ldvh-researcher.md` 与 `test/research-consult.test.mjs`，把关请示聚焦保留收口前复核（`post-work`），模型可见 MCP 工具收敛至 27 个。
+
+### 升级提示
+
+- **Antigravity**：执行 `node cli/ldvh.mjs host setup --host antigravity --apply` 同步到 `~/.gemini/config/plugins/ldvh` 后，在插件管理页刷新 MCP 服务。
+- **Codex**：执行 `node cli/ldvh.mjs host setup --host codex --plugin --apply` 更新本地插件与 `~/.codex/agents`，开启新会话后审核并信任 Hooks。
+- **DSH**：从 npm 更新 `ld-vibe-harness@0.5.0` 或本地执行 `dsh plugin --profile <profile> add <repoRoot>`。
+
 ## [0.4.0] - 2026-12-02
 
 融合 Codex 原生本地插件与 DSH Host + Client 双平面，收敛为 Antigravity / Codex / DSH 三宿主共享 `~/.ldvh` 体系，扩展至 28 个模型可见 MCP 工具与 30 个公开操作声明，并修复 Antigravity Human Gate 双重请示及跨宿主看板设置一致性问题。

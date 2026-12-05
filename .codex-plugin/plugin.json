@@ -1,7 +1,7 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "name": "ldvh",
-  "description": "把项目目标、意图、规范、报告与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；每轮动手前按预算只注入轻量候选索引（不灌全文、按需精读），高风险写入强制 Human 确认，支持零上下文子代理审方案、核结果与异步沉淀经验，遇外部难题先内查再请示联网取证，提交由 Git Gate 校验并附会话签名，配本地/远程 Web 看板。",
+  "description": "把项目目标、意图、规范、报告与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；每轮动手前按预算只注入轻量候选索引（不灌全文、按需精读），高风险写入强制 Human 确认（侧边/无弹窗聊天支持文字确认降级），支持零上下文子代理收口前复核与免事前请示异步沉淀经验，提交由 Git Gate 校验并附会话签名，配本地/远程 Web 看板。",
   "author": {
     "name": "LaoDing",
     "url": "https://github.com/dingminhua"
@@ -16,7 +16,7 @@
   "interface": {
     "displayName": "LDVH",
     "shortDescription": "随 Git 演进的 AI 协作事实源与工程护栏：自动召回、人工门禁、独立复核与 Git Gate",
-    "longDescription": "AI 编程的根本矛盾在于：模型推理是概率性的、对话上下文会遗忘和稀释，而长期软件项目需要确定性的依据、边界与接续。LD Vibe Harness（LDVH）在项目仓库的 ldvh-base/ 中沉淀 Goal、Intent、Norm、Report、Pitfall 五类结构化事实，并在执行链上挂接四项机械保障：动手前按预算仅注入轻量候选索引（不灌全文、按需精读）、高风险写入强制 Human 确认、可选零上下文子代理行动前审查与收口前复核、以及带会话签名的 Git Gate 终闸，同时提供本地与远程 Web 看板，且在 Antigravity、Codex 与 DSH 间共享 ~/.ldvh 数据目录。",
+    "longDescription": "AI 编程的根本矛盾在于：模型推理是概率性的、对话上下文会遗忘和稀释，而长期软件项目需要确定性的依据、边界与接续。LD Vibe Harness（LDVH）在项目仓库的 ldvh-base/ 中沉淀 Goal、Intent、Norm、Report、Pitfall 五类结构化事实，并在执行链上挂接四项机械保障：动手前按预算仅注入轻量候选索引（不灌全文、按需精读）、高风险写入强制 Human 确认（侧边/无弹窗聊天支持文字确认降级）、可选零上下文子代理收口前复核、以及带会话签名的 Git Gate 终闸，同时提供本地与远程 Web 看板，且在 Antigravity、Codex 与 DSH 间共享 ~/.ldvh 数据目录。",
     "developerName": "LaoDing",
     "category": "Engineering",
     "capabilities": ["Interactive", "Read", "Write"],
