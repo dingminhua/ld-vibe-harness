@@ -231,6 +231,52 @@ test("CLI：host list 与 host inspect 退出码 0 并输出合法 JSON，且落
   }
 });
 
+test("CLI：host setup --apply 在同步宿主时顺带刷新共享 git-gate 运行时", async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-cli-setup-runtime-"));
+  const dataDir = join(sandbox, "ldvh-data");
+  const codexHome = join(sandbox, "codex-home");
+  const env = { ...process.env, LDVH_DATA_DIR: dataDir };
+  const cli = join(REPO_ROOT, "cli", "ldvh.mjs");
+  try {
+    const out = await execFileAsync(
+      process.execPath,
+      [cli, "host", "setup", "--host", "codex", "--apply", "--target", codexHome],
+      { env },
+    );
+    const parsed = JSON.parse(out.stdout);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.applied, true);
+    assert.equal(parsed.gitGateRuntime?.synced, true);
+    const manifestRaw = await readFile(join(dataDir, "runtime", "git-gate", "manifest.json"), "utf8");
+    const manifest = JSON.parse(manifestRaw);
+    assert.equal(manifest.active_release, parsed.gitGateRuntime.manifest.active_release);
+
+    // 模拟同版本旧指纹，钉住 host setup --apply 的 force: true 刷新语义
+    const { cp } = await import("node:fs/promises");
+    const staleRelease = `${manifest.package_version}-0000000000000000`;
+    await cp(
+      join(dataDir, "runtime", "git-gate", "releases", manifest.active_release),
+      join(dataDir, "runtime", "git-gate", "releases", staleRelease),
+      { recursive: true },
+    );
+    await writeFile(
+      join(dataDir, "runtime", "git-gate", "manifest.json"),
+      JSON.stringify({ ...manifest, active_release: staleRelease, code_fingerprint: "0000000000000000" }, null, 2),
+      "utf8",
+    );
+    const refreshedOut = await execFileAsync(
+      process.execPath,
+      [cli, "host", "setup", "--host", "codex", "--apply", "--target", codexHome],
+      { env },
+    );
+    const refreshed = JSON.parse(refreshedOut.stdout);
+    assert.equal(refreshed.gitGateRuntime?.synced, true, "同版本但指纹变化时必须强制刷新");
+    assert.equal(refreshed.gitGateRuntime.manifest.active_release, manifest.active_release);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
 test("host doctor distinguishes native hooks from managed Git hooks without changing project data", async () => {
   const { createDataPathResolver } = await import("../lib/data-paths.js");
   const { ensureRegistrationCarrier, initializeFactSource, registerProject } = await import("../lib/governed-projects.js");

@@ -782,6 +782,71 @@ test("checkDocsReferences ignores docs/ references in implementation carriers", 
 	assert.equal(result.ok, true);
 });
 
+test("checkDocsReferences ignores docs/ paths recorded inside frontmatter change_log (LF & CRLF)", () => {
+	const lfContent = [
+		"---",
+		"title: 测试意图",
+		"status: open",
+		"change_log:",
+		"  - at: 2026-12-05T10:00:00Z",
+		"    provider: antigravity",
+		"    model: gemini",
+		"    summary: 由 docs/player_types.md 改为 玩家类型设计文档（player_types.md）",
+		"---",
+		"",
+		"# 测试意图",
+		"",
+		"正文已勘误为 玩家类型设计文档（player_types.md）。",
+	].join("\n");
+	for (const content of [lfContent, lfContent.replace(/\n/g, "\r\n")]) {
+		const result = checkDocsReferences(
+			[{ path: "ldvh-base/intents/intent-x.md", content, baseline: "" }],
+			{ exists: () => false }
+		);
+		assert.deepEqual(result.issues, []);
+		assert.equal(result.ok, true);
+	}
+});
+
+test("checkDocsReferences still flags dangling docs/ paths in non-change_log frontmatter fields", () => {
+	const content = [
+		"---",
+		"title: 测试报告",
+		"summary: 参考 docs/missing-design.md",
+		"change_log:",
+		"  - at: 2026-12-05T10:00:00Z",
+		"    summary: 仅变更流水",
+		"---",
+		"",
+		"正文无引用。",
+	].join("\n");
+	const result = checkDocsReferences(
+		[{ path: "ldvh-base/reports/report-x.md", content, baseline: "" }],
+		{ exists: () => false }
+	);
+	assert.equal(result.ok, false);
+	assert.equal(result.issues[0].rule, "validation/docs_reference_dangling");
+	assert.ok(result.issues[0].message.includes("docs/missing-design.md"));
+});
+
+test("checkDocsReferences allows fact carriers referencing in-repo docs/ design documents", () => {
+	const content = [
+		"---",
+		"title: 架构结论",
+		"change_log:",
+		"  - at: 2026-12-05T10:00:00Z",
+		"    summary: 补充设计文档链接",
+		"---",
+		"",
+		"详细接口参见 docs/architecture-design.md。",
+	].join("\n");
+	const result = checkDocsReferences(
+		[{ path: "ldvh-base/reports/report-x.md", content, baseline: "" }],
+		{ exists: (p) => p === "docs/architecture-design.md" }
+	);
+	assert.equal(result.ok, true);
+});
+
 test("docs_reference_dangling is registered in the K1 rule registry", () => {
 	assert.equal(GATE_RULES["validation/docs_reference_dangling"].severity, "blocking");
 });

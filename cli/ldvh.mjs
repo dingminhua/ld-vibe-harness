@@ -107,8 +107,21 @@ async function runHostCommand(argv) {
   }
   if (command === "inspect") return { ok: true, ...(await adapter.inspect(options)) };
   const native = argv.includes("--plugin") && adapter.host === "codex";
-  const result = await adapter.install({ ...options, apply: argv.includes("--apply"), native });
-  return { ...result, guide: adapter.describeSetup({ repoRoot: packageRoot }) };
+  const apply = argv.includes("--apply");
+  const result = await adapter.install({ ...options, apply, native });
+  let gitGateRuntime = null;
+  if (apply && result?.ok !== false && adapter.host !== "dsh") {
+    gitGateRuntime = await ensureSharedGitGateRuntime({
+      dataPath,
+      sourceRoot: packageRoot,
+      force: true,
+    });
+  }
+  return {
+    ...result,
+    ...(gitGateRuntime ? { gitGateRuntime } : {}),
+    guide: adapter.describeSetup({ repoRoot: packageRoot }),
+  };
 }
 
 async function main(argv) {
