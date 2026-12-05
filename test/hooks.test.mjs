@@ -321,6 +321,35 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         else process.env.LDVH_HOST = origHost;
       }
 
+      // 5b) 调用 ldvh_session_signature 时也同步刷新 active-git-session.json，避免 run_command 未命中时 Commit Hook 无路由
+      await rm(join(dataDir, "ldvh", "active-git-session.json"), { force: true });
+      const sigHookRes = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          modelName: "gemini-4-hydrogen-high",
+          toolCall: {
+            name: "mcp_ldvh_ldvh_session_signature",
+            args: {},
+          },
+        },
+        env,
+      );
+      assert.equal(sigHookRes.decision, "allow");
+      process.env.LDVH_DATA_DIR = dataDir;
+      process.env.LDVH_HOST = "antigravity";
+      try {
+        const routeAfterSig = await currentRouteValuesFromShellEnvironment();
+        assert.equal(routeAfterSig.ok, true);
+        assert.equal(routeAfterSig.value.model, "gemini-4-hydrogen-high");
+      } finally {
+        if (origPluginData === undefined) delete process.env.LDVH_DATA_DIR;
+        else process.env.LDVH_DATA_DIR = origPluginData;
+        if (origHost === undefined) delete process.env.LDVH_HOST;
+        else process.env.LDVH_HOST = origHost;
+      }
+
       // 6) PostToolUse(read_file) + 文件版本守卫
       const targetFile = join(governedDir, "README.md");
       await runHookScript(

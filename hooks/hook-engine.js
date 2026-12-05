@@ -1468,9 +1468,30 @@ export function createHookEngine(options = {}) {
     const scope = await resolveGovernanceScope(dataPath, cwd);
     const isSubagent = await isKnownSubagent(conversationId);
 
+    async function writeActiveGitSession() {
+      try {
+        await writeFileAtomic(
+          dataPath("ldvh", "active-git-session.json"),
+          JSON.stringify({
+            provider: "antigravity",
+            modelName,
+            conversationId,
+            cwd,
+            at: Date.now(),
+          }, null, 2),
+          { mode: 0o600, dirMode: 0o700 },
+        );
+      } catch {
+        // 写入签名缓存失败不阻断其它命令，交由 Git Gate 决定
+      }
+    }
+
     const unwrapped = unwrapLdvhToolCall(rawName, args);
     if (unwrapped !== null) {
       const { ldvhName, toolArgs } = unwrapped;
+      if (ldvhName === "ldvh_session_signature" || ldvhName === "ldvh_precheck_git_commit") {
+        await writeActiveGitSession();
+      }
       const trustedCtx = {
         cwd,
         conversationId,
@@ -1816,21 +1837,7 @@ export function createHookEngine(options = {}) {
     }
 
     if (rawName === "run_command" && isGitCommitCommand(args.CommandLine)) {
-      try {
-        await writeFileAtomic(
-          dataPath("ldvh", "active-git-session.json"),
-          JSON.stringify({
-            provider: "antigravity",
-            modelName,
-            conversationId,
-            cwd,
-            at: Date.now(),
-          }, null, 2),
-          { mode: 0o600, dirMode: 0o700 },
-        );
-      } catch {
-        // 写入签名缓存失败不阻断其它命令，交由 Git Gate 决定
-      }
+      await writeActiveGitSession();
       return { decision: "allow" };
     }
 
