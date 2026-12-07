@@ -15,30 +15,39 @@ import ChangelogDetail from '@/pages/ChangelogDetail';
 import Help from '@/pages/Help';
 import Diagnostics from '@/pages/Diagnostics';
 import Settings from '@/pages/Settings';
+import ReviewAskCard from '@/pages/ReviewAskCard';
 import { ProjectScopeProvider, useProjectScope } from '@/utils/projectContext';
 
 function AppRoutes() {
   return (
-    <Layout>
-      <Routes>
-        <Route path="/" element={<CognitionCenter />} />
-        <Route path="/federation" element={<Federation />} />
-        <Route path="/federation/objects/:type" element={<FederationObjects />} />
-        <Route path="/project-files" element={<ProjectFiles />} />
-        <Route path="/changes" element={<Changes />} />
-        <Route path="/objects/:type" element={<ObjectList />} />
-        { }
-        <Route path="/goal" element={<GoalDetail />} />
-        <Route path="/objects/:type/:id" element={<ObjectDetail />} />
-        <Route path="/changelog" element={<Changelog />} />
-        <Route path="/changelog/:hash" element={<ChangelogDetail />} />
-        <Route path="/help" element={<Help />} />
-        { }
-        <Route path="/diagnostics" element={<Diagnostics />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Layout>
+    <Routes>
+      <Route path="/review-ask" element={<ReviewAskCard />} />
+      <Route
+        path="*"
+        element={(
+          <Layout>
+            <Routes>
+              <Route path="/" element={<CognitionCenter />} />
+              <Route path="/federation" element={<Federation />} />
+              <Route path="/federation/objects/:type" element={<FederationObjects />} />
+              <Route path="/project-files" element={<ProjectFiles />} />
+              <Route path="/changes" element={<Changes />} />
+              <Route path="/objects/:type" element={<ObjectList />} />
+              { }
+              <Route path="/goal" element={<GoalDetail />} />
+              <Route path="/objects/:type/:id" element={<ObjectDetail />} />
+              <Route path="/changelog" element={<Changelog />} />
+              <Route path="/changelog/:hash" element={<ChangelogDetail />} />
+              <Route path="/help" element={<Help />} />
+              { }
+              <Route path="/diagnostics" element={<Diagnostics />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Layout>
+        )}
+      />
+    </Routes>
   );
 }
 

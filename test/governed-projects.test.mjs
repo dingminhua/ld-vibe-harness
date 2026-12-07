@@ -492,6 +492,41 @@ test("unregisterProject rejects an id/path that is not registered", async () => 
 		});
 	});
 
+	test("unregisterProject succeeds when target directory lost .git or was deleted, skipping hook removal", async () => {
+		await withTemp("ldvh-gp.", async (base) => {
+			const rootNoGit = await initRepo(base, { name: "lost-git" });
+			const rootDeleted = await initRepo(base, { name: "deleted-dir" });
+			const rootKeep = await initRepo(base, { name: "keep" });
+			const home = join(base, "home");
+			const dsh = dshHome(home);
+			await installProject(dsh, { id: "keep", path: rootKeep }, { runnerPath, workspaceRoot: base });
+			await installProject(dsh, { id: "lost-git", path: rootNoGit }, { runnerPath, workspaceRoot: base });
+			await installProject(dsh, { id: "deleted-dir", path: rootDeleted }, { runnerPath, workspaceRoot: base });
+
+			// 1) 目录仍在但 .git 已被删除（复现 fatal: not a git repository）
+			await rm(join(rootNoGit, ".git"), { recursive: true, force: true });
+			const resNoGit = await unregisterProject(dsh, { id: "lost-git", path: rootNoGit });
+			assert.equal(resNoGit.ok, true, JSON.stringify(resNoGit.error ?? resNoGit));
+			assert.equal(resNoGit.value.hook.state, "skipped");
+			assert.ok((await lstat(join(rootNoGit, "ldvh-base"))).isDirectory(), "ldvh-base 仍应保留不被删除");
+
+			// 2) 整个目录已被删除（ENOENT）
+			await rm(rootDeleted, { recursive: true, force: true });
+			const resDeleted = await unregisterProject(dsh, { id: "deleted-dir", path: rootDeleted });
+			assert.equal(resDeleted.ok, true, JSON.stringify(resDeleted.error ?? resDeleted));
+			assert.equal(resDeleted.value.hook.state, "skipped");
+
+			// 3) 未登记的非 Git 路径仍应返回 not_registered
+			const ghostRes = await unregisterProject(dsh, { id: "ghost", path: rootNoGit });
+			assert.equal(ghostRes.ok, false);
+			assert.equal(ghostRes.error.code, "not_registered");
+
+			const readBack = await readGovernedProjects(dsh);
+			assert.equal(readBack.value.projects.length, 1);
+			assert.equal(readBack.value.projects[0].id, "keep");
+		});
+	});
+
 
 	test("ensureRegistrationCarrier creates the carrier for an empty DSH home", async () => {
 		await withTemp("ldvh-gp.", async (base) => {

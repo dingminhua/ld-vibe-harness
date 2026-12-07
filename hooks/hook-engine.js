@@ -23,6 +23,7 @@ import {
   resolveReviewAskSettings,
 } from "../lib/review-ask.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
+import { resolveObjectUidArg } from "../lib/object-reference.js";
 import { recordRun } from "../lib/idle-runlog.js";
 import { withFileLock, writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
@@ -308,7 +309,8 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       question = `LDVH Human Gate - 是否创建 Intent：${title}？`;
     } else {
       nextStatus = String(args?.frontmatter_after?.status ?? "");
-      let resolvedUid = typeof args?.object_uid === "string" ? args.object_uid.trim() : "";
+      const rawIntentUid = resolveObjectUidArg(args);
+      let resolvedUid = typeof rawIntentUid === "string" ? rawIntentUid.trim() : "";
       let resolvedTitle = typeof args?.frontmatter_after?.title === "string" ? args.frontmatter_after.title.trim() : "";
       if (factSourceRoot && resolvedUid) {
         try {
@@ -347,7 +349,8 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       question = `LDVH Human Gate - 是否创建 Norm：${title}${dirKey ? `（方向键：${dirKey}）` : ""}？`;
     } else {
       nextStatus = "retired";
-      let resolvedUid = typeof args?.object_uid === "string" ? args.object_uid.trim() : "";
+      const rawNormUid = resolveObjectUidArg(args);
+      let resolvedUid = typeof rawNormUid === "string" ? rawNormUid.trim() : "";
       let resolvedTitle = typeof args?.frontmatter_after?.title === "string" ? args.frontmatter_after.title.trim() : "";
       if (factSourceRoot && resolvedUid) {
         try {

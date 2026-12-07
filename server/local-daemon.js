@@ -18,10 +18,12 @@ import {
 
 const BODY_LIMIT = 4 * 1024 * 1024;
 const ALLOWED_BUDGET_TIERS = new Set([10, 20, 30, 40, 50]);
+const ALLOWED_TIMEOUT_SECONDS = new Set([10, 30, 60]);
 const BOOLEAN_SETTING_KEYS = new Set([
   "webEnabled",
   "postWorkReviewAskEnabled",
   "reviewAskSilentRunEnabled",
+  "reviewAskTimeoutEnabled",
   "experienceAccumulationEnabled",
 ]);
 
@@ -161,6 +163,14 @@ function validateSettingsPatch(raw) {
         return { ok: false, error: "injectionBudgetTier must be one of 10, 20, 30, 40, 50" };
       }
       clean.injectionBudgetTier = numeric;
+      continue;
+    }
+    if (key === "reviewAskTimeoutSeconds") {
+      const numeric = Number(value);
+      if (!Number.isInteger(numeric) || !ALLOWED_TIMEOUT_SECONDS.has(numeric)) {
+        return { ok: false, error: "reviewAskTimeoutSeconds must be one of 10, 30, 60" };
+      }
+      clean.reviewAskTimeoutSeconds = numeric;
       continue;
     }
   }

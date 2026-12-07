@@ -16,6 +16,7 @@ import { createDataPathResolver } from "../lib/data-paths.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { runHostDoctor } from "../lib/host-doctor.js";
 import { renderRecallEvaluation, runRecallEvaluation } from "../lib/recall-evaluation.js";
+import { waitPendingAsk } from "../lib/pending-asks.js";
 import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters } from "../adapters/_contract.js";
 
 const packageRoot = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -126,6 +127,16 @@ async function runHostCommand(argv) {
 
 async function main(argv) {
   const startedAt = Date.now();
+  if (argv[0] === "review-ask-wait") {
+    const requestId = valueAfter(argv, "--request-id");
+    if (!requestId) {
+      process.stderr.write("review-ask-wait requires --request-id\n");
+      return 2;
+    }
+    const result = await waitPendingAsk(dataPath, requestId);
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    return 0;
+  }
   if (argv[0] === "recall" && argv[1] === "evaluate") {
     const casesFile = valueAfter(argv, "--cases");
     const cwd = valueAfter(argv, "--project");

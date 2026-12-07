@@ -1109,3 +1109,77 @@ test("ldvh_norm_write：awaitsHumanDecision 必须真的接线到 descriptor（�
 	const plain = toolDescriptorFor("norm-read-object", OPERATIONS["norm-read-object"], async () => ({}));
 	assert.equal(plain.timeoutMs, 30000, "不阻塞在人身上的工具须保留 30s 上限");
 });
+
+test("resolveObjectUidArg 与 normalizeFrontmatterAfter 兼容 uid/id 别名及缺省空对象", async () => {
+	const { resolveObjectUidArg } = await import("../lib/object-reference.js");
+	const { normalizeFrontmatterAfter } = await import("../lib/after-integrity.js");
+
+	assert.equal(resolveObjectUidArg({ object_uid: "a", uid: "b", id: "c" }), "a");
+	assert.equal(resolveObjectUidArg({ uid: "b", id: "c" }), "b");
+	assert.equal(resolveObjectUidArg({ id: "c" }), "c");
+	assert.equal(resolveObjectUidArg({ object_uid: "", uid: "  ", id: null }), undefined);
+
+	assert.deepEqual(normalizeFrontmatterAfter(undefined), {});
+	assert.deepEqual(normalizeFrontmatterAfter({ status: "active" }), { status: "active" });
+	assert.equal(normalizeFrontmatterAfter(null), null);
+	assert.equal(normalizeFrontmatterAfter([]), null);
+	assert.equal(normalizeFrontmatterAfter("bad"), null);
+});
+
+test("registerNormTools：ldvh_norm_read 兼容 uid 参数且 action=update 缺省 frontmatter_after 时默认不改字段", async () => {
+	await withTemp("ldvh-norm-ergonomics.", async (base) => {
+		const f = await governedFixture(base);
+		const seams = fakeSeams();
+		const created = await runWrite(CREATE_ARGS, seams, f);
+		assert.equal(created.outcome, "completed", JSON.stringify(created));
+		const uid = created.result.object_uid;
+
+		const descriptors = makeNormDescriptors({
+			hostSeams: seams,
+			dshHomePath: dshHome(f.home),
+			sessionPersistence: sessionPersistenceWithRoutingLog(f.repo),
+		});
+		const readOut = await descriptors["ldvh_norm_read"].execute(
+			{ uid },
+			{ agent: { session: { header: { cwd: f.repo } } } },
+		);
+		const readEnv = readOut.envelope ?? readOut;
+		assert.equal(readEnv.outcome, "completed");
+		assert.equal(readEnv.result.object_uid, uid);
+		const fp = readEnv.result.fingerprint;
+
+		const updated = await runWrite({
+			action: "update",
+			uid,
+			expected_fingerprint: fp,
+			body_markdown_after: `# 代码风格\n\n${BODY_H2.replace("本规范管辖插件运行时的代码风格与可读性基线。", "本规范管辖插件运行时的代码风格与可读性基线（已更新）。")}`,
+			change_summary: "仅更新正文测试",
+		}, seams, f);
+		assert.equal(updated.outcome, "completed", JSON.stringify(updated));
+		assert.equal(updated.result.object_uid, uid);
+
+		const readById = await descriptors["ldvh_norm_read"].execute(
+			{ id: uid },
+			{ agent: { session: { header: { cwd: f.repo } } } },
+		);
+		const readByIdEnv = readById.envelope ?? readById;
+		assert.equal(readByIdEnv.outcome, "completed");
+		assert.ok(readByIdEnv.result.body.includes("（已更新）"));
+
+		await assert.rejects(
+			runWrite({
+				action: "update",
+				uid,
+				expected_fingerprint: updated.result.fingerprint,
+				frontmatter_after: [],
+				body_markdown_after: readByIdEnv.result.body,
+				change_summary: "非法 frontmatter_after 测试",
+			}, seams, f),
+			/must be a object/,
+		);
+
+		const readSchema = descriptors["ldvh_norm_read"].parameters.properties ?? {};
+		assert.ok(readSchema.uid && readSchema.id, "read schema 须声明 uid/id 别名以兼容严格校验客户端");
+		assert.equal(descriptors["ldvh_norm_read"].parameters.required?.includes("object_uid") ?? false, false);
+	});
+});

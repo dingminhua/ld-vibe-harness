@@ -69,6 +69,8 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
     const settingsGetJson = await settingsGet.json();
     assert.equal(settingsGetJson.ok, true);
     assert.equal(settingsGetJson.settings.injectionBudgetTier, 10);
+    assert.equal(settingsGetJson.settings.reviewAskTimeoutEnabled, false);
+    assert.equal(settingsGetJson.settings.reviewAskTimeoutSeconds, 30);
     assert.equal(settingsGetJson.runtime.webUrl, daemon.webUrl);
     assert.equal(settingsGetJson.runtime.platform, process.platform);
 
@@ -89,6 +91,8 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
       body: JSON.stringify({
         injectionBudgetTier: 30,
         postWorkReviewAskEnabled: true,
+        reviewAskTimeoutEnabled: true,
+        reviewAskTimeoutSeconds: 60,
       }),
     });
     assert.equal(settingsPost.status, 200);
@@ -96,10 +100,21 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
     assert.equal(settingsPostJson.ok, true);
     assert.equal(settingsPostJson.settings.injectionBudgetTier, 30);
     assert.equal(settingsPostJson.settings.postWorkReviewAskEnabled, true);
+    assert.equal(settingsPostJson.settings.reviewAskTimeoutEnabled, true);
+    assert.equal(settingsPostJson.settings.reviewAskTimeoutSeconds, 60);
+
+    const badTimeoutPost = await fetch(`${origin}/ldvh/api/plugin-settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reviewAskTimeoutSeconds: 45 }),
+    });
+    assert.equal(badTimeoutPost.status, 400);
 
     const settingsVerify = await fetch(`${origin}/ldvh/api/plugin-settings`).then((r) => r.json());
     assert.equal(settingsVerify.settings.injectionBudgetTier, 30);
     assert.equal(settingsVerify.settings.postWorkReviewAskEnabled, true);
+    assert.equal(settingsVerify.settings.reviewAskTimeoutEnabled, true);
+    assert.equal(settingsVerify.settings.reviewAskTimeoutSeconds, 60);
 
     // 4. 局域网 Origin 放行 & 公网跨站非法 Origin 拦截
     const lanPost = await fetch(`${origin}/ldvh/api/plugin-settings`, {
@@ -229,11 +244,42 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     assert.ok(proxyTool, "未在 tools/list 中发现 ldvh_app_api_proxy");
     assert.deepEqual(proxyTool._meta?.ui?.visibility, ["app"]);
 
-    // 2. resources/list 包含 ui://ldvh/app.html
+    const reviewAskTool = listToolsRes.tools.find((t) => t.name === "ldvh_review_ask");
+    assert.ok(reviewAskTool, "未在 tools/list 中发现 ldvh_review_ask");
+    assert.equal(reviewAskTool._meta?.ui, undefined, "ldvh_review_ask 不得绑定看板资源，避免非卡片态误弹 UI");
+
+    const reviewCardTool = listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_card");
+    assert.ok(reviewCardTool, "未在 tools/list 中发现 ldvh_review_ask_card");
+    assert.equal(reviewCardTool._meta?.ui?.resourceUri, "ui://ldvh/review-ask.html");
+
+    const reviewStateTool = listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_state");
+    assert.ok(reviewStateTool, "未在 tools/list 中发现 ldvh_review_ask_state");
+    assert.deepEqual(reviewStateTool._meta?.ui?.visibility, ["app"]);
+
+    const reviewActionTool = listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_action");
+    assert.ok(reviewActionTool, "未在 tools/list 中发现 ldvh_review_ask_action");
+    assert.deepEqual(reviewActionTool._meta?.ui?.visibility, ["app"]);
+
+    // 2. resources/list 包含 ui://ldvh/app.html 与独立倒计时卡片 ui://ldvh/review-ask.html
     const listResourcesRes = await client.listResources();
     const appResource = listResourcesRes.resources.find((r) => r.uri === "ui://ldvh/app.html");
     assert.ok(appResource, "resources/list 缺少 ui://ldvh/app.html");
     assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
+
+    const reviewCardResource = listResourcesRes.resources.find((r) => r.uri === "ui://ldvh/review-ask.html");
+    assert.ok(reviewCardResource, "resources/list 缺少 ui://ldvh/review-ask.html");
+    assert.equal(reviewCardResource.mimeType, "text/html;profile=mcp-app");
+
+    const reviewCardHtmlRes = await client.readResource({ uri: "ui://ldvh/review-ask.html" });
+    assert.equal(reviewCardHtmlRes.contents.length, 1);
+    const cardHtml = reviewCardHtmlRes.contents[0].text;
+    assert.equal(reviewCardHtmlRes.contents[0].mimeType, "text/html;profile=mcp-app");
+    assert.ok(Buffer.byteLength(cardHtml, "utf8") < 64 * 1024, "独立把关卡片 HTML 须保持超轻量 (< 64 KiB)");
+    assert.match(cardHtml, /ui\/notifications\/size-changed/);
+    assert.match(cardHtml, /ldvh_review_ask_action/);
+    assert.match(cardHtml, /取消倒计时，等待我决策/);
+    assert.doesNotMatch(cardHtml, /LDVH Cognition Center/);
+    assert.doesNotMatch(cardHtml, /<iframe/i);
 
     // 3. resources/read 返回单文件自包含 MCP App HTML（无 iframe、无地址栏、< 10 MiB）
     const readRes = await client.readResource({ uri: "ui://ldvh/app.html" });
@@ -297,6 +343,82 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     assert.equal(pageResp.status, 200);
     const pageHtml = await pageResp.text();
     assert.match(pageHtml, /<div id="root"><\/div>/);
+
+    // 6. 收口前倒计时把关卡片完整 MCP 闭环（发起 -> 展卡 -> 暂停倒计时防超时 -> 决策 -> 回读）
+    await mkdir(join(dataDir, "ldvh"), { recursive: true });
+    await writeFile(
+      join(dataDir, "ldvh", "settings.yaml"),
+      [
+        "postWorkReviewAskEnabled: true",
+        "reviewAskSilentRunEnabled: false",
+        "reviewAskTimeoutEnabled: true",
+        "reviewAskTimeoutSeconds: 30",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const askStart = await client.callTool({
+      name: "ldvh_review_ask",
+      arguments: {
+        point: "post-work",
+        task: "MCP 端到端倒计时卡片测试",
+        conclusion_summary: "完成独立倒计时卡片与 app-only 工具接入，待人工点选决策。",
+      },
+    });
+    assert.equal(askStart.isError, false);
+    const askText = askStart.content?.[0]?.text ?? "";
+    const reqMatch = askText.match(/request_id:\s*([A-Za-z0-9._-]+)/);
+    assert.ok(reqMatch, `ldvh_review_ask 应返回 request_id，实际输出：\n${askText}`);
+    const reqId = reqMatch[1];
+
+    const cardShow = await client.callTool({
+      name: "ldvh_review_ask_card",
+      arguments: { request_id: reqId },
+    });
+    assert.equal(cardShow.isError, false);
+    assert.equal(cardShow.structuredContent?.ok, true);
+    assert.equal(cardShow.structuredContent?.record?.status, "counting");
+    assert.equal(typeof cardShow.structuredContent?.record?.cardShownAt, "number");
+
+    const pauseRes = await client.callTool({
+      name: "ldvh_review_ask_action",
+      arguments: { requestId: reqId, action: "pause" },
+    });
+    assert.equal(pauseRes.structuredContent?.ok, true);
+    assert.equal(pauseRes.structuredContent?.record?.status, "paused");
+
+    const blockedTimeoutRes = await client.callTool({
+      name: "ldvh_review_ask_action",
+      arguments: { requestId: reqId, action: "timeout" },
+    });
+    assert.equal(blockedTimeoutRes.structuredContent?.record?.status, "paused", "暂停后不得被超时覆盖");
+
+    const decideRes = await client.callTool({
+      name: "ldvh_review_ask_action",
+      arguments: { requestId: reqId, action: "decide", decision: "review" },
+    });
+    assert.equal(decideRes.structuredContent?.ok, true);
+    assert.equal(decideRes.structuredContent?.record?.status, "answered");
+    assert.equal(decideRes.structuredContent?.record?.decision, "review");
+
+    const stateRes = await client.callTool({
+      name: "ldvh_review_ask_state",
+      arguments: { requestId: reqId },
+    });
+    assert.equal(stateRes.structuredContent?.ok, true);
+    assert.equal(stateRes.structuredContent?.record?.decision, "review");
+
+    const askFinal = await client.callTool({
+      name: "ldvh_review_ask",
+      arguments: {
+        point: "post-work",
+        task: "MCP 端到端倒计时卡片测试",
+        conclusion_summary: "完成独立倒计时卡片与 app-only 工具接入，待人工点选决策。",
+        request_id: reqId,
+      },
+    });
+    assert.equal(askFinal.isError, false);
+    assert.match(askFinal.content?.[0]?.text ?? "", /decision:\s*review/);
   } finally {
     try { await client.close(); } catch { /* ignore */ }
     await rm(sandbox, { recursive: true, force: true });

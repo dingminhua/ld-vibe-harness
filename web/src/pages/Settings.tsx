@@ -20,6 +20,8 @@ interface PluginSettings {
   injectionBudgetTier: number;
   postWorkReviewAskEnabled: boolean;
   reviewAskSilentRunEnabled: boolean;
+  reviewAskTimeoutEnabled: boolean;
+  reviewAskTimeoutSeconds: number;
   experienceAccumulationEnabled: boolean;
 }
 
@@ -49,12 +51,15 @@ interface GovernedProjectEntry {
 
 const API_ROOT = `${import.meta.env?.BASE_URL ?? '/'}api`;
 const BUDGET_TIERS = [10, 20, 30, 40, 50] as const;
+const TIMEOUT_SECONDS_OPTIONS = [10, 30, 60] as const;
 
 const DEFAULT_SETTINGS: PluginSettings = {
   webEnabled: true,
   injectionBudgetTier: 10,
   postWorkReviewAskEnabled: false,
   reviewAskSilentRunEnabled: false,
+  reviewAskTimeoutEnabled: false,
+  reviewAskTimeoutSeconds: 30,
   experienceAccumulationEnabled: true,
 };
 
@@ -349,9 +354,14 @@ export default function Settings() {
     if (!confirmed) return;
     setBusyProject(project.id);
     try {
+      const remaining = projects.filter((p) => p.id !== project.id);
+      const nextDefaultProjectId = project.id === defaultProjectId && remaining.length > 0
+        ? remaining[0].id
+        : undefined;
       const res = await postJson<{ ok?: boolean; error?: { message?: string } }>('/governed-projects/unregister', {
         id: project.id,
         path: project.path,
+        ...(nextDefaultProjectId ? { nextDefaultProjectId } : {}),
         human_confirmed: true,
       });
       if (!res?.ok) {
@@ -624,6 +634,70 @@ export default function Settings() {
         </p>
         <div className="mt-4 grid gap-2.5 md:grid-cols-2">
           {switchItems.filter((item) => item.group === 'review').map(renderToggleRow)}
+
+          {/* 倒计时：超时自动推进（与 DSH 对齐，提供 10s / 30s / 60s 时长选项，默认 30s） */}
+          <div className="flex items-start justify-between gap-4 rounded-md border border-ldvh-border/70 bg-ldvh-bg/60 px-3.5 py-3 md:col-span-2">
+            <div className="min-w-0 flex-1">
+              <div className="ldvh-card-title text-sm">
+                {isEn ? 'Countdown: auto-proceed on timeout' : '倒计时：超时自动推进'}
+              </div>
+              <p className="ldvh-caption mt-0.5">
+                {isEn
+                  ? 'Show a countdown (10 / 30 / 60s, default 30s) on review prompt cards; if unanswered when time expires, proceed directly as unanswered. You can pause the countdown anytime on the card to wait for your decision (supported on DSH & Antigravity).'
+                  : '请示卡片显示倒计时（10 / 30 / 60 秒，默认 30 秒），到点未选按未答复直接推进；可在卡片上点击「取消倒计时，等待我决策」随时暂停（支持 DSH 与 Antigravity 宿主）。'}
+              </p>
+            </div>
+            <div className="mt-0.5 flex shrink-0 items-center gap-2.5">
+              <select
+                aria-label={isEn ? 'Countdown seconds' : '倒计时秒数'}
+                value={
+                  TIMEOUT_SECONDS_OPTIONS.includes(Number(settings.reviewAskTimeoutSeconds) as 10 | 30 | 60)
+                    ? String(settings.reviewAskTimeoutSeconds)
+                    : '30'
+                }
+                disabled={
+                  !settings.reviewAskTimeoutEnabled
+                  || savingKey === 'reviewAskTimeoutSeconds'
+                  || savingKey === 'reviewAskTimeoutEnabled'
+                  || loading
+                }
+                onChange={(e) => {
+                  const sec = Number(e.target.value);
+                  if (TIMEOUT_SECONDS_OPTIONS.includes(sec as 10 | 30 | 60)) {
+                    void updateSettings('reviewAskTimeoutSeconds', { reviewAskTimeoutSeconds: sec });
+                  }
+                }}
+                className="rounded-md border border-ldvh-border bg-ldvh-panel px-2.5 py-1 font-mono text-xs font-medium text-ldvh-text-primary transition-colors focus:border-ldvh-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {TIMEOUT_SECONDS_OPTIONS.map((sec) => (
+                  <option key={sec} value={String(sec)}>
+                    {sec}s
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                role="switch"
+                aria-label={isEn ? 'Countdown: auto-proceed on timeout' : '倒计时：超时自动推进'}
+                aria-checked={Boolean(settings.reviewAskTimeoutEnabled)}
+                disabled={savingKey === 'reviewAskTimeoutEnabled' || loading}
+                onClick={() => void updateSettings('reviewAskTimeoutEnabled', {
+                  reviewAskTimeoutEnabled: !settings.reviewAskTimeoutEnabled,
+                })}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                  settings.reviewAskTimeoutEnabled
+                    ? 'border-ldvh-accent bg-ldvh-accent'
+                    : 'border-ldvh-border bg-ldvh-panel'
+                } ${savingKey === 'reviewAskTimeoutEnabled' ? 'opacity-60' : ''}`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    settings.reviewAskTimeoutEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
