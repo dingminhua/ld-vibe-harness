@@ -1,21 +1,66 @@
+import { useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, GitBranch } from 'lucide-react';
 import { useI18n } from '@/i18n/context';
 import { projectColorVar, resolvedProjectColorKey } from '@/shared/projectColors';
 import { useProjectScope } from '@/utils/projectContext';
+import { formatWorktreeDisplay, sortWorktreesForDisplay } from '@/utils/worktreeDisplay';
 
-type BranchOption = { path: string; branch?: string; isMain?: boolean };
+type BranchOption = { path: string; branch?: string; head?: string; isMain?: boolean };
+
+const BRANCHES_COLLAPSED_STORAGE_KEY = 'ldvh-scope-branches-collapsed';
+const AUTO_COLLAPSE_THRESHOLD = 4;
+
+function readStoredBranchesCollapsed(): boolean | null {
+  try {
+    const raw = localStorage.getItem(BRANCHES_COLLAPSED_STORAGE_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export default function ProjectScopeBar() {
   const { t } = useI18n();
   const { projects, selectedProjectId, selectedWorktreePath, selectProject, loading, error } = useProjectScope();
-
-  if (loading || error || projects.length === 0) return null;
+  const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(readStoredBranchesCollapsed);
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null;
   const selectedColorKey = selectedProject ? resolvedProjectColorKey(selectedProject.color, selectedProject.id) : null;
   const selectedColor = selectedColorKey ? projectColorVar(selectedColorKey) : '';
-  const branches: BranchOption[] = selectedProject
-    ? (selectedProject.worktrees.length > 0 ? selectedProject.worktrees : [{ path: selectedProject.path, isMain: true }])
-    : [];
+
+  const branches = useMemo<BranchOption[]>(() => {
+    if (!selectedProject) return [];
+    const raw: BranchOption[] = selectedProject.worktrees.length > 0
+      ? selectedProject.worktrees
+      : [{ path: selectedProject.path, isMain: true }];
+    return sortWorktreesForDisplay(raw);
+  }, [selectedProject]);
+
+  if (loading || error || projects.length === 0) return null;
+
+  const activePath = selectedWorktreePath || selectedProject?.path || '';
+  const activeBranch = branches.find((branch) => branch.path === activePath) ?? branches[0] ?? null;
+  const effectiveCollapsed = manualCollapsed ?? (branches.length > AUTO_COLLAPSE_THRESHOLD);
+
+  const toggleBranchesCollapsed = () => {
+    const next = !effectiveCollapsed;
+    setManualCollapsed(next);
+    try {
+      localStorage.setItem(BRANCHES_COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      void 0;
+    }
+  };
+
+  const visibleBranches = effectiveCollapsed
+    ? (activeBranch ? [activeBranch] : [])
+    : branches;
+
+  const detachedLabel = t('projectSwitcher.detached');
+  const detachedShort = t('projectSwitcher.detachedShort');
+  const detachedHint = t('projectSwitcher.detachedHint');
 
   return (
     <div className="ldvh-scope-bar">
@@ -65,16 +110,36 @@ export default function ProjectScopeBar() {
 
       {selectedProject && branches.length > 1 && (
         <div className="ldvh-scope-tab-list" role="tablist" aria-label={t('projectSwitcher.branch')}>
-          {branches.map((branch) => {
-            const active = branch.path === (selectedWorktreePath ?? selectedProject.path);
-            const label = branch.branch ?? (branch.isMain ? 'main' : branch.path);
+          <button
+            type="button"
+            aria-expanded={!effectiveCollapsed}
+            onClick={toggleBranchesCollapsed}
+            className="ldvh-scope-tab border-dashed text-ldvh-text-secondary hover:text-ldvh-text-primary"
+            title={effectiveCollapsed
+              ? t('projectSwitcher.expandBranches', { count: String(branches.length) })
+              : t('projectSwitcher.collapseBranches')}
+          >
+            <GitBranch size={12} className="shrink-0 opacity-75" />
+            <span className="whitespace-nowrap">
+              {effectiveCollapsed
+                ? t('projectSwitcher.expandBranches', { count: String(branches.length) })
+                : t('projectSwitcher.collapseBranches')}
+            </span>
+            {effectiveCollapsed
+              ? <ChevronDown size={13} className="shrink-0 opacity-75" />
+              : <ChevronUp size={13} className="shrink-0 opacity-75" />}
+          </button>
+
+          {visibleBranches.map((branch) => {
+            const active = branch.path === activePath;
+            const info = formatWorktreeDisplay(branch, detachedLabel, detachedHint);
             return (
               <button
                 key={branch.path}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                title={branch.path}
+                title={info.tooltip}
                 onClick={() => selectProject(selectedProject.id, branch.path)}
                 className={`ldvh-scope-tab ${active ? 'ldvh-scope-tab-selected' : ''}`}
                 style={
@@ -86,7 +151,12 @@ export default function ProjectScopeBar() {
                     : undefined
                 }
               >
-                <span className={`ldvh-scope-name ${active ? 'ldvh-scope-name-selected' : ''}`}>{label}</span>
+                <span className={`ldvh-scope-name ${active ? 'ldvh-scope-name-selected' : ''}`}>{info.label}</span>
+                {info.isDetached && (
+                  <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1 py-0.5 text-[10px] font-medium leading-none text-amber-600 dark:text-amber-300">
+                    {detachedShort}
+                  </span>
+                )}
               </button>
             );
           })}
