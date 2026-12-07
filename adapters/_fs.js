@@ -1,4 +1,4 @@
-import { cp, lstat, mkdir, readFile, realpath, rm, symlink, unlink } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, readFile, realpath, rm, symlink, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /**
@@ -26,11 +26,36 @@ export async function readJsonIfExists(path) {
   }
 }
 
-/** 镜像目录：先清掉目标再整体复制，保证不残留源里已删除的文件。 */
+async function syncDirInPlace(from, to, filter) {
+  const existingKind = await pathKind(to);
+  if (existingKind !== "dir") {
+    if (existingKind !== "missing") await rm(to, { recursive: true, force: true });
+    await mkdir(to, { recursive: true });
+  }
+  const srcEntries = await readdir(from, { withFileTypes: true });
+  const expected = new Set();
+  for (const entry of srcEntries) {
+    const srcPath = join(from, entry.name);
+    const dstPath = join(to, entry.name);
+    if (typeof filter === "function" && !filter(srcPath, dstPath)) continue;
+    expected.add(entry.name);
+    if (entry.isDirectory()) {
+      await syncDirInPlace(srcPath, dstPath, filter);
+    } else {
+      await cp(srcPath, dstPath, { force: true });
+    }
+  }
+  const dstEntries = await readdir(to, { withFileTypes: true });
+  for (const entry of dstEntries) {
+    if (expected.has(entry.name)) continue;
+    await rm(join(to, entry.name), { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
+  }
+}
+
+/** 镜像目录：先就地覆写更新再清理多余旧项，避免先 rm -rf 导致目录真空或 Windows EBUSY 半毁。 */
 export async function mirrorDir(from, to, { filter } = {}) {
-  await rm(to, { recursive: true, force: true });
-  await mkdir(dirname(to), { recursive: true });
-  await cp(from, to, { recursive: true, force: true, filter });
+  if (typeof filter === "function" && !filter(from, to)) return;
+  await syncDirInPlace(from, to, filter);
 }
 
 export async function copyFileTo(from, to) {

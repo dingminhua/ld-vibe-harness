@@ -128,6 +128,35 @@ test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清�
   }
 });
 
+test("mirrorDir 就地覆写更新并清理多余旧项，且遵守 filter 排除规则", async () => {
+  const { mirrorDir } = await import("../adapters/_fs.js");
+  const sandbox = await mkdtemp(join(tmpdir(), "ldvh-mirror-"));
+  const src = join(sandbox, "src");
+  const dst = join(sandbox, "dst");
+  try {
+    await mkdir(join(src, "sub"), { recursive: true });
+    await writeFile(join(src, "keep.txt"), "new-content", "utf8");
+    await writeFile(join(src, "sub", "item.txt"), "sub-content", "utf8");
+    await writeFile(join(src, "skip.txt"), "should-skip", "utf8");
+
+    await mkdir(join(dst, "stale-dir"), { recursive: true });
+    await writeFile(join(dst, "keep.txt"), "old-content", "utf8");
+    await writeFile(join(dst, "stale.txt"), "gone", "utf8");
+    await writeFile(join(dst, "stale-dir", "old.txt"), "gone", "utf8");
+    await writeFile(join(dst, "skip.txt"), "must-remove-filtered", "utf8");
+
+    await mirrorDir(src, dst, { filter: (p) => !p.endsWith("skip.txt") });
+
+    assert.equal(await readFile(join(dst, "keep.txt"), "utf8"), "new-content");
+    assert.equal(await readFile(join(dst, "sub", "item.txt"), "utf8"), "sub-content");
+    assert.equal(await lstat(join(dst, "stale.txt")).then(() => true, () => false), false);
+    assert.equal(await lstat(join(dst, "stale-dir")).then(() => true, () => false), false);
+    assert.equal(await lstat(join(dst, "skip.txt")).then(() => true, () => false), false);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
 test("Antigravity 安装器：目标是符号链接时拒绝", async () => {
   const adapter = getHostAdapter("antigravity");
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-ag-link-"));

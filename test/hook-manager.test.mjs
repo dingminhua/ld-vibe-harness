@@ -478,8 +478,8 @@ test("parseHookPaths 能提取 runnerPath 与 workspaceRoot，路径失效时 in
 	});
 });
 
-test("旧版 1.0.0-dev.3 与 2.0.0 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至 2.1.0", async () => {
-	assert.equal(HOOK_BUNDLE_VERSION, "2.1.0");
+test("旧版 1.0.0-dev.3 与 2.0.0 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至 2.1.1", async () => {
+	assert.equal(HOOK_BUNDLE_VERSION, "2.1.1");
 	await withTemp("ldvh-hm-legacy.", async (base) => {
 		const root = await initRepo(base);
 		const legacyCommitMsg = renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "1.0.0-dev.3", hookName: "commit-msg" });
@@ -490,13 +490,41 @@ test("旧版 1.0.0-dev.3 与 2.0.0 钩子即使 runnerPath 仍存在也应判为
 		const inspected = await inspectHook(root);
 		assert.equal(inspected.state, "outdated");
 		assert.equal(inspected.hookBundleVersion, "1.0.0-dev.3");
-		assert.equal(inspected.expectedHookBundleVersion, "2.1.0");
+		assert.equal(inspected.expectedHookBundleVersion, "2.1.1");
 
 		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: base });
 		assert.equal(install.ok, true, install.error?.message);
 		assert.equal(install.value.state, "managed");
-		assert.equal(install.value.hookBundleVersion, "2.1.0");
+		assert.equal(install.value.hookBundleVersion, "2.1.1");
 		assert.equal(install.value.rewritten, 2);
+	});
+});
+
+test("renderHook 兼容 Windows Git worktree 正斜杠绝对路径参数而不重复拼接 worktree 前缀", async () => {
+	await withTemp("ldvh-hm-worktree-path.", async (base) => {
+		const root = await initRepo(base);
+		const fakeRunner = join(base, "runner.js");
+		await writeFile(
+			fakeRunner,
+			"const idx = process.argv.indexOf('--message-file'); process.stdout.write(process.argv[idx + 1] ?? '');\n",
+			"utf8",
+		);
+		const rendered = renderHook({
+			runnerPath: fakeRunner,
+			workspaceRoot: base,
+			interpreterCandidates: [process.execPath],
+			hookName: "commit-msg",
+		});
+		const hookFile = join(root, ".git", "hooks", "commit-msg");
+		await writeFile(hookFile, rendered, { mode: 0o755 });
+		assert.match(rendered, /\|\s*\[A-Za-z\]:\[\\\\\/\]\*\s*\|/);
+		const arg = "C:/work/repo/.git/worktrees/stage/COMMIT_EDITMSG";
+		const shExe = await resolveShCommand();
+		if (shExe) {
+			const execAsync = promisify(execFile);
+			const out = await execAsync(shExe, [hookFile, arg], { cwd: root });
+			assert.equal(out.stdout, arg);
+		}
 	});
 });
 
