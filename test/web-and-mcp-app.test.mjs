@@ -344,6 +344,10 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     const pageHtml = await pageResp.text();
     assert.match(pageHtml, /<div id="root"><\/div>/);
 
+    // 5b. MCP App 沙盒 iframe 禁止原生 window.confirm / alert / prompt（无 allow-modals 时会静默返回 false）
+    const settingsSrc = await readFile(join(REPO_ROOT, "web", "src", "pages", "Settings.tsx"), "utf8");
+    assert.doesNotMatch(settingsSrc, /\bwindow\.(?:confirm|alert|prompt)\s*\(/, "Settings.tsx 不得使用原生弹窗，须改用内联确认 UI");
+
     // 6. 收口前倒计时把关卡片完整 MCP 闭环（发起 -> 展卡 -> 暂停倒计时防超时 -> 决策 -> 回读）
     await mkdir(join(dataDir, "ldvh"), { recursive: true });
     await writeFile(

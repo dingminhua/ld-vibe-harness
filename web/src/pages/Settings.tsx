@@ -96,6 +96,10 @@ export default function Settings() {
   const [newId, setNewId] = useState('');
   const [inspectSummary, setInspectSummary] = useState<string | null>(null);
   const [busyProject, setBusyProject] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    projectId: string;
+    action: 'uninstall-hook' | 'unregister';
+  } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [pickingDir, setPickingDir] = useState(false);
 
@@ -320,12 +324,7 @@ export default function Settings() {
   };
 
   const handleUninstallHook = async (project: GovernedProjectEntry) => {
-    const confirmed = window.confirm(
-      isEn
-        ? `Uninstall LDVH Git Gate Hook from "${project.id}"?`
-        : `确认要卸载「${project.id}」的 LDVH Git Gate Hook 吗？`,
-    );
-    if (!confirmed) return;
+    setPendingConfirm(null);
     setBusyProject(project.id);
     try {
       const res = await postJson<{ ok?: boolean; error?: { message?: string } }>('/governed-projects/uninstall-hook', {
@@ -346,12 +345,7 @@ export default function Settings() {
   };
 
   const handleUnregister = async (project: GovernedProjectEntry) => {
-    const confirmed = window.confirm(
-      isEn
-        ? `Unregister governed project "${project.id}"? Files in ldvh-base/ will not be deleted.`
-        : `确认取消管辖「${project.id}」吗？仓库内的 ldvh-base/ 文件不会被删除。`,
-    );
-    if (!confirmed) return;
+    setPendingConfirm(null);
     setBusyProject(project.id);
     try {
       const remaining = projects.filter((p) => p.id !== project.id);
@@ -850,7 +844,11 @@ export default function Settings() {
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => void handleUninstallHook(project)}
+                      onClick={() => setPendingConfirm(
+                        pendingConfirm?.projectId === project.id && pendingConfirm.action === 'uninstall-hook'
+                          ? null
+                          : { projectId: project.id, action: 'uninstall-hook' },
+                      )}
                       className="whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs text-ldvh-text-secondary hover:text-ldvh-text-primary disabled:opacity-50"
                     >
                       {isEn ? 'Uninstall Hook' : '卸载 Hook'}
@@ -858,13 +856,59 @@ export default function Settings() {
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => void handleUnregister(project)}
+                      onClick={() => setPendingConfirm(
+                        pendingConfirm?.projectId === project.id && pendingConfirm.action === 'unregister'
+                          ? null
+                          : { projectId: project.id, action: 'unregister' },
+                      )}
                       className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
                     >
                       <Trash2 size={12} className="shrink-0" />
                       {isEn ? 'Unregister' : '取消管辖'}
                     </button>
                   </div>
+
+                  {/* 内联二次确认条：兼容 Antigravity MCP App 沙盒 iframe（禁止 window.confirm） */}
+                  {pendingConfirm?.projectId === project.id && (
+                    <div
+                      role="alertdialog"
+                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-200"
+                    >
+                      <span className="min-w-0 flex-1 leading-relaxed">
+                        {pendingConfirm.action === 'unregister'
+                          ? (isEn
+                              ? `Confirm unregistering "${project.id}"? This removes the registration and managed Git Hook; files in ldvh-base/ will not be deleted.`
+                              : `确认取消管辖「${project.id}」吗？将移除管辖登记并卸载托管 Git Hook，仓库内的 ldvh-base/ 文件不会被删除。`)
+                          : (isEn
+                              ? `Confirm uninstalling the LDVH Git Gate Hook from "${project.id}"?`
+                              : `确认卸载「${project.id}」的 LDVH Git Gate Hook 吗？`)}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setPendingConfirm(null)}
+                          className="whitespace-nowrap rounded border border-ldvh-border bg-ldvh-panel px-2.5 py-1 text-xs font-medium text-ldvh-text-secondary hover:text-ldvh-text-primary disabled:opacity-50"
+                        >
+                          {isEn ? 'Cancel' : '取消'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void (
+                            pendingConfirm.action === 'unregister'
+                              ? handleUnregister(project)
+                              : handleUninstallHook(project)
+                          )}
+                          className="whitespace-nowrap rounded bg-rose-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          {pendingConfirm.action === 'unregister'
+                            ? (isEn ? 'Confirm Unregister' : '确认取消管辖')
+                            : (isEn ? 'Confirm Uninstall' : '确认卸载 Hook')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* 项目色标 */}
                   <div className="flex flex-wrap items-center gap-1.5 border-t border-ldvh-border/50 pt-2.5">
