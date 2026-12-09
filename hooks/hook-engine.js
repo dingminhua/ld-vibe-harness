@@ -600,7 +600,7 @@ function parseStrictAskAnswerLine(text, allowedSet) {
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !/^(?:Created At|Completed At):/.test(line));
+    .filter((line) => line.length > 0 && !/^(?:Created At|Completed At|Duration):/.test(line));
   if (meaningfulLines.length !== 1) return null;
   const match = /^A1:\s*(.+)$/.exec(meaningfulLines[0]);
   if (!match) return null;

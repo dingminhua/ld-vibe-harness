@@ -1989,3 +1989,110 @@ test("经验自动沉淀守卫：Antigravity PreToolUse(ask_question) 拦截询�
     await rm(sandbox, { recursive: true, force: true });
   }
 });
+
+test("Human Gate 与把关请示回执含 Duration 元数据行时仍能准确解析放行", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-duration-ask-");
+  try {
+    const transcriptFile = join(sandbox, "transcript.jsonl");
+    await writeFile(
+      transcriptFile,
+      `${JSON.stringify({ step_index: 10, source: "USER_EXPLICIT", type: "USER_INPUT", content: "取消项目" })}\n`,
+      "utf8",
+    );
+
+    const unregisterCall = {
+      name: "ldvh_unregister_governed_project",
+      args: { id: "ld-ofc-apk", path: "E:\\PokerTools\\ld-ofc-apk" },
+    };
+
+    const denied = await engine.handlePreToolUse({
+      conversationId: "conv-duration",
+      cwd: governedDir,
+      transcriptPath: transcriptFile,
+      toolCall: unregisterCall,
+    });
+    assert.equal(denied.decision, "deny");
+    assert.match(denied.reason, /ld-ofc-apk/);
+
+    await writeFile(
+      transcriptFile,
+      [
+        JSON.stringify({ step_index: 10, source: "USER_EXPLICIT", type: "USER_INPUT", content: "取消项目" }),
+        JSON.stringify({
+          step_index: 12,
+          source: "MODEL",
+          type: "GENERIC",
+          status: "DONE",
+          content: "Created At: 2026-12-09T16:17:09+08:00\nCompleted At: 2026-12-09T16:18:09+08:00\nDuration: 59s\nA1: 确认执行",
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    await engine.handlePostToolUse({
+      conversationId: "conv-duration",
+      cwd: governedDir,
+      transcriptPath: transcriptFile,
+      toolCall: {
+        name: "ask_question",
+        args: {
+          questions: [{
+            question: "LDVH Human Gate - 是否取消项目管辖：ld-ofc-apk（E:\\PokerTools\\ld-ofc-apk）？",
+            options: ["确认执行", "拒绝取消"],
+          }],
+        },
+      },
+      toolResult: "Created At: 2026-12-09T16:17:09+08:00\nCompleted At: 2026-12-09T16:18:09+08:00\nDuration: 1m22s\nA1: 确认执行",
+    });
+
+    const allowed = await engine.handlePreToolUse({
+      conversationId: "conv-duration",
+      cwd: governedDir,
+      transcriptPath: transcriptFile,
+      toolCall: unregisterCall,
+    });
+    assert.equal(allowed.decision, "allow", "含 Duration 行时 Human Gate 应能识别确认并放行");
+    assert.equal(allowed.overwrite._ldvh_context.humanApprovedViaHook, true);
+
+    const reviewResult = await engine.handlePostToolUse({
+      conversationId: "conv-duration",
+      cwd: governedDir,
+      transcriptPath: transcriptFile,
+      toolCall: {
+        name: "ldvh_review_ask",
+        args: { point: "post-work", conclusion_summary: "完成测试验证" },
+      },
+      toolResult: { fingerprint: "fp-duration-1" },
+    });
+    assert.ok(reviewResult !== null);
+
+    await writeFile(
+      transcriptFile,
+      [
+        JSON.stringify({ step_index: 10, source: "USER_EXPLICIT", type: "USER_INPUT", content: "取消项目" }),
+        JSON.stringify({
+          step_index: 15,
+          source: "MODEL",
+          type: "GENERIC",
+          status: "DONE",
+          content: "Created At: 2026-12-09T16:20:00+08:00\nCompleted At: 2026-12-09T16:21:10+08:00\nDuration: 1m10s\nA1: 代理复核",
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    await engine.handlePostToolUse({
+      conversationId: "conv-duration",
+      cwd: governedDir,
+      transcriptPath: transcriptFile,
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH 收口前把关", options: ["代理复核", "主控自查", "直接推进"] }] } },
+      toolResult: "Created At: 2026-12-09T16:20:00+08:00\nCompleted At: 2026-12-09T16:21:10+08:00\nDuration: 1m10s\nA1: 代理复核",
+    });
+
+    const recordedAsk = await findReviewAskDecision(dataPath, "fp-duration-1");
+    assert.equal(recordedAsk.ok, true, "含 Duration 行时把关请示回执也应正确落盘");
+    assert.equal(recordedAsk.value?.answer, "review");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
