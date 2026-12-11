@@ -7,35 +7,68 @@ import { createDataPathResolver } from "../lib/data-paths.js";
 import {
 	createPendingAsk,
 	decidePendingAsk,
+	enrichPendingAskSnapshot,
 	getPendingAsk,
 	markPendingAskCardShown,
 	pausePendingAsk,
+	startPendingAskCountdown,
 	timeoutPendingAsk,
 	waitPendingAsk,
 } from "../lib/pending-asks.js";
 import { createAntigravityHostSeams } from "../lib/host-seams.js";
 import { executeReviewAsk } from "../lib/review-ask-tool.js";
 
-test("pending-asks 状态机：倒计时到期自动 timed_out，点击暂停后永不超时直至人为决策", async () => {
+test("pending-asks 三阶段状态机：未展卡/未到期严禁提前超时，渲染后足额起算，暂停后永不超时", async () => {
 	const sandbox = await mkdtemp(join(tmpdir(), "ldvh-pending-ask-"));
 	const dataPath = createDataPathResolver(sandbox);
 	try {
-		// 1) 超时分支
+		// 1) 创建后处于 pending_card，绝不启动倒计时；未展卡或未到期时 timeoutPendingAsk 必须拒绝
 		const r1 = await createPendingAsk(dataPath, {
 			requestId: "req-timeout-1",
 			fingerprint: "fp1",
 			point: "post-work",
-			task: "测试超时",
+			task: "测试三阶段超时",
 			conclusionSummary: "结论1",
 			question: "Q1?",
 			timeoutSeconds: 10,
 		});
-		assert.equal(r1.status, "counting");
-		const t1 = await timeoutPendingAsk(dataPath, "req-timeout-1");
-		assert.equal(t1.status, "timed_out");
-		assert.equal(t1.decision, null);
+		assert.equal(r1.status, "pending_card");
+		assert.equal(r1.expiresAt, null);
+		assert.equal(r1.cardShownAt, null);
+		assert.equal((await timeoutPendingAsk(dataPath, "req-timeout-1")).status, "pending_card", "未展卡时绝不得超时");
 
-		// 2) 先点击「取消倒计时，等待我决策」，再尝试触发 timeout 必须被阻止，直到人工点选
+		// 2) 派发展卡进入 awaiting_render，仍不扣减用户倒计时，重复展卡不续命
+		const shown1 = await markPendingAskCardShown(dataPath, "req-timeout-1", { renderGraceMs: 15000 });
+		assert.equal(shown1.status, "awaiting_render");
+		assert.equal(typeof shown1.cardDispatchedAt, "number");
+		assert.equal(typeof shown1.renderGraceDeadline, "number");
+		assert.equal(shown1.expiresAt, null);
+		assert.equal((await timeoutPendingAsk(dataPath, "req-timeout-1")).status, "awaiting_render", "待渲染阶段绝不得提前超时");
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		const shown2 = await markPendingAskCardShown(dataPath, "req-timeout-1");
+		assert.equal(shown2.cardDispatchedAt, shown1.cardDispatchedAt, "重复展卡不得刷新派发时间");
+		assert.equal(shown2.renderGraceDeadline, shown1.renderGraceDeadline, "重复展卡不得续命宽限期");
+
+		// 3) 卡片渲染完成触发 startPendingAskCountdown，才正式起算足额倒计时，且未到 expiresAt 时拒绝提前强杀
+		const started1 = await startPendingAskCountdown(dataPath, "req-timeout-1");
+		assert.equal(started1.status, "counting");
+		assert.equal(typeof started1.countdownStartedAt, "number");
+		assert.equal(started1.expiresAt - started1.countdownStartedAt, 10000);
+		const snap = enrichPendingAskSnapshot(started1, started1.countdownStartedAt + 1000);
+		assert.equal(snap.remainingMs, 9000);
+
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		const started2 = await startPendingAskCountdown(dataPath, "req-timeout-1");
+		assert.equal(started2.expiresAt, started1.expiresAt, "已开始倒计时后重复 start_countdown 不得续命");
+
+		const earlyTimeout = await timeoutPendingAsk(dataPath, "req-timeout-1");
+		assert.equal(earlyTimeout.status, "counting", "未到达 expiresAt 前绝不得被提前标记 timed_out");
+
+		const forcedTimeout = await timeoutPendingAsk(dataPath, "req-timeout-1", { force: true });
+		assert.equal(forcedTimeout.status, "timed_out");
+		assert.equal(forcedTimeout.decision, null);
+
+		// 4) 任意未决态点击「取消倒计时，等待我决策」，之后即使 force 之外也绝不得超时，直到人工点选
 		await createPendingAsk(dataPath, {
 			requestId: "req-pause-1",
 			fingerprint: "fp2",
@@ -45,60 +78,61 @@ test("pending-asks 状态机：倒计时到期自动 timed_out，点击暂停后
 			question: "Q2?",
 			timeoutSeconds: 10,
 		});
+		await markPendingAskCardShown(dataPath, "req-pause-1");
 		const paused = await pausePendingAsk(dataPath, "req-pause-1");
 		assert.equal(paused.status, "paused");
 		assert.ok(typeof paused.pausedAt === "number");
 
-		const tryTimeoutWhilePaused = await timeoutPendingAsk(dataPath, "req-pause-1");
+		const tryTimeoutWhilePaused = await timeoutPendingAsk(dataPath, "req-pause-1", { force: true });
 		assert.equal(tryTimeoutWhilePaused.status, "paused", "暂停后绝不得被标记为超时");
 
 		const decided = await decidePendingAsk(dataPath, "req-pause-1", "review");
 		assert.equal(decided.status, "answered");
 		assert.equal(decided.decision, "review");
 
-		// 3) waitPendingAsk 在暂停后等待用户点选唤醒
+		// 5) waitPendingAsk：在 awaiting_render 超过宽限期时自动切入 counting，并响应暂停/决策唤醒
 		await createPendingAsk(dataPath, {
-			requestId: "req-wait-1",
+			requestId: "req-wait-grace",
 			fingerprint: "fp3",
 			point: "post-work",
-			task: "测试异步等待",
+			task: "测试渲染宽限期自动兜底",
 			conclusionSummary: "结论3",
 			question: "Q3?",
 			timeoutSeconds: 10,
 		});
+		await markPendingAskCardShown(dataPath, "req-wait-grace", { renderGraceMs: 60 });
 		setTimeout(async () => {
-			await pausePendingAsk(dataPath, "req-wait-1");
-			await decidePendingAsk(dataPath, "req-wait-1", "skip");
-		}, 120);
-		const waited = await waitPendingAsk(dataPath, "req-wait-1", { pollMs: 30, maxWaitMs: 5000 });
+			const mid = await getPendingAsk(dataPath, "req-wait-grace");
+			assert.equal(mid.status, "counting", "超过渲染宽限期后后台应自动启动倒计时，防止挂机死锁");
+			await decidePendingAsk(dataPath, "req-wait-grace", "skip");
+		}, 180);
+		const waited = await waitPendingAsk(dataPath, "req-wait-grace", { pollMs: 25, maxWaitMs: 5000, renderGraceMs: 60 });
 		assert.equal(waited.status, "answered");
 		assert.equal(waited.decision, "skip");
 
-		// 4) markPendingAskCardShown 仅首次展示对齐完整倒计时，第二次不续命
-		const r4 = await createPendingAsk(dataPath, {
-			requestId: "req-shown-1",
-			fingerprint: "fp4",
+		// 6) waitPendingAsk：若模型彻底漏调展卡，pending_card 超过兜底上限安全返回 card_never_shown
+		await createPendingAsk(dataPath, {
+			requestId: "req-never-shown",
+			fingerprint: "fp5",
 			point: "post-work",
-			task: "测试首次展示重置倒计时",
-			conclusionSummary: "结论4",
-			question: "Q4?",
-			timeoutSeconds: 30,
+			task: "测试漏调展卡防死锁",
+			conclusionSummary: "结论5",
+			question: "Q5?",
+			timeoutSeconds: 10,
 		});
-		assert.equal(r4.cardShownAt, null);
-		await new Promise((resolve) => setTimeout(resolve, 40));
-		const shown1 = await markPendingAskCardShown(dataPath, "req-shown-1");
-		assert.equal(typeof shown1.cardShownAt, "number");
-		assert.ok(shown1.expiresAt >= r4.expiresAt, "首次展示应对齐最新完整倒计时截止时间");
-		await new Promise((resolve) => setTimeout(resolve, 40));
-		const shown2 = await markPendingAskCardShown(dataPath, "req-shown-1");
-		assert.equal(shown2.cardShownAt, shown1.cardShownAt, "重复读取卡片不得二次续命");
-		assert.equal(shown2.expiresAt, shown1.expiresAt, "重复读取卡片不得推迟 expiresAt");
+		const neverShown = await waitPendingAsk(dataPath, "req-never-shown", {
+			pollMs: 20,
+			maxWaitMs: 3000,
+			pendingCardGraceMs: 70,
+		});
+		assert.equal(neverShown.status, "timed_out");
+		assert.equal(neverShown.reason, "card_never_shown");
 	} finally {
 		await rm(sandbox, { recursive: true, force: true });
 	}
 });
 
-test("Antigravity 接缝与 executeReviewAsk：开启倒计时返回 MCP App async_card 并支持点击/超时回读", async () => {
+test("Antigravity 接缝与 executeReviewAsk：三阶段异步卡片与带 request_id 免重抄摘要回读", async () => {
 	const sandbox = await mkdtemp(join(tmpdir(), "ldvh-ag-async-ask-"));
 	const dataPath = createDataPathResolver(sandbox);
 	try {
@@ -115,7 +149,7 @@ test("Antigravity 接缝与 executeReviewAsk：开启倒计时返回 MCP App asy
 		};
 		const exec = { agent: { session: { header: { sessionId: "conv-1", cwd: sandbox } } } };
 
-		// 1) 首次调用生成 async_card，不走阻塞的 ask_question
+		// 1) 首次调用生成 pending_card 态 async_card，不走阻塞的 ask_question
 		const first = await executeReviewAsk(
 			{ point: "post-work", task: "测试异步卡片", conclusion_summary: "完成修改并验证通过" },
 			exec,
@@ -129,17 +163,18 @@ test("Antigravity 接缝与 executeReviewAsk：开启倒计时返回 MCP App asy
 		assert.match(r1.wait_command, /review-ask-wait --request-id /);
 
 		const saved = await getPendingAsk(dataPath, r1.request_id);
-		assert.equal(saved.status, "counting");
+		assert.equal(saved.status, "pending_card");
+		assert.equal(saved.expiresAt, null);
 
-		// 2) 用户点击暂停后点「直接推进」
+		// 2) 展卡 -> 渲染起算 -> 暂停 -> 点选「直接推进」-> 仅传 point + request_id（免重抄 conclusion_summary）一次回读成功
+		await markPendingAskCardShown(dataPath, r1.request_id);
+		await startPendingAskCountdown(dataPath, r1.request_id);
 		await pausePendingAsk(dataPath, r1.request_id);
 		await decidePendingAsk(dataPath, r1.request_id, "skip");
 
 		const second = await executeReviewAsk(
 			{
 				point: "post-work",
-				task: "测试异步卡片",
-				conclusion_summary: "完成修改并验证通过",
 				request_id: r1.request_id,
 			},
 			exec,
@@ -147,20 +182,21 @@ test("Antigravity 接缝与 executeReviewAsk：开启倒计时返回 MCP App asy
 		);
 		assert.equal(second.outcome, "completed");
 		assert.equal(second.result.decision, "skip");
+		assert.equal(second.result.task, "测试异步卡片");
 
-		// 3) 另一张卡片超时未点 -> 返回 timed_out: true, decision: null
+		// 3) 另一张卡片超时未点 -> 仅传 point + request_id 返回 timed_out: true, decision: null
 		const third = await executeReviewAsk(
 			{ point: "post-work", task: "测试卡片超时", conclusion_summary: "第二项结论" },
 			exec,
 			deps,
 		);
 		const reqTimeoutId = third.result.request_id;
-		await timeoutPendingAsk(dataPath, reqTimeoutId);
+		await markPendingAskCardShown(dataPath, reqTimeoutId);
+		await startPendingAskCountdown(dataPath, reqTimeoutId);
+		await timeoutPendingAsk(dataPath, reqTimeoutId, { force: true });
 		const afterTimeout = await executeReviewAsk(
 			{
 				point: "post-work",
-				task: "测试卡片超时",
-				conclusion_summary: "第二项结论",
 				request_id: reqTimeoutId,
 			},
 			exec,

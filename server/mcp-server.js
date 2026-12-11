@@ -29,9 +29,11 @@ import {
 } from "./mcp-app-html.js";
 import {
   decidePendingAsk,
+  enrichPendingAskSnapshot,
   getPendingAsk,
   markPendingAskCardShown,
   pausePendingAsk,
+  startPendingAskCountdown,
   timeoutPendingAsk,
 } from "../lib/pending-asks.js";
 
@@ -217,8 +219,8 @@ const REVIEW_ASK_ACTION_TOOL_DEFINITION = Object.freeze({
       },
       action: {
         type: "string",
-        enum: ["pause", "decide", "timeout"],
-        description: "操作类型：pause（取消倒计时等待决策）/ decide（提交决策）/ timeout（到期触发超时）。",
+        enum: ["start_countdown", "pause", "decide", "timeout"],
+        description: "操作类型：start_countdown（卡片首帧渲染就绪后正式起算倒计时）/ pause（取消倒计时等待决策）/ decide（提交决策）/ timeout（到期触发超时）。",
       },
       decision: {
         type: "string",
@@ -541,16 +543,17 @@ export async function createLdvhMcpServer(options = {}) {
           content: [{ type: "text", text: `未找到把关请示记录（request_id=${requestId}）。` }],
         };
       }
+      const snapshot = enrichPendingAskSnapshot(record);
       return {
         isError: false,
         structuredContent: {
           ok: true,
-          requestId: record.requestId,
-          record,
+          requestId: snapshot.requestId,
+          record: snapshot,
         },
         content: [{
           type: "text",
-          text: `已在对话流展开 LDVH 收口前把关倒计时交互卡片（request_id=${record.requestId}，status=${record.status}，timeout=${record.timeoutSeconds}s）。请立即结束本回合，等待用户在卡片上点击按钮或倒计时到期唤醒。`,
+          text: `已在对话流展开 LDVH 收口前把关倒计时交互卡片（request_id=${snapshot.requestId}，status=${snapshot.status}，timeout=${snapshot.timeoutSeconds}s；卡片渲染到屏幕后开始完整 ${snapshot.timeoutSeconds}s 倒计时）。请立即结束本回合，等待用户在卡片上点击按钮或倒计时到期唤醒。`,
         }],
       };
     }
@@ -575,13 +578,18 @@ export async function createLdvhMcpServer(options = {}) {
           content: [{ type: "text", text: JSON.stringify({ ok: false, error: "未找到对应的把关请示记录" }) }],
         };
       }
-      if (record.status === "counting" && typeof record.expiresAt === "number" && Date.now() >= record.expiresAt) {
+      const now = Date.now();
+      if (record.status === "awaiting_render" && typeof record.renderGraceDeadline === "number" && now >= record.renderGraceDeadline) {
+        record = (await startPendingAskCountdown(registry.dataPath, requestId).catch(() => null)) ?? record;
+      }
+      if (record.status === "counting" && typeof record.expiresAt === "number" && now >= record.expiresAt) {
         record = (await timeoutPendingAsk(registry.dataPath, requestId).catch(() => null)) ?? record;
       }
+      const snapshot = enrichPendingAskSnapshot(record);
       return {
         isError: false,
-        structuredContent: { ok: true, record },
-        content: [{ type: "text", text: JSON.stringify({ ok: true, record }) }],
+        structuredContent: { ok: true, record: snapshot },
+        content: [{ type: "text", text: JSON.stringify({ ok: true, record: snapshot }) }],
       };
     }
 
@@ -601,7 +609,9 @@ export async function createLdvhMcpServer(options = {}) {
       }
       let updated = null;
       try {
-        if (action === "pause") {
+        if (action === "start_countdown") {
+          updated = await startPendingAskCountdown(registry.dataPath, requestId);
+        } else if (action === "pause") {
           updated = await pausePendingAsk(registry.dataPath, requestId);
         } else if (action === "decide") {
           if (!decision) {
@@ -636,10 +646,11 @@ export async function createLdvhMcpServer(options = {}) {
           content: [{ type: "text", text: JSON.stringify({ ok: false, error: "未找到对应的把关请示记录" }) }],
         };
       }
+      const snapshot = enrichPendingAskSnapshot(updated);
       return {
         isError: false,
-        structuredContent: { ok: true, record: updated },
-        content: [{ type: "text", text: JSON.stringify({ ok: true, record: updated }) }],
+        structuredContent: { ok: true, record: snapshot },
+        content: [{ type: "text", text: JSON.stringify({ ok: true, record: snapshot }) }],
       };
     }
 

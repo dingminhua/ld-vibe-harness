@@ -1002,7 +1002,10 @@ export function buildReviewAskMcpAppHtml() {
       var activeRequestId = "";
       var record = null;
       var busy = false;
+      var startCountdownSent = false;
       var timeoutSent = false;
+      var countdownAnchorPerf = 0;
+      var countdownAnchorRemainingMs = 0;
       var tickTimer = null;
       var syncTimer = null;
       var lastReportedHeight = 0;
@@ -1172,10 +1175,75 @@ export function buildReviewAskMcpAppHtml() {
         return null;
       }
 
+      function nowMonotonicMs() {
+        return typeof performance !== "undefined" && typeof performance.now === "function"
+          ? performance.now()
+          : Date.now();
+      }
+
+      function computeServerRemainingMs(rec) {
+        var totalMs = Math.max(1000, Number((rec && rec.timeoutSeconds) || 30) * 1000);
+        if (!rec) return totalMs;
+        if (rec.status === "pending_card" || rec.status === "awaiting_render") {
+          return totalMs;
+        }
+        if (typeof rec.remainingMs === "number" && Number.isFinite(rec.remainingMs)) {
+          return Math.max(0, Math.min(totalMs, rec.remainingMs));
+        }
+        if (typeof rec.expiresAt === "number" && typeof rec.serverNow === "number") {
+          return Math.max(0, Math.min(totalMs, rec.expiresAt - rec.serverNow));
+        }
+        if (typeof rec.expiresAt === "number") {
+          return Math.max(0, Math.min(totalMs, rec.expiresAt - Date.now()));
+        }
+        return totalMs;
+      }
+
+      function getCurrentRemainingMs() {
+        if (!record) return 0;
+        if (record.status === "pending_card" || record.status === "awaiting_render") {
+          return Math.max(1000, Number(record.timeoutSeconds || 30) * 1000);
+        }
+        if (record.status !== "counting") return 0;
+        var elapsed = Math.max(0, nowMonotonicMs() - countdownAnchorPerf);
+        return Math.max(0, countdownAnchorRemainingMs - elapsed);
+      }
+
+      function maybeStartCountdownAfterPaint() {
+        if (!initialized || startCountdownSent || busy || !activeRequestId || !record) return;
+        if (record.status !== "pending_card" && record.status !== "awaiting_render") return;
+        startCountdownSent = true;
+        var trigger = function () {
+          callAppTool("ldvh_review_ask_action", { requestId: activeRequestId, action: "start_countdown" })
+            .then(function (data) {
+              if (data && data.record) {
+                applyRecord(data.record);
+              } else {
+                startCountdownSent = false;
+              }
+            })
+            .catch(function () {
+              startCountdownSent = false;
+            });
+        };
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(trigger);
+        } else {
+          setTimeout(trigger, 0);
+        }
+      }
+
       function updateCountdownVisualOnly() {
-        if (!record || record.status !== "counting") return;
+        if (!record) return;
+        if (record.status === "pending_card" || record.status === "awaiting_render") {
+          var fullSec = Number(record.timeoutSeconds || 30);
+          statusBadgeEl.textContent = "准备开始 " + fullSec + " 秒倒计时…";
+          progressFillEl.style.width = "100%";
+          return;
+        }
+        if (record.status !== "counting") return;
         var totalMs = Math.max(1000, Number(record.timeoutSeconds || 30) * 1000);
-        var remainingMs = Math.max(0, Number(record.expiresAt || 0) - Date.now());
+        var remainingMs = getCurrentRemainingMs();
         var remainingSec = Math.ceil(remainingMs / 1000);
         var pct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
         statusBadgeEl.textContent = "剩余 " + remainingSec + " 秒 · 到点自动推进";
@@ -1185,7 +1253,12 @@ export function buildReviewAskMcpAppHtml() {
           callAppTool("ldvh_review_ask_action", { requestId: activeRequestId, action: "timeout" })
             .then(function (data) {
               if (data && data.record) {
+                if (data.record.status === "counting") {
+                  timeoutSent = false;
+                }
                 applyRecord(data.record);
+              } else {
+                timeoutSent = false;
               }
             })
             .catch(function () {
@@ -1202,7 +1275,7 @@ export function buildReviewAskMcpAppHtml() {
           syncTimer = setInterval(function () {
             if (!busy && activeRequestId) void refreshState();
           }, 1000);
-        } else if (rec.status === "paused") {
+        } else if (rec.status === "pending_card" || rec.status === "awaiting_render" || rec.status === "paused") {
           syncTimer = setInterval(function () {
             if (!busy && activeRequestId) void refreshState();
           }, 1200);
@@ -1216,6 +1289,13 @@ export function buildReviewAskMcpAppHtml() {
           activeRequestId = nextRecord.requestId;
         }
         var status = nextRecord.status || "counting";
+        if (status === "counting") {
+          countdownAnchorPerf = nowMonotonicMs();
+          countdownAnchorRemainingMs = computeServerRemainingMs(nextRecord);
+          if (countdownAnchorRemainingMs > 0) {
+            timeoutSent = false;
+          }
+        }
         loadingPanelEl.classList.add("hidden");
 
         var opts = Array.isArray(nextRecord.options) ? nextRecord.options : [];
@@ -1223,10 +1303,12 @@ export function buildReviewAskMcpAppHtml() {
         if (opts[1]) document.getElementById("opt-self-label").textContent = opts[1];
         if (opts[2]) document.getElementById("opt-skip-label").textContent = opts[2];
 
-        statusDotEl.className = "status-dot " + status;
-        statusBadgeEl.className = "badge " + status;
+        var visualStatus = (status === "pending_card" || status === "awaiting_render") ? "counting" : status;
+        statusDotEl.className = "status-dot " + visualStatus;
+        statusBadgeEl.className = "badge " + visualStatus;
 
-        var isInteractive = status === "counting" || status === "paused";
+        var isPreCounting = status === "pending_card" || status === "awaiting_render";
+        var isInteractive = isPreCounting || status === "counting" || status === "paused";
 
         if (isInteractive) {
           progressTrackEl.classList.remove("hidden");
@@ -1253,7 +1335,7 @@ export function buildReviewAskMcpAppHtml() {
 
           actionsSectionEl.classList.remove("hidden");
           pauseSectionEl.classList.remove("hidden");
-          if (status === "counting") {
+          if (status === "counting" || isPreCounting) {
             pauseBtnEl.classList.remove("hidden");
             pausedBannerEl.classList.add("hidden");
           } else {
@@ -1286,6 +1368,9 @@ export function buildReviewAskMcpAppHtml() {
 
         ensureTimersForRecord(nextRecord);
         scheduleResize(true);
+        if (isPreCounting) {
+          maybeStartCountdownAfterPaint();
+        }
       }
 
       async function refreshState() {
@@ -1323,7 +1408,7 @@ export function buildReviewAskMcpAppHtml() {
           setError("提交操作失败：" + (err && err.message ? err.message : String(err)));
         } finally {
           busy = false;
-          if (record && (record.status === "counting" || record.status === "paused")) {
+          if (record && (record.status === "pending_card" || record.status === "awaiting_render" || record.status === "counting" || record.status === "paused")) {
             setButtonsDisabled(false);
           }
         }
@@ -1386,6 +1471,7 @@ export function buildReviewAskMcpAppHtml() {
           initialized = true;
           flushQueuedCalls();
           scheduleResize(true);
+          maybeStartCountdownAfterPaint();
           return;
         }
 

@@ -277,6 +277,8 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     assert.ok(Buffer.byteLength(cardHtml, "utf8") < 64 * 1024, "独立把关卡片 HTML 须保持超轻量 (< 64 KiB)");
     assert.match(cardHtml, /ui\/notifications\/size-changed/);
     assert.match(cardHtml, /ldvh_review_ask_action/);
+    assert.match(cardHtml, /start_countdown/);
+    assert.match(cardHtml, /performance\.now/);
     assert.match(cardHtml, /取消倒计时，等待我决策/);
     assert.doesNotMatch(cardHtml, /LDVH Cognition Center/);
     assert.doesNotMatch(cardHtml, /<iframe/i);
@@ -381,8 +383,31 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     });
     assert.equal(cardShow.isError, false);
     assert.equal(cardShow.structuredContent?.ok, true);
-    assert.equal(cardShow.structuredContent?.record?.status, "counting");
+    assert.equal(cardShow.structuredContent?.record?.status, "awaiting_render");
+    assert.equal(cardShow.structuredContent?.record?.remainingMs, 30000);
     assert.equal(typeof cardShow.structuredContent?.record?.cardShownAt, "number");
+
+    const blockedPreRenderTimeout = await client.callTool({
+      name: "ldvh_review_ask_action",
+      arguments: { requestId: reqId, action: "timeout" },
+    });
+    assert.equal(blockedPreRenderTimeout.structuredContent?.record?.status, "awaiting_render", "卡片尚未渲染完成前不得被提前超时");
+
+    const startRes = await client.callTool({
+      name: "ldvh_review_ask_action",
+      arguments: { requestId: reqId, action: "start_countdown" },
+    });
+    assert.equal(startRes.structuredContent?.ok, true);
+    assert.equal(startRes.structuredContent?.record?.status, "counting");
+    assert.equal(typeof startRes.structuredContent?.record?.countdownStartedAt, "number");
+    assert.equal(typeof startRes.structuredContent?.record?.serverNow, "number");
+    assert.ok(startRes.structuredContent?.record?.remainingMs > 25000);
+
+    const blockedEarlyTimeout = await client.callTool({
+      name: "ldvh_review_ask_action",
+      arguments: { requestId: reqId, action: "timeout" },
+    });
+    assert.equal(blockedEarlyTimeout.structuredContent?.record?.status, "counting", "未到 expiresAt 前必须拒绝前端提前 timeout 请求");
 
     const pauseRes = await client.callTool({
       name: "ldvh_review_ask_action",
@@ -412,12 +437,11 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     assert.equal(stateRes.structuredContent?.ok, true);
     assert.equal(stateRes.structuredContent?.record?.decision, "review");
 
+    // 唤醒回读时仅传 point + request_id（免重抄 conclusion_summary 与 task）即可一次成功
     const askFinal = await client.callTool({
       name: "ldvh_review_ask",
       arguments: {
         point: "post-work",
-        task: "MCP 端到端倒计时卡片测试",
-        conclusion_summary: "完成独立倒计时卡片与 app-only 工具接入，待人工点选决策。",
         request_id: reqId,
       },
     });

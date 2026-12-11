@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { CheckCircle2, Clock, PauseCircle, ShieldCheck, SkipForward, UserCheck } from 'lucide-react';
 
 const API_ROOT = `${import.meta.env?.BASE_URL ?? '/'}api`;
 
-type PendingAskStatus = 'counting' | 'paused' | 'answered' | 'timed_out';
+type PendingAskStatus = 'pending_card' | 'awaiting_render' | 'counting' | 'paused' | 'answered' | 'timed_out';
 type ReviewDecision = 'review' | 'self-review' | 'skip';
 
 interface PendingAskRecord {
@@ -18,7 +18,9 @@ interface PendingAskRecord {
   status: PendingAskStatus;
   decision: ReviewDecision | null;
   createdAt: number;
-  expiresAt: number;
+  expiresAt: number | null;
+  serverNow?: number;
+  remainingMs?: number;
   pausedAt: number | null;
   answeredAt: number | null;
   timedOutAt: number | null;
@@ -41,7 +43,25 @@ export default function ReviewAskCard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [perfNow, setPerfNow] = useState(() => performance.now());
+  const anchorPerfRef = useRef(performance.now());
+  const anchorRemRef = useRef(0);
+  const startedRef = useRef(false);
+
+  const applyRecord = useCallback((next: PendingAskRecord) => {
+    setRecord(next);
+    if (next.status === 'counting') {
+      const total = Math.max(1000, next.timeoutSeconds * 1000);
+      const rem = typeof next.remainingMs === 'number'
+        ? Math.max(0, Math.min(total, next.remainingMs))
+        : (typeof next.expiresAt === 'number'
+          ? Math.max(0, Math.min(total, next.expiresAt - (next.serverNow ?? Date.now())))
+          : total);
+      anchorPerfRef.current = performance.now();
+      anchorRemRef.current = rem;
+      setPerfNow(anchorPerfRef.current);
+    }
+  }, []);
 
   const fetchRecord = useCallback(async () => {
     if (!requestId) {
@@ -55,7 +75,7 @@ export default function ReviewAskCard() {
       if (!res.ok || !data?.ok || !data?.value) {
         setError(data?.error || '未能读取请示卡片状态');
       } else {
-        setRecord(data.value as PendingAskRecord);
+        applyRecord(data.value as PendingAskRecord);
         setError(null);
       }
     } catch (err) {
@@ -63,17 +83,45 @@ export default function ReviewAskCard() {
     } finally {
       setLoading(false);
     }
-  }, [requestId]);
+  }, [requestId, applyRecord]);
 
   useEffect(() => {
     void fetchRecord();
   }, [fetchRecord]);
 
   useEffect(() => {
-    if (!record || (record.status !== 'counting' && record.status !== 'paused')) return;
+    if (!record || startedRef.current) return;
+    if (record.status !== 'pending_card' && record.status !== 'awaiting_render') return;
+    startedRef.current = true;
+    void (async () => {
+      try {
+        const res = await fetch(`${API_ROOT}/pending-asks/${encodeURIComponent(record.requestId)}/start`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        });
+        const data = await res.json();
+        if (data?.ok && data?.value) {
+          applyRecord(data.value as PendingAskRecord);
+        } else {
+          startedRef.current = false;
+        }
+      } catch {
+        startedRef.current = false;
+      }
+    })();
+  }, [record, applyRecord]);
+
+  useEffect(() => {
+    if (!record) return;
+    const active = record.status === 'pending_card'
+      || record.status === 'awaiting_render'
+      || record.status === 'counting'
+      || record.status === 'paused';
+    if (!active) return;
     const tick = setInterval(() => {
-      setNowMs(Date.now());
-    }, 250);
+      setPerfNow(performance.now());
+    }, 200);
     const sync = setInterval(() => {
       void fetchRecord();
     }, 1000);
@@ -83,14 +131,15 @@ export default function ReviewAskCard() {
     };
   }, [record, fetchRecord]);
 
-  const remainingMs = record && record.status === 'counting'
-    ? Math.max(0, record.expiresAt - nowMs)
-    : 0;
-  const remainingSec = Math.ceil(remainingMs / 1000);
   const totalMs = record ? Math.max(1000, record.timeoutSeconds * 1000) : 30000;
+  const isPreCounting = record?.status === 'pending_card' || record?.status === 'awaiting_render';
+  const remainingMs = record?.status === 'counting'
+    ? Math.max(0, anchorRemRef.current - Math.max(0, perfNow - anchorPerfRef.current))
+    : (isPreCounting ? totalMs : 0);
+  const remainingSec = Math.ceil(remainingMs / 1000);
   const progressPct = record?.status === 'counting'
     ? Math.max(0, Math.min(100, (remainingMs / totalMs) * 100))
-    : (record?.status === 'paused' ? 100 : 0);
+    : (isPreCounting || record?.status === 'paused' ? 100 : 0);
 
   useEffect(() => {
     if (!record || record.status !== 'counting' || remainingMs > 0 || busy) return;
@@ -103,16 +152,16 @@ export default function ReviewAskCard() {
         });
         const data = await res.json();
         if (data?.ok && data?.value) {
-          setRecord(data.value as PendingAskRecord);
+          applyRecord(data.value as PendingAskRecord);
         }
       } catch {
         // waitPendingAsk 后端也会兜底标记超时
       }
     })();
-  }, [record, remainingMs, busy]);
+  }, [record, remainingMs, busy, applyRecord]);
 
   async function handlePauseCountdown() {
-    if (!record || busy || record.status !== 'counting') return;
+    if (!record || busy || (record.status !== 'counting' && !isPreCounting)) return;
     setBusy(true);
     try {
       const res = await fetch(`${API_ROOT}/pending-asks/${encodeURIComponent(record.requestId)}/pause`, {
@@ -122,7 +171,7 @@ export default function ReviewAskCard() {
       });
       const data = await res.json();
       if (data?.ok && data?.value) {
-        setRecord(data.value as PendingAskRecord);
+        applyRecord(data.value as PendingAskRecord);
       } else {
         setError(data?.error || '暂停倒计时失败');
       }
@@ -134,7 +183,7 @@ export default function ReviewAskCard() {
   }
 
   async function handleDecide(decision: ReviewDecision) {
-    if (!record || busy || (record.status !== 'counting' && record.status !== 'paused')) return;
+    if (!record || busy || record.status === 'answered' || record.status === 'timed_out') return;
     setBusy(true);
     try {
       const res = await fetch(`${API_ROOT}/pending-asks/${encodeURIComponent(record.requestId)}/decide`, {
@@ -144,7 +193,7 @@ export default function ReviewAskCard() {
       });
       const data = await res.json();
       if (data?.ok && data?.value) {
-        setRecord(data.value as PendingAskRecord);
+        applyRecord(data.value as PendingAskRecord);
       } else {
         setError(data?.error || '提交决策失败');
       }
@@ -173,7 +222,7 @@ export default function ReviewAskCard() {
     );
   }
 
-  const interactive = record.status === 'counting' || record.status === 'paused';
+  const interactive = isPreCounting || record.status === 'counting' || record.status === 'paused';
 
   return (
     <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] p-4 flex items-start justify-center">
@@ -183,10 +232,10 @@ export default function ReviewAskCard() {
             <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
             <span className="text-sm font-semibold">LDVH 收口前把关</span>
           </div>
-          {record.status === 'counting' && (
+          {(isPreCounting || record.status === 'counting') && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300 tabular-nums">
               <Clock className="w-3.5 h-3.5" />
-              {remainingSec}s 后自动推进
+              {isPreCounting ? `准备开始 ${record.timeoutSeconds}s 倒计时…` : `${remainingSec}s 后自动推进`}
             </span>
           )}
           {record.status === 'paused' && (
@@ -209,7 +258,7 @@ export default function ReviewAskCard() {
           )}
         </div>
 
-        {(record.status === 'counting' || record.status === 'paused') && (
+        {(isPreCounting || record.status === 'counting' || record.status === 'paused') && (
           <div className="h-1 w-full bg-[var(--bg-muted)]">
             <div
               className={
@@ -266,7 +315,7 @@ export default function ReviewAskCard() {
                 </button>
               </div>
 
-              {record.status === 'counting' && (
+              {(isPreCounting || record.status === 'counting') && (
                 <div className="flex justify-end pt-1">
                   <button
                     type="button"

@@ -2,9 +2,11 @@ import { Router, type Request, type Response } from 'express'
 
 interface PendingAskModule {
   decidePendingAsk: (dataPath: unknown, requestId: string, decision: string) => Promise<Record<string, unknown> | null>
+  enrichPendingAskSnapshot: (record: Record<string, unknown> | null) => Record<string, unknown> | null
   getPendingAsk: (dataPath: unknown, requestId: string) => Promise<Record<string, unknown> | null>
   pausePendingAsk: (dataPath: unknown, requestId: string) => Promise<Record<string, unknown> | null>
   sanitizeRequestId: (raw: unknown) => string | null
+  startPendingAskCountdown: (dataPath: unknown, requestId: string) => Promise<Record<string, unknown> | null>
   timeoutPendingAsk: (dataPath: unknown, requestId: string) => Promise<Record<string, unknown> | null>
   VALID_REVIEW_DECISIONS: Set<string>
 }
@@ -44,7 +46,22 @@ router.get('/:requestId', async (req: Request, res: Response): Promise<void> => 
     res.status(404).json({ ok: false, error: 'pending ask not found' })
     return
   }
-  res.json({ ok: true, value: record })
+  res.json({ ok: true, value: pendingAsks.enrichPendingAskSnapshot(record) })
+})
+
+router.post('/:requestId/start', async (req: Request, res: Response): Promise<void> => {
+  const { pendingAsks, dataPath } = await loadModules()
+  const requestId = pendingAsks.sanitizeRequestId(req.params.requestId)
+  if (requestId === null) {
+    res.status(400).json({ ok: false, error: 'invalid requestId' })
+    return
+  }
+  const updated = await pendingAsks.startPendingAskCountdown(dataPath, requestId)
+  if (!updated) {
+    res.status(404).json({ ok: false, error: 'pending ask not found' })
+    return
+  }
+  res.json({ ok: true, value: pendingAsks.enrichPendingAskSnapshot(updated) })
 })
 
 router.post('/:requestId/pause', async (req: Request, res: Response): Promise<void> => {
@@ -59,7 +76,7 @@ router.post('/:requestId/pause', async (req: Request, res: Response): Promise<vo
     res.status(404).json({ ok: false, error: 'pending ask not found' })
     return
   }
-  res.json({ ok: true, value: updated })
+  res.json({ ok: true, value: pendingAsks.enrichPendingAskSnapshot(updated) })
 })
 
 router.post('/:requestId/decide', async (req: Request, res: Response): Promise<void> => {
@@ -79,7 +96,7 @@ router.post('/:requestId/decide', async (req: Request, res: Response): Promise<v
     res.status(404).json({ ok: false, error: 'pending ask not found' })
     return
   }
-  res.json({ ok: true, value: updated })
+  res.json({ ok: true, value: pendingAsks.enrichPendingAskSnapshot(updated) })
 })
 
 router.post('/:requestId/timeout', async (req: Request, res: Response): Promise<void> => {
@@ -94,7 +111,7 @@ router.post('/:requestId/timeout', async (req: Request, res: Response): Promise<
     res.status(404).json({ ok: false, error: 'pending ask not found' })
     return
   }
-  res.json({ ok: true, value: updated })
+  res.json({ ok: true, value: pendingAsks.enrichPendingAskSnapshot(updated) })
 })
 
 export default router
