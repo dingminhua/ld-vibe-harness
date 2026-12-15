@@ -143,8 +143,6 @@ const FAILURE_CATEGORIES: { category: string; patterns: RegExp[] }[] = [
       /600-char/,
       /conclusion is longer/,
       /candidate_summary.*不超过/i,
-      /conclusion_summary.*不超过/i,
-      /不得超过\s*200\s*个字符/i,
     ],
   },
   {
@@ -187,7 +185,6 @@ const FAILURE_CATEGORIES: { category: string; patterns: RegExp[] }[] = [
 ]
 
 const HUMAN_GATE_PATTERN = /human_gate_ask_required|force_ask|LDVH Human Gate|human_intent_required|--human-confirmed|requires an explicit Human confirmation|human did not confirm|human did not choose an option|未决策不是答复|requires an explicit Human routing decision/i
-const REVIEW_ASK_PATTERN = /请原样使用 question|needs_ask_question|待调用宿主 ask_question/i
 const SIGNATURE_SINGLE_CHANNEL_PATTERN = /shell_channel unavailable|shell environment carries no DSH_HOME/i
 const GIT_GATE_BLOCKED_PATTERN = /LDVH Git Gate|git\/index_empty|validation\/(header_invalid|key_changes|signature_|lint_failed|docs_|norm_|fact_)/i
 const CLI_USAGE_PATTERN = /cli_usage|unknown_host|invalid_cli_args|requires --id|unsupported runner command/i
@@ -208,9 +205,6 @@ function classifyFailure(item: {
   const text = `${item.detail} ${item.codes.join(' ')}`
   if (item.status === 'needs_human_gate' || HUMAN_GATE_PATTERN.test(text)) {
     return 'human_gate_pending'
-  }
-  if ((item.tool === 'ldvh_review_ask' && item.status === 'partial') || REVIEW_ASK_PATTERN.test(text)) {
-    return 'review_ask_pending'
   }
   if (SIGNATURE_SINGLE_CHANNEL_PATTERN.test(text)) {
     return 'signature_single_channel'

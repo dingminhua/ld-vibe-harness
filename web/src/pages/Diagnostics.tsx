@@ -28,7 +28,6 @@ const CATEGORY_LABEL_KEYS = {
   spec_lookup_miss: 'diagnostics.category.specLookupMiss',
   host_param_validation: 'diagnostics.category.hostParamValidation',
   human_gate_pending: 'diagnostics.category.humanGatePending',
-  review_ask_pending: 'diagnostics.category.reviewAskPending',
   signature_single_channel: 'diagnostics.category.signatureSingleChannel',
   git_gate_blocked: 'diagnostics.category.gitGateBlocked',
   cli_usage_error: 'diagnostics.category.cliUsageError',

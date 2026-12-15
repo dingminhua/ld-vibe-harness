@@ -69,8 +69,7 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
     const settingsGetJson = await settingsGet.json();
     assert.equal(settingsGetJson.ok, true);
     assert.equal(settingsGetJson.settings.injectionBudgetTier, 10);
-    assert.equal(settingsGetJson.settings.reviewAskTimeoutEnabled, false);
-    assert.equal(settingsGetJson.settings.reviewAskTimeoutSeconds, 30);
+    assert.equal(settingsGetJson.settings.experienceAccumulationEnabled, true);
     assert.equal(settingsGetJson.runtime.webUrl, daemon.webUrl);
     assert.equal(settingsGetJson.runtime.platform, process.platform);
 
@@ -90,31 +89,18 @@ test("阶段3：本地 Web 服务、设置读写、跨站校验、管辖项目�
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         injectionBudgetTier: 30,
-        postWorkReviewAskEnabled: true,
-        reviewAskTimeoutEnabled: true,
-        reviewAskTimeoutSeconds: 60,
+        experienceAccumulationEnabled: false,
       }),
     });
     assert.equal(settingsPost.status, 200);
     const settingsPostJson = await settingsPost.json();
     assert.equal(settingsPostJson.ok, true);
     assert.equal(settingsPostJson.settings.injectionBudgetTier, 30);
-    assert.equal(settingsPostJson.settings.postWorkReviewAskEnabled, true);
-    assert.equal(settingsPostJson.settings.reviewAskTimeoutEnabled, true);
-    assert.equal(settingsPostJson.settings.reviewAskTimeoutSeconds, 60);
-
-    const badTimeoutPost = await fetch(`${origin}/ldvh/api/plugin-settings`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reviewAskTimeoutSeconds: 45 }),
-    });
-    assert.equal(badTimeoutPost.status, 400);
+    assert.equal(settingsPostJson.settings.experienceAccumulationEnabled, false);
 
     const settingsVerify = await fetch(`${origin}/ldvh/api/plugin-settings`).then((r) => r.json());
     assert.equal(settingsVerify.settings.injectionBudgetTier, 30);
-    assert.equal(settingsVerify.settings.postWorkReviewAskEnabled, true);
-    assert.equal(settingsVerify.settings.reviewAskTimeoutEnabled, true);
-    assert.equal(settingsVerify.settings.reviewAskTimeoutSeconds, 60);
+    assert.equal(settingsVerify.settings.experienceAccumulationEnabled, false);
 
     // 4. 局域网 Origin 放行 & 公网跨站非法 Origin 拦截
     const lanPost = await fetch(`${origin}/ldvh/api/plugin-settings`, {
@@ -244,44 +230,17 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     assert.ok(proxyTool, "未在 tools/list 中发现 ldvh_app_api_proxy");
     assert.deepEqual(proxyTool._meta?.ui?.visibility, ["app"]);
 
-    const reviewAskTool = listToolsRes.tools.find((t) => t.name === "ldvh_review_ask");
-    assert.ok(reviewAskTool, "未在 tools/list 中发现 ldvh_review_ask");
-    assert.equal(reviewAskTool._meta?.ui, undefined, "ldvh_review_ask 不得绑定看板资源，避免非卡片态误弹 UI");
+    assert.equal(listToolsRes.tools.find((t) => t.name === "ldvh_review_ask"), undefined, "ldvh_review_ask 已移除");
+    assert.equal(listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_card"), undefined, "ldvh_review_ask_card 已移除");
+    assert.equal(listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_state"), undefined, "ldvh_review_ask_state 已移除");
+    assert.equal(listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_action"), undefined, "ldvh_review_ask_action 已移除");
 
-    const reviewCardTool = listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_card");
-    assert.ok(reviewCardTool, "未在 tools/list 中发现 ldvh_review_ask_card");
-    assert.equal(reviewCardTool._meta?.ui?.resourceUri, "ui://ldvh/review-ask.html");
-
-    const reviewStateTool = listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_state");
-    assert.ok(reviewStateTool, "未在 tools/list 中发现 ldvh_review_ask_state");
-    assert.deepEqual(reviewStateTool._meta?.ui?.visibility, ["app"]);
-
-    const reviewActionTool = listToolsRes.tools.find((t) => t.name === "ldvh_review_ask_action");
-    assert.ok(reviewActionTool, "未在 tools/list 中发现 ldvh_review_ask_action");
-    assert.deepEqual(reviewActionTool._meta?.ui?.visibility, ["app"]);
-
-    // 2. resources/list 包含 ui://ldvh/app.html 与独立倒计时卡片 ui://ldvh/review-ask.html
+    // 2. resources/list 仅保留 ui://ldvh/app.html，不包含已撤除的 ui://ldvh/review-ask.html
     const listResourcesRes = await client.listResources();
     const appResource = listResourcesRes.resources.find((r) => r.uri === "ui://ldvh/app.html");
     assert.ok(appResource, "resources/list 缺少 ui://ldvh/app.html");
     assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
-
-    const reviewCardResource = listResourcesRes.resources.find((r) => r.uri === "ui://ldvh/review-ask.html");
-    assert.ok(reviewCardResource, "resources/list 缺少 ui://ldvh/review-ask.html");
-    assert.equal(reviewCardResource.mimeType, "text/html;profile=mcp-app");
-
-    const reviewCardHtmlRes = await client.readResource({ uri: "ui://ldvh/review-ask.html" });
-    assert.equal(reviewCardHtmlRes.contents.length, 1);
-    const cardHtml = reviewCardHtmlRes.contents[0].text;
-    assert.equal(reviewCardHtmlRes.contents[0].mimeType, "text/html;profile=mcp-app");
-    assert.ok(Buffer.byteLength(cardHtml, "utf8") < 64 * 1024, "独立把关卡片 HTML 须保持超轻量 (< 64 KiB)");
-    assert.match(cardHtml, /ui\/notifications\/size-changed/);
-    assert.match(cardHtml, /ldvh_review_ask_action/);
-    assert.match(cardHtml, /start_countdown/);
-    assert.match(cardHtml, /performance\.now/);
-    assert.match(cardHtml, /取消倒计时，等待我决策/);
-    assert.doesNotMatch(cardHtml, /LDVH Cognition Center/);
-    assert.doesNotMatch(cardHtml, /<iframe/i);
+    assert.equal(listResourcesRes.resources.find((r) => r.uri === "ui://ldvh/review-ask.html"), undefined, "ui://ldvh/review-ask.html 已移除");
 
     // 3. resources/read 返回单文件自包含 MCP App HTML（无 iframe、无地址栏、< 10 MiB）
     const readRes = await client.readResource({ uri: "ui://ldvh/app.html" });
@@ -349,104 +308,6 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     // 5b. MCP App 沙盒 iframe 禁止原生 window.confirm / alert / prompt（无 allow-modals 时会静默返回 false）
     const settingsSrc = await readFile(join(REPO_ROOT, "web", "src", "pages", "Settings.tsx"), "utf8");
     assert.doesNotMatch(settingsSrc, /\bwindow\.(?:confirm|alert|prompt)\s*\(/, "Settings.tsx 不得使用原生弹窗，须改用内联确认 UI");
-
-    // 6. 收口前倒计时把关卡片完整 MCP 闭环（发起 -> 展卡 -> 暂停倒计时防超时 -> 决策 -> 回读）
-    await mkdir(join(dataDir, "ldvh"), { recursive: true });
-    await writeFile(
-      join(dataDir, "ldvh", "settings.yaml"),
-      [
-        "postWorkReviewAskEnabled: true",
-        "reviewAskSilentRunEnabled: false",
-        "reviewAskTimeoutEnabled: true",
-        "reviewAskTimeoutSeconds: 30",
-        "",
-      ].join("\n"),
-      "utf8",
-    );
-    const askStart = await client.callTool({
-      name: "ldvh_review_ask",
-      arguments: {
-        point: "post-work",
-        task: "MCP 端到端倒计时卡片测试",
-        conclusion_summary: "完成独立倒计时卡片与 app-only 工具接入，待人工点选决策。",
-      },
-    });
-    assert.equal(askStart.isError, false);
-    const askText = askStart.content?.[0]?.text ?? "";
-    const reqMatch = askText.match(/request_id:\s*([A-Za-z0-9._-]+)/);
-    assert.ok(reqMatch, `ldvh_review_ask 应返回 request_id，实际输出：\n${askText}`);
-    const reqId = reqMatch[1];
-
-    const cardShow = await client.callTool({
-      name: "ldvh_review_ask_card",
-      arguments: { request_id: reqId },
-    });
-    assert.equal(cardShow.isError, false);
-    assert.equal(cardShow.structuredContent?.ok, true);
-    assert.equal(cardShow.structuredContent?.record?.status, "awaiting_render");
-    assert.equal(cardShow.structuredContent?.record?.remainingMs, 30000);
-    assert.equal(typeof cardShow.structuredContent?.record?.cardShownAt, "number");
-
-    const blockedPreRenderTimeout = await client.callTool({
-      name: "ldvh_review_ask_action",
-      arguments: { requestId: reqId, action: "timeout" },
-    });
-    assert.equal(blockedPreRenderTimeout.structuredContent?.record?.status, "awaiting_render", "卡片尚未渲染完成前不得被提前超时");
-
-    const startRes = await client.callTool({
-      name: "ldvh_review_ask_action",
-      arguments: { requestId: reqId, action: "start_countdown" },
-    });
-    assert.equal(startRes.structuredContent?.ok, true);
-    assert.equal(startRes.structuredContent?.record?.status, "counting");
-    assert.equal(typeof startRes.structuredContent?.record?.countdownStartedAt, "number");
-    assert.equal(typeof startRes.structuredContent?.record?.serverNow, "number");
-    assert.ok(startRes.structuredContent?.record?.remainingMs > 25000);
-
-    const blockedEarlyTimeout = await client.callTool({
-      name: "ldvh_review_ask_action",
-      arguments: { requestId: reqId, action: "timeout" },
-    });
-    assert.equal(blockedEarlyTimeout.structuredContent?.record?.status, "counting", "未到 expiresAt 前必须拒绝前端提前 timeout 请求");
-
-    const pauseRes = await client.callTool({
-      name: "ldvh_review_ask_action",
-      arguments: { requestId: reqId, action: "pause" },
-    });
-    assert.equal(pauseRes.structuredContent?.ok, true);
-    assert.equal(pauseRes.structuredContent?.record?.status, "paused");
-
-    const blockedTimeoutRes = await client.callTool({
-      name: "ldvh_review_ask_action",
-      arguments: { requestId: reqId, action: "timeout" },
-    });
-    assert.equal(blockedTimeoutRes.structuredContent?.record?.status, "paused", "暂停后不得被超时覆盖");
-
-    const decideRes = await client.callTool({
-      name: "ldvh_review_ask_action",
-      arguments: { requestId: reqId, action: "decide", decision: "review" },
-    });
-    assert.equal(decideRes.structuredContent?.ok, true);
-    assert.equal(decideRes.structuredContent?.record?.status, "answered");
-    assert.equal(decideRes.structuredContent?.record?.decision, "review");
-
-    const stateRes = await client.callTool({
-      name: "ldvh_review_ask_state",
-      arguments: { requestId: reqId },
-    });
-    assert.equal(stateRes.structuredContent?.ok, true);
-    assert.equal(stateRes.structuredContent?.record?.decision, "review");
-
-    // 唤醒回读时仅传 point + request_id（免重抄 conclusion_summary 与 task）即可一次成功
-    const askFinal = await client.callTool({
-      name: "ldvh_review_ask",
-      arguments: {
-        point: "post-work",
-        request_id: reqId,
-      },
-    });
-    assert.equal(askFinal.isError, false);
-    assert.match(askFinal.content?.[0]?.text ?? "", /decision:\s*review/);
   } finally {
     try { await client.close(); } catch { /* ignore */ }
     await rm(sandbox, { recursive: true, force: true });
@@ -518,9 +379,6 @@ test("事件账直读：四来源聚合、异常与待确认分离、新分类�
     tool: "ldvh_intent_write", status: "needs_human_gate", codes: ["force_ask"], detail: "需要 Human 确认", sessionId: "s2", cwd: REPO_ROOT, source: "hook",
   });
   await appendGateEvent(dataPath, {
-    tool: "ldvh_review_ask", status: "partial", codes: ["请原样使用 question"], detail: "待调用宿主 ask_question", sessionId: "s2", cwd: REPO_ROOT, source: "mcp",
-  });
-  await appendGateEvent(dataPath, {
     tool: "ldvh_session_signature", status: "partial", codes: ["shell_channel unavailable"], detail: "shell environment carries no DSH_HOME", sessionId: "s2", cwd: REPO_ROOT, source: "mcp",
   });
   await appendGateEvent(dataPath, {
@@ -546,10 +404,10 @@ test("事件账直读：四来源聚合、异常与待确认分离、新分类�
     assert.equal(res.status, 200);
     const report = await res.json();
     assert.equal(report.ok, true);
-    assert.equal(report.totals.calls, 7);
+    assert.equal(report.totals.calls, 6);
     assert.equal(report.totals.completed, 2);
-    assert.equal(report.totals.failed, 5);
-    assert.equal(report.totals.pending, 3);
+    assert.equal(report.totals.failed, 4);
+    assert.equal(report.totals.pending, 2);
     assert.equal(report.totals.errors, 2);
     assert.equal(report.scope.sessionsScanned, 2);
 
@@ -567,7 +425,7 @@ test("事件账直读：四来源聚合、异常与待确认分离、新分类�
     // 新分类验证
     const categories = new Set(report.byCategory.map((c) => c.category));
     assert.ok(categories.has("human_gate_pending"));
-    assert.ok(categories.has("review_ask_pending"));
+    assert.equal(categories.has("review_ask_pending"), false);
     assert.ok(categories.has("signature_single_channel"));
     assert.ok(categories.has("cli_usage_error"));
     assert.ok(categories.has("git_gate_blocked"));
@@ -580,10 +438,10 @@ test("事件账直读：四来源聚合、异常与待确认分离、新分类�
     assert.equal(cliOnly.totals.calls, 1);
     assert.equal(cliOnly.totals.errors, 1);
 
-    // 按当前项目过滤（otherProject 应被排除，剩 6 条）
+    // 按当前项目过滤（otherProject 应被排除，剩 5 条）
     const currentOnly = await (await fetch(`${origin}/ldvh/api/diagnostics/gate?projectScope=current`)).json();
-    assert.equal(currentOnly.totals.calls, 6);
-    assert.equal(currentOnly.scope.totalUnfiltered, 7);
+    assert.equal(currentOnly.totals.calls, 5);
+    assert.equal(currentOnly.scope.totalUnfiltered, 6);
 
     const lookup = async (relationField, relationId) => {
       const query = new URLSearchParams({ relationField, relationId });
@@ -592,7 +450,7 @@ test("事件账直读：四来源聚合、异常与待确认分离、新分类�
       return (await response.json()).recentEvents;
     };
     assert.equal((await lookup("turnId", "turn-a")).length, 2);
-    assert.equal((await lookup("sessionId", "s2")).length, 4);
+    assert.equal((await lookup("sessionId", "s2")).length, 3);
     assert.equal((await lookup("agentId", "s1"))[0].objectUid, objectUid);
     assert.deepEqual((await lookup("objectUid", objectUid)).map((row) => row.status), ["completed"]);
     assert.deepEqual((await lookup("snapshotIdentity", snapshotIdentity)).map((row) => row.source), ["git-gate", "mcp"]);

@@ -8,7 +8,7 @@ LDVH 仅在以下两类本地位置读写数据：
 
 1. **宿主共享状态目录**：默认为 `~/.ldvh/`（可通过环境变量 `LDVH_DATA_DIR` 重定向隔离），存放：
    - `ldvh/governed-projects.yaml`：已登记受管辖项目的路径、别名与色标；
-   - `ldvh/settings.yaml`：召回预算档位、经验积累开关及把关请示开关配置；
+   - `ldvh/settings.yaml`：召回预算档位及经验积累开关配置；
    - `ldvh/web-preferences.yaml`：看板界面偏好设置；
    - `ldvh/gate-events.jsonl`：本地运行与门禁拦截事件账（聚合 `MCP`、`Hook`、`CLI`、`Git Gate`，环形保留最近 500 条）；
    - 短期会话运行态缓存：`ldvh/active-git-session.json`（120 秒有效）、`ldvh/human-gate-state/`、`ldvh/turn-paths/`、`ldvh/hook-turn-state.json`、`ldvh/subagent-sessions.json` 等。

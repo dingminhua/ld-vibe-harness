@@ -6,7 +6,7 @@ import { writeFileAtomic } from "../../lib/atomic-write.js";
 import { pathKind } from "../_fs.js";
 
 const COMMENT = "# Managed by LDVH";
-const OBSOLETE_CODEX_AGENTS = Object.freeze(["ldvh-pre-action-reviewer", "ldvh-researcher"]);
+const OBSOLETE_CODEX_AGENTS = Object.freeze(["ldvh-pre-action-reviewer", "ldvh-researcher", "ldvh-post-work-reviewer"]);
 
 export async function prepareAgentProfiles(repoRoot, home) {
   const profiles = [];

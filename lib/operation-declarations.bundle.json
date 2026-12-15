@@ -1,6 +1,6 @@
 {
   "version": "operation-declarations/v1",
-  "fingerprint": "0f69a809cd8dba6f693bfd0cb81ab8fdab80901ddfeaed194233327beb411aa1",
+  "fingerprint": "cc150cf547b403b6c798a330d622d1757b0c4ef9d27771ac6528861ff41a103d",
   "generated_from": "specs/",
   "declarations": {
     "collect-subagent-results": {
@@ -218,15 +218,6 @@
       "result_contract": "helper-service-contract::8. 最小共同响应语义",
       "source": "helper-service-contract",
       "source_path": "specs/05-LDVH CLI 确定性服务规范.md"
-    },
-    "review-ask": {
-      "operation_key": "review-ask",
-      "summary": "在收口前向 Human 请示是否安排一次独立复核，并交还答复与留痕",
-      "effect": "may_change_state",
-      "arguments_contract": "gate-consult-system-foundation::7. 输入与前置条件",
-      "result_contract": "gate-consult-system-foundation::9. 答复的效力与留痕",
-      "source": "gate-consult-system-foundation",
-      "source_path": "specs/32-把关请示系统规范.md"
     },
     "review-receipt": {
       "operation_key": "review-receipt",

@@ -15,13 +15,11 @@ import ChangelogDetail from '@/pages/ChangelogDetail';
 import Help from '@/pages/Help';
 import Diagnostics from '@/pages/Diagnostics';
 import Settings from '@/pages/Settings';
-import ReviewAskCard from '@/pages/ReviewAskCard';
 import { ProjectScopeProvider, useProjectScope } from '@/utils/projectContext';
 
 function AppRoutes() {
   return (
     <Routes>
-      <Route path="/review-ask" element={<ReviewAskCard />} />
       <Route
         path="*"
         element={(

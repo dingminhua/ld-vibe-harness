@@ -7,16 +7,30 @@ import { createDataPathResolver, DEFAULT_PLUGIN_SETTINGS } from "../lib/data-pat
 import { createAntigravityHostSeams } from "../lib/host-seams.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { resolveIdleSettings } from "../lib/idle-settings.js";
-import { resolveReviewAskSettings } from "../lib/review-ask.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+const DEPRECATED_SETTING_KEYS = [
+  "postWorkReviewAskEnabled",
+  "reviewAskSilentRunEnabled",
+  "reviewAskTimeoutEnabled",
+  "reviewAskTimeoutSeconds",
+];
+
+function stripDeprecatedSettings(obj) {
+  const next = { ...obj };
+  for (const key of DEPRECATED_SETTING_KEYS) {
+    delete next[key];
+  }
+  return next;
+}
 
 function readSettingsSync(dataPath) {
   try {
     const raw = readFileSync(dataPath("ldvh", "settings.yaml"), "utf8");
     const parsed = parseYaml(raw);
     if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return { ...DEFAULT_PLUGIN_SETTINGS, ...parsed };
+      return stripDeprecatedSettings({ ...DEFAULT_PLUGIN_SETTINGS, ...parsed });
     }
   } catch (error) {
     if (error?.code !== "ENOENT") {
@@ -60,15 +74,10 @@ export function collectLdvhTools(options = {}) {
     ? options.getIdleSettings
     : () => resolveIdleSettings(getSettings());
 
-  const getReviewAskSettings = typeof options.getReviewAskSettings === "function"
-    ? options.getReviewAskSettings
-    : () => resolveReviewAskSettings(getSettings());
-
   const disposeMain = registerLdvhTools(ctx, {
     dshHomePath: dataPath,
     workspaceRoot,
     getIdleSettings,
-    getReviewAskSettings,
     hostSeams,
     experienceArming,
     children,

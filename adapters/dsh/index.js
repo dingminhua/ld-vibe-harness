@@ -34,11 +34,7 @@ const DEFAULT_CONFIG = Object.freeze({
   showInConversationTab: true,
   showInSidebarTab: true,
   injectionBudgetTier: 10,
-  postWorkReviewAskEnabled: false,
-  reviewAskSilentRunEnabled: false,
   experienceAccumulationEnabled: true,
-  reviewAskTimeoutEnabled: false,
-  reviewAskTimeoutSeconds: 30,
 });
 
 /** 配置面：装有 schemastery 时返回带校验的 Schema，否则降级为纯对象默认值。 */
@@ -52,11 +48,7 @@ export async function createConfigSchema() {
       showInConversationTab: volatile(z.boolean().default(true)),
       showInSidebarTab: volatile(z.boolean().default(true)),
       injectionBudgetTier: volatile(z.number().min(10).max(50).step(10).default(10)),
-      postWorkReviewAskEnabled: volatile(z.boolean().default(false)),
-      reviewAskSilentRunEnabled: volatile(z.boolean().default(false)),
       experienceAccumulationEnabled: volatile(z.boolean().default(true)),
-      reviewAskTimeoutEnabled: volatile(z.boolean().default(false)),
-      reviewAskTimeoutSeconds: volatile(z.number().min(10).max(60).step(10).default(30)),
     });
   } catch {
     return { ...DEFAULT_CONFIG };
@@ -81,13 +73,8 @@ const BOOLEAN_SETTING_KEYS = new Set([
   "webEnabled",
   "showInConversationTab",
   "showInSidebarTab",
-  "postWorkReviewAskEnabled",
-  "reviewAskSilentRunEnabled",
   "experienceAccumulationEnabled",
-  "reviewAskTimeoutEnabled",
 ]);
-
-const ALLOWED_TIMEOUT_SECONDS = new Set([10, 30, 60]);
 
 async function readJsonBody(req) {
   const chunks = [];
@@ -110,14 +97,6 @@ function validateSettingsPatch(raw) {
     if (BOOLEAN_SETTING_KEYS.has(key)) {
       if (typeof value !== "boolean") return { ok: false, error: `Setting "${key}" must be a boolean` };
       clean[key] = value;
-      continue;
-    }
-    if (key === "reviewAskTimeoutSeconds") {
-      const numeric = Number(value);
-      if (!Number.isInteger(numeric) || !ALLOWED_TIMEOUT_SECONDS.has(numeric)) {
-        return { ok: false, error: "reviewAskTimeoutSeconds must be one of 10, 30, 60" };
-      }
-      clean.reviewAskTimeoutSeconds = numeric;
       continue;
     }
     if (key === "injectionBudgetTier") {

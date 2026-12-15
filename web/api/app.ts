@@ -20,7 +20,6 @@ import settingsRoutes from './routes/settings.js'
 import cognitionRoutes from './routes/cognition.js'
 import federationRoutes from './routes/federation.js'
 import diagnosticsRoutes from './routes/diagnostics.js'
-import pendingAsksRoutes from './routes/pending-asks.js'
 import { primeWebGovernanceScope, WebGovernanceError } from './services/governanceScope.js'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -125,7 +124,6 @@ app.use('/api', settingsRoutes)
 app.use('/api/cognition', cognitionRoutes)
 app.use('/api/federation', federationRoutes)
 app.use('/api/diagnostics', diagnosticsRoutes)
-app.use('/api/pending-asks', pendingAsksRoutes)
 
 app.use(
   '/api/health',

@@ -16,12 +16,6 @@ import { recallByFilePaths, recallLimitForBudget, resolveInjectionBudget } from 
 import { buildNormDirectoryForRoot, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
 import { buildGoalAnchorForRoot, GOAL_ANCHOR_BUDGET_CHARS } from "../lib/goal-anchor.js";
 import { writeShapedTools } from "../lib/host-seams.js";
-import {
-  REVIEW_ASK_ANSWERS,
-  REVIEW_ASK_POINTS,
-  recordReviewAskDecision,
-  resolveReviewAskSettings,
-} from "../lib/review-ask.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { resolveObjectUidArg } from "../lib/object-reference.js";
 import { recordRun } from "../lib/idle-runlog.js";
@@ -64,7 +58,6 @@ export const HUMAN_GATE_OPTIONS = Object.freeze([
 ]);
 export const HUMAN_GATE_TTL_MS = 10 * 60 * 1000;
 export const SUBAGENT_SESSION_TTL_MS = 60 * 60 * 1000;
-export const PENDING_ASK_TTL_MS = 10 * 60 * 1000;
 const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
 const HUMAN_GATE_OPTION_SET = new Set(HUMAN_GATE_OPTIONS);
 
@@ -237,8 +230,6 @@ function isHumanGateAction(ldvhName, args) {
   return { gated: false, label: "" };
 }
 
-const REVIEW_ASK_QUESTION_RE = /^\s*LDVH\s*收口前把关\b/;
-const REVIEW_ASK_OPTION_RE = /^(?:代理复核|主控自查)$/;
 const CUSTOM_GATE_CONFIRM_Q_RE = /(?:是否|确认|同意|批准|放行|请示)/;
 const CUSTOM_GATE_CONFIRM_OPT_RE = /^(?:\(Recommended\)\s*)?(?:(?:确认|同意|批准|立即)(?:受控)?(?:创建|新建|写入|落实|结项|废弃|终结|退役|登记|注册|取消|注销|执行)|(?:确认|同意|批准)(?:该|此|本)?(?:意图|Intent|规范|Norm|操作|提案)?$)/i;
 const CUSTOM_GATE_TARGET_PAIRS = [
@@ -249,7 +240,7 @@ const CUSTOM_GATE_TARGET_PAIRS = [
 
 /**
  * 识别模型在触发 Hook 门禁前提前自造（或擅自改写）的 Human Gate 动作确认弹窗，避免触发 2 次重复请示。
- * 严格放行收口前把关征询弹窗及普通业务澄清、方案二选一提问。
+ * 放行普通业务澄清、方案二选一提问。
  */
 export function isCustomHumanGateAsk(questionObj) {
   const qText = typeof questionObj?.question === "string" ? questionObj.question.trim() : "";
@@ -257,9 +248,6 @@ export function isCustomHumanGateAsk(questionObj) {
     ? questionObj.options.map((o) => (typeof o === "string" ? o.trim() : "")).filter(Boolean)
     : [];
   if (!qText) return false;
-  if (REVIEW_ASK_QUESTION_RE.test(qText) || opts.some((o) => REVIEW_ASK_OPTION_RE.test(o))) {
-    return false;
-  }
   const hasExplicitGateMarker = qText.includes("Human Gate")
     || (opts.length === 2 && opts[0] === HUMAN_GATE_APPROVE_OPTION && opts[1] === HUMAN_GATE_REJECT_OPTION);
   if (hasExplicitGateMarker) return true;
@@ -402,12 +390,6 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
     fingerprint,
     options: [...HUMAN_GATE_OPTIONS],
   };
-}
-
-function buildReviewSwitchHint(settings) {
-  if (!settings.postWork) return "";
-  const mode = settings.silentRun ? "静默执行（直接给派发模板）" : "征询模式（经 ldvh_review_ask / ask_question 请示）";
-  return `【LDVH 把关请示开关】已开启：收口前复核｜模式：${mode}。`;
 }
 
 function buildAssistSwitchHint(settings) {
@@ -634,51 +616,8 @@ function extractSubagentIdFromTranscript(events, afterStepIndex = null) {
   return null;
 }
 
-function extractAskAnswerFromTranscript(events, afterStepIndex = null) {
-  const candidateLabels = [
-    "代理复核",
-    "主控自查",
-    "直接推进",
-    "安排代理",
-    "跳过，直接推进",
-  ];
-  const labelSet = new Set(candidateLabels);
-  const pickSelected = (raw) => {
-    if (Array.isArray(raw)) return raw.length === 1 && typeof raw[0] === "string" ? raw[0].trim() : null;
-    return typeof raw === "string" ? raw.trim() : null;
-  };
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const ev = events[i];
-    if (ev?.type === "PLANNER_RESPONSE") continue;
-    if (afterStepIndex !== null && typeof ev?.step_index === "number" && ev.step_index <= afterStepIndex) {
-      continue;
-    }
-    const structured = [
-      ev?.selected,
-      ev?.answer,
-      ev?.result?.selected,
-      ev?.result?.answer,
-      ev?.toolResult?.selected,
-      ev?.toolResult?.answer,
-    ];
-    for (const candidate of structured) {
-      const value = pickSelected(candidate);
-      if (value && labelSet.has(value)) return value;
-    }
-    if (ev?.type === "GENERIC" && ev?.status === "DONE") {
-      const strict = parseStrictAskAnswerLine(ev?.content, labelSet);
-      if (strict) return strict;
-    }
-  }
-  return null;
-}
-
 function humanGateStateFile(dataPath, conversationId) {
   return dataPath("ldvh", "human-gate-state", `${sha256Text(conversationId || "default").slice(0, 16)}.json`);
-}
-
-function pendingAskFile(dataPath, conversationId) {
-  return dataPath("ldvh", "pending-asks", `${sha256Text(conversationId || "default").slice(0, 16)}.json`);
 }
 
 function subagentSessionsFile(dataPath) {
@@ -874,7 +813,6 @@ export function createHookSharedState() {
     turnCache: new Map(),
     observedFiles: new Map(),
     subagents: new Map(),
-    pendingAsks: new Map(),
     pendingSubagentSpawns: new Map(),
   };
 }
@@ -906,7 +844,6 @@ export function createHookEngine(options = {}) {
         readOnlyTurn: false,
         errorSignals: 0,
         hadFailureThenEdit: false,
-        calledPostWorkAsk: false,
         calledExperienceAction: false,
         stopGuardTriggered: false,
       };
@@ -922,7 +859,6 @@ export function createHookEngine(options = {}) {
     entry.readOnlyTurn = false;
     entry.errorSignals = 0;
     entry.hadFailureThenEdit = false;
-    entry.calledPostWorkAsk = false;
     entry.calledExperienceAction = false;
     entry.stopGuardTriggered = false;
   }
@@ -968,78 +904,6 @@ export function createHookEngine(options = {}) {
       // 无持久化记录时按非子代理处理
     }
     return false;
-  }
-
-  async function readPendingAsk(conversationId) {
-    const mem = state.pendingAsks.get(conversationId);
-    if (mem && Number(mem.expiresAt ?? (mem.at + PENDING_ASK_TTL_MS)) > Date.now()) {
-      return mem;
-    }
-    state.pendingAsks.delete(conversationId);
-    try {
-      const disk = JSON.parse(await readFile(pendingAskFile(dataPath, conversationId), "utf8"));
-      if (disk && typeof disk === "object" && Number(disk.expiresAt) > Date.now()) {
-        state.pendingAsks.set(conversationId, disk);
-        return disk;
-      }
-    } catch {
-      // 无挂起请示
-    }
-    return null;
-  }
-
-  async function writePendingAsk(conversationId, record) {
-    const now = Date.now();
-    const next = { ...record, at: now, expiresAt: now + PENDING_ASK_TTL_MS };
-    state.pendingAsks.set(conversationId, next);
-    const file = pendingAskFile(dataPath, conversationId);
-    try {
-      await withFileLock(file, async () => {
-        await writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
-      }, { timeoutMs: 2000, staleMs: 5000 });
-    } catch {
-      // 写盘失败保留内存状态
-    }
-  }
-
-  async function clearPendingAsk(conversationId) {
-    state.pendingAsks.delete(conversationId);
-    await unlink(pendingAskFile(dataPath, conversationId)).catch(() => {});
-  }
-
-  async function settlePendingReviewAsk(conversationId, cwd, transcriptPath) {
-    if (typeof transcriptPath !== "string" || transcriptPath.length === 0) return false;
-    const pending = await readPendingAsk(conversationId);
-    if (!pending) return false;
-    const events = await readJsonLinesTail(transcriptPath);
-    const answerLabel = extractAskAnswerFromTranscript(events, pending.afterStepIndex ?? null);
-    if (!answerLabel) return false;
-    let answer = null;
-    if (answerLabel === "代理复核" || answerLabel === "安排代理") {
-      answer = REVIEW_ASK_ANSWERS.REVIEW;
-    } else if (answerLabel === "主控自查") {
-      answer = REVIEW_ASK_ANSWERS.SELF;
-    } else if (answerLabel === "直接推进" || answerLabel === "跳过，直接推进") {
-      answer = REVIEW_ASK_ANSWERS.SKIP;
-    }
-    if (answer !== null) {
-      const scopeKey = `session:${conversationId}${cwd ? `|cwd:${cwd}` : ""}`;
-      const { reviewAskFingerprint } = await import("../lib/review-ask.js");
-      const fingerprint = pending.fingerprint || reviewAskFingerprint({
-        point: pending.point,
-        task: pending.task,
-        scope: scopeKey,
-        conclusion_summary: pending.conclusion_summary,
-      });
-      await recordReviewAskDecision(dataPath, {
-        fingerprint,
-        point: pending.point,
-        answer,
-        task: pending.task,
-      });
-    }
-    await clearPendingAsk(conversationId);
-    return true;
   }
 
   async function handleSessionStart(payload = {}) {
@@ -1103,9 +967,6 @@ export function createHookEngine(options = {}) {
     const cwd = resolveCwd(payload);
     const conversationId = payload.conversationId || "default";
     const lastUserInput = typeof payload.lastUserInput === "string" ? payload.lastUserInput : "";
-    if (typeof payload.transcriptPath === "string" && payload.transcriptPath.length > 0) {
-      await settlePendingReviewAsk(conversationId, cwd, payload.transcriptPath).catch(() => {});
-    }
     const trimmedInput = lastUserInput.trim();
     if (trimmedInput.length > 0) {
       const rawInputHash = sha256Text(trimmedInput);
@@ -1363,9 +1224,6 @@ export function createHookEngine(options = {}) {
       // 目录构建失败不阻断模型调用
     }
 
-    const reviewSettings = resolveReviewAskSettings(settings);
-    const reviewHint = buildReviewSwitchHint(reviewSettings);
-    if (reviewHint) blocks.push(reviewHint);
     const assistHint = buildAssistSwitchHint(settings);
     if (assistHint) blocks.push(assistHint);
 
@@ -1465,9 +1323,6 @@ export function createHookEngine(options = {}) {
       ? payload.modelName.trim()
       : "auto";
     const transcriptPath = typeof payload.transcriptPath === "string" ? payload.transcriptPath : null;
-    if (rawName !== "ask_question" && transcriptPath) {
-      await settlePendingReviewAsk(conversationId, cwd, transcriptPath).catch(() => {});
-    }
     const scope = await resolveGovernanceScope(dataPath, cwd);
     const isSubagent = await isKnownSubagent(conversationId);
 
@@ -1985,27 +1840,6 @@ export function createHookEngine(options = {}) {
     if (unwrapped?.ldvhName === "ldvh_pitfall_arm_delegate" || unwrapped?.ldvhName === "ldvh_pitfall_write") {
       entry.calledExperienceAction = true;
     }
-    if (unwrapped && unwrapped.ldvhName === "ldvh_review_ask") {
-      const { toolArgs } = unwrapped;
-      if (toolArgs.point !== REVIEW_ASK_POINTS.POST_WORK) {
-        return {};
-      }
-      entry.calledPostWorkAsk = true;
-      if (typeof toolArgs.record_decision === "string" && toolArgs.record_decision.length > 0) {
-        await clearPendingAsk(conversationId);
-        return {};
-      }
-      const events = transcriptPath ? await readJsonLinesTail(transcriptPath) : [];
-      const afterStepIndex = transcriptPath ? latestStepIndexFromTranscript(events) : null;
-      await writePendingAsk(conversationId, {
-        point: REVIEW_ASK_POINTS.POST_WORK,
-        task: toolArgs.task ?? "",
-        conclusion_summary: toolArgs.conclusion_summary,
-        fingerprint: payload?.toolResult?.fingerprint ?? null,
-        afterStepIndex,
-      });
-      return {};
-    }
 
     if (rawName === "ask_question") {
       const gateState = await readHumanGateState(dataPath, conversationId);
@@ -2032,13 +1866,6 @@ export function createHookEngine(options = {}) {
           }));
         } else if (gateAnswer === HUMAN_GATE_REJECT_OPTION) {
           await mutateHumanGateState(dataPath, conversationId, () => ({ pending: null, grant: null }));
-        }
-      }
-      if (transcriptPath) {
-        const settled = await settlePendingReviewAsk(conversationId, cwd, transcriptPath);
-        if (!settled) {
-          await new Promise((r) => setTimeout(r, 80));
-          await settlePendingReviewAsk(conversationId, cwd, transcriptPath);
         }
       }
       return {};
@@ -2107,15 +1934,9 @@ export function createHookEngine(options = {}) {
     }
 
     const settings = await readPluginSettings(dataPath).catch(() => ({}));
-    const reviewSettings = resolveReviewAskSettings(settings);
     const captureSwitches = resolveCaptureSwitches(settings);
     const reminders = [];
 
-    if (reviewSettings.postWork && entry.editedFiles.size >= 2 && !entry.calledPostWorkAsk) {
-      reminders.push(
-        `本回合修改了 ${entry.editedFiles.size} 个文件且已开启「收口前复核」开关，请先调用 \`ldvh_review_ask(point="post-work", conclusion_summary=...)\` 请示或派发复核，再向用户做最终交付。`,
-      );
-    }
     if (captureSwitches.experienceEnabled && entry.hadFailureThenEdit && !entry.calledExperienceAction) {
       reminders.push(
         "本回合经历了报错/拦截并随后修改了文件，请完成当场经验自查：主控不自行查重或落笔，若有可回指的失败机制材料，**免事前询问 Human（严禁弹窗或文字反问是否沉淀），直接授权并后台派发**：请调用 `ldvh_pitfall_arm_delegate` 授权并后台派发 `ldvh-experience-recorder`（派完即撒手）；若无则简述跳过原因。",

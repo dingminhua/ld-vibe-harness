@@ -1113,12 +1113,12 @@ test("34 §8.2 第 3 项：用法是否出现须机械可观察（render.usagePr
 	}
 });
 
-test("runtime-carrier：全量 16 份 plugin-specs/*.yaml 的 LineCounter 行号严格对齐真实文本且不含尾空行", async () => {
+test("runtime-carrier：全量 15 份 plugin-specs/*.yaml 的 LineCounter 行号严格对齐真实文本且不含尾空行", async () => {
 	const { readdir, readFile } = await import("node:fs/promises");
 	const { parseRuntimeCarrier, readRuntimeCarrier } = await import("../lib/runtime-carrier-reader.js");
 	const carrierDir = join(ROOT, "plugin-specs");
 	const files = (await readdir(carrierDir)).filter((f) => /\.ya?ml$/i.test(f)).sort();
-	assert.equal(files.length, 16);
+	assert.equal(files.length, 15);
 
 	for (const file of files) {
 		const raw = await readFile(join(carrierDir, file), "utf8");

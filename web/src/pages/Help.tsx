@@ -99,15 +99,6 @@ const SYSTEMS: {
     objects: [],
   },
   {
-    key: 'workOrder',
-    icon: 'workOrder',
-    title: 'help.systems.workOrder.title',
-    duty: 'help.systems.workOrder.duty',
-    mechanism: 'help.systems.workOrder.mechanism',
-    limit: 'help.systems.workOrder.limit',
-    objects: [],
-  },
-  {
     key: 'researchAbsorb',
     icon: 'researchAbsorb',
     title: 'help.systems.researchAbsorb.title',
@@ -130,7 +121,6 @@ const SYSTEMS: {
 const DEFENSE_LAYERS: { key: string; title: LocaleKey; body: LocaleKey }[] = [
   { key: 'l1', title: 'help.guards.layer1.title', body: 'help.guards.layer1.body' },
   { key: 'l2', title: 'help.guards.layer2.title', body: 'help.guards.layer2.body' },
-  { key: 'l3', title: 'help.guards.layer3.title', body: 'help.guards.layer3.body' },
 ];
 
 const HUMAN_GATES: LocaleKey[] = [

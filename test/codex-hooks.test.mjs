@@ -5,7 +5,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { handleCodexHook } from "../hooks/codex.mjs";
-import { createCodexHostSeams } from "../lib/codex-host-seams.js";
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { createGoalObject } from "../lib/goal-writer.js";
@@ -42,11 +41,11 @@ test("Codex reuses governed recall across new turns, and suppresses it outside t
   });
 });
 
-test("Codex review agents must start without the parent conversation", async () => {
+test("Codex background agents must start without the parent conversation", async () => {
   const event = {
     hook_event_name: "PreToolUse", session_id: "host", cwd: process.cwd(),
     tool_name: "collaborationspawn_agent",
-    tool_input: { agent_type: "ldvh-post-work-reviewer", fork_turns: "all" },
+    tool_input: { agent_type: "ldvh-experience-recorder", fork_turns: "all" },
   };
   assert.equal((await handleCodexHook(event)).hookSpecificOutput.permissionDecision, "deny");
   assert.deepEqual(await handleCodexHook({ ...event, tool_input: { ...event.tool_input, fork_turns: "none" } }), {});
@@ -98,27 +97,5 @@ test("a Codex recorder authorization has only one winner even across hook proces
     await readBack.load();
     assert.equal(["child-a", "child-b"].filter((childSessionId) =>
       readBack.verifyWrite({ childSessionId, projectPath }).ok).length, 1);
-  });
-});
-
-test("Codex records an elicited choice and reuses it without asking again", async () => {
-  await withTemp("ldvh-codex-ask-", async (root) => {
-    const seams = createCodexHostSeams(createDataPathResolver(root));
-    let asked = 0;
-    const agent = {
-      session: { header: { id: "native", cwd: root } },
-      async elicitLdvhChoice(_question, choices) {
-        asked += 1;
-        return { action: "accept", content: { choice: choices[0] } };
-      },
-    };
-    const request = {
-      task: "验收保存逻辑", point: "post-work", conclusion_summary: "已完成保存失败重试一次实现并通过验证。", enabled: true, agent,
-    };
-    const result = await seams.requestReviewAsk(request);
-    assert.equal(result.decision, "review");
-    assert.equal(result.asked, true);
-    assert.equal((await seams.requestReviewAsk(request)).reused, true);
-    assert.equal(asked, 1);
   });
 });

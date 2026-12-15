@@ -29,6 +29,7 @@ const RETIRED_OPERATION_KEYS = new Set([
   "read-specification-candidates",
   "read-specification-content",
   "research-consult",
+  "review-ask",
 ]);
 
 export async function buildRecallCriteriaBundle(sourceRoot) {

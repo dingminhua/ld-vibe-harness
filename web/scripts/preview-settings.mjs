@@ -111,8 +111,6 @@ const CONFIG = {
 	showInSidebarTab: true,
 	experienceAccumulationEnabled: !previewOff,
 	injectionBudgetTier: 10,
-	postWorkReviewAskEnabled: true,
-	reviewAskSilentRunEnabled: true,
 };
 
 const PROJECTS = {

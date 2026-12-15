@@ -18,24 +18,12 @@ import { computePluginCodeFingerprint, startLocalDaemon } from "./local-daemon.j
 import { appendGateEvent, toolEventReferences } from "../lib/gate-events.js";
 import { codexSessionForMcp } from "../lib/codex-session.js";
 import { CODEX_EXPERIENCE_AGENT } from "../lib/codex-agent-roles.js";
-import { createCodexHostSeams } from "../lib/codex-host-seams.js";
 import {
   buildDashboardUrl,
   buildLdvhMcpAppHtml,
-  buildReviewAskMcpAppHtml,
   LDVH_APP_MIME_TYPE,
   LDVH_APP_RESOURCE_URI,
-  LDVH_REVIEW_ASK_RESOURCE_URI,
 } from "./mcp-app-html.js";
-import {
-  decidePendingAsk,
-  enrichPendingAskSnapshot,
-  getPendingAsk,
-  markPendingAskCardShown,
-  pausePendingAsk,
-  startPendingAskCountdown,
-  timeoutPendingAsk,
-} from "../lib/pending-asks.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PACKAGE_VERSION = (() => {
@@ -151,84 +139,6 @@ const APP_API_PROXY_TOOL_DEFINITION = Object.freeze({
       },
     },
     required: ["path"],
-    additionalProperties: false,
-  },
-  _meta: {
-    ui: {
-      visibility: ["app"],
-    },
-  },
-});
-
-const REVIEW_ASK_CARD_TOOL_NAME = "ldvh_review_ask_card";
-const REVIEW_ASK_STATE_TOOL_NAME = "ldvh_review_ask_state";
-const REVIEW_ASK_ACTION_TOOL_NAME = "ldvh_review_ask_action";
-
-const REVIEW_ASK_CARD_TOOL_DEFINITION = Object.freeze({
-  name: REVIEW_ASK_CARD_TOOL_NAME,
-  description: "在 Antigravity 对话流中展开展示 LDVH 收口前把关倒计时交互卡片（含「取消倒计时，等待我决策」按钮与三档决策按钮）。须在 ldvh_review_ask 返回 async_card=true 且已通过 run_command 启动后台等待命令之后、作为本回合最后一个工具调用。",
-  inputSchema: {
-    type: "object",
-    properties: {
-      request_id: {
-        type: "string",
-        description: "由 ldvh_review_ask 返回的 request_id。",
-      },
-      _ldvh_context: { ...CONTEXT_PROPERTY_SCHEMA },
-    },
-    required: ["request_id"],
-    additionalProperties: false,
-  },
-  _meta: {
-    ui: {
-      resourceUri: LDVH_REVIEW_ASK_RESOURCE_URI,
-    },
-  },
-});
-
-const REVIEW_ASK_STATE_TOOL_DEFINITION = Object.freeze({
-  name: REVIEW_ASK_STATE_TOOL_NAME,
-  description: "供 LDVH 把关倒计时交互卡片内部轮询状态的 app-only 工具（模型不可见）。",
-  inputSchema: {
-    type: "object",
-    properties: {
-      requestId: {
-        type: "string",
-        description: "待查询的请示卡片 requestId。",
-      },
-    },
-    required: ["requestId"],
-    additionalProperties: false,
-  },
-  _meta: {
-    ui: {
-      visibility: ["app"],
-    },
-  },
-});
-
-const REVIEW_ASK_ACTION_TOOL_DEFINITION = Object.freeze({
-  name: REVIEW_ASK_ACTION_TOOL_NAME,
-  description: "供 LDVH 把关倒计时交互卡片内部提交暂停倒计时/选项决策/超时的 app-only 工具（模型不可见）。",
-  inputSchema: {
-    type: "object",
-    properties: {
-      requestId: {
-        type: "string",
-        description: "待操作的请示卡片 requestId。",
-      },
-      action: {
-        type: "string",
-        enum: ["start_countdown", "pause", "decide", "timeout"],
-        description: "操作类型：start_countdown（卡片首帧渲染就绪后正式起算倒计时）/ pause（取消倒计时等待决策）/ decide（提交决策）/ timeout（到期触发超时）。",
-      },
-      decision: {
-        type: "string",
-        enum: ["review", "self-review", "skip"],
-        description: "当 action=decide 时必填的三档决策值。",
-      },
-    },
-    required: ["requestId", "action"],
     additionalProperties: false,
   },
   _meta: {
@@ -362,7 +272,7 @@ export async function createLdvhMcpServer(options = {}) {
 
   const registry = collectLdvhTools({
     ...options,
-    hostSeams: options.hostSeams ?? (codex ? createCodexHostSeams(dataPath) : undefined),
+    hostSeams: options.hostSeams,
     readCurrentTurnText: options.readCurrentTurnText ?? (codex
       ? (agent) => agent?.session?.header?.codexSession?.value?.turnText
       : undefined),
@@ -467,13 +377,6 @@ export async function createLdvhMcpServer(options = {}) {
       ...DASHBOARD_TOOL_DEFINITION,
       description: "获取 LDVH 本地治理看板的浏览器链接，可指定看板子页面或预选管辖项目。",
     } : DASHBOARD_TOOL_DEFINITION);
-    if (!codex) {
-      tools.push(
-        REVIEW_ASK_CARD_TOOL_DEFINITION,
-        REVIEW_ASK_STATE_TOOL_DEFINITION,
-        REVIEW_ASK_ACTION_TOOL_DEFINITION,
-      );
-    }
     tools.push(APP_API_PROXY_TOOL_DEFINITION);
     return { tools };
   });
@@ -519,138 +422,6 @@ export async function createLdvhMcpServer(options = {}) {
           projectId: projectId ?? null,
         },
         content: [{ type: "text", text: lines.join("\n") }],
-      };
-    }
-
-    if (toolName === REVIEW_ASK_CARD_TOOL_NAME) {
-      const { cleanArgs } = await buildExecFromArguments(request?.params?.arguments, { codex, metadata: request?.params?._meta });
-      const requestId = typeof cleanArgs.request_id === "string" ? cleanArgs.request_id.trim() : "";
-      if (!requestId) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: "缺少必填参数 request_id。" }],
-        };
-      }
-      const record = await markPendingAskCardShown(registry.dataPath, requestId).catch(() => null);
-      if (!record) {
-        return {
-          isError: false,
-          structuredContent: {
-            ok: false,
-            requestId,
-            error: "未找到对应的把关请示记录（可能已过期或编号无效）。",
-          },
-          content: [{ type: "text", text: `未找到把关请示记录（request_id=${requestId}）。` }],
-        };
-      }
-      const snapshot = enrichPendingAskSnapshot(record);
-      return {
-        isError: false,
-        structuredContent: {
-          ok: true,
-          requestId: snapshot.requestId,
-          record: snapshot,
-        },
-        content: [{
-          type: "text",
-          text: `已在对话流展开 LDVH 收口前把关倒计时交互卡片（request_id=${snapshot.requestId}，status=${snapshot.status}，timeout=${snapshot.timeoutSeconds}s；卡片渲染到屏幕后开始完整 ${snapshot.timeoutSeconds}s 倒计时）。请立即结束本回合，等待用户在卡片上点击按钮或倒计时到期唤醒。`,
-        }],
-      };
-    }
-
-    if (toolName === REVIEW_ASK_STATE_TOOL_NAME) {
-      const args = request?.params?.arguments && typeof request.params.arguments === "object"
-        ? request.params.arguments
-        : {};
-      const requestId = typeof args.requestId === "string" ? args.requestId.trim() : "";
-      if (!requestId) {
-        return {
-          isError: false,
-          structuredContent: { ok: false, error: "缺少 requestId 参数" },
-          content: [{ type: "text", text: JSON.stringify({ ok: false, error: "缺少 requestId 参数" }) }],
-        };
-      }
-      let record = await getPendingAsk(registry.dataPath, requestId).catch(() => null);
-      if (!record) {
-        return {
-          isError: false,
-          structuredContent: { ok: false, error: "未找到对应的把关请示记录" },
-          content: [{ type: "text", text: JSON.stringify({ ok: false, error: "未找到对应的把关请示记录" }) }],
-        };
-      }
-      const now = Date.now();
-      if (record.status === "awaiting_render" && typeof record.renderGraceDeadline === "number" && now >= record.renderGraceDeadline) {
-        record = (await startPendingAskCountdown(registry.dataPath, requestId).catch(() => null)) ?? record;
-      }
-      if (record.status === "counting" && typeof record.expiresAt === "number" && now >= record.expiresAt) {
-        record = (await timeoutPendingAsk(registry.dataPath, requestId).catch(() => null)) ?? record;
-      }
-      const snapshot = enrichPendingAskSnapshot(record);
-      return {
-        isError: false,
-        structuredContent: { ok: true, record: snapshot },
-        content: [{ type: "text", text: JSON.stringify({ ok: true, record: snapshot }) }],
-      };
-    }
-
-    if (toolName === REVIEW_ASK_ACTION_TOOL_NAME) {
-      const args = request?.params?.arguments && typeof request.params.arguments === "object"
-        ? request.params.arguments
-        : {};
-      const requestId = typeof args.requestId === "string" ? args.requestId.trim() : "";
-      const action = typeof args.action === "string" ? args.action.trim() : "";
-      const decision = typeof args.decision === "string" ? args.decision.trim() : "";
-      if (!requestId) {
-        return {
-          isError: false,
-          structuredContent: { ok: false, error: "缺少 requestId 参数" },
-          content: [{ type: "text", text: JSON.stringify({ ok: false, error: "缺少 requestId 参数" }) }],
-        };
-      }
-      let updated = null;
-      try {
-        if (action === "start_countdown") {
-          updated = await startPendingAskCountdown(registry.dataPath, requestId);
-        } else if (action === "pause") {
-          updated = await pausePendingAsk(registry.dataPath, requestId);
-        } else if (action === "decide") {
-          if (!decision) {
-            return {
-              isError: false,
-              structuredContent: { ok: false, error: "action=decide 时必须提供 decision" },
-              content: [{ type: "text", text: JSON.stringify({ ok: false, error: "action=decide 时必须提供 decision" }) }],
-            };
-          }
-          updated = await decidePendingAsk(registry.dataPath, requestId, decision);
-        } else if (action === "timeout") {
-          updated = await timeoutPendingAsk(registry.dataPath, requestId);
-        } else {
-          return {
-            isError: false,
-            structuredContent: { ok: false, error: `不支持的 action: ${action}` },
-            content: [{ type: "text", text: JSON.stringify({ ok: false, error: `不支持的 action: ${action}` }) }],
-          };
-        }
-      } catch (error) {
-        const msg = String(error?.message ?? error);
-        return {
-          isError: false,
-          structuredContent: { ok: false, error: msg },
-          content: [{ type: "text", text: JSON.stringify({ ok: false, error: msg }) }],
-        };
-      }
-      if (!updated) {
-        return {
-          isError: false,
-          structuredContent: { ok: false, error: "未找到对应的把关请示记录" },
-          content: [{ type: "text", text: JSON.stringify({ ok: false, error: "未找到对应的把关请示记录" }) }],
-        };
-      }
-      const snapshot = enrichPendingAskSnapshot(updated);
-      return {
-        isError: false,
-        structuredContent: { ok: true, record: snapshot },
-        content: [{ type: "text", text: JSON.stringify({ ok: true, record: snapshot }) }],
       };
     }
 
@@ -806,21 +577,10 @@ export async function createLdvhMcpServer(options = {}) {
     }
 
     const { cleanArgs, exec } = await buildExecFromArguments(request?.params?.arguments, {
-      codex, metadata: request?.params?._meta, includeTurnText: toolName === "ldvh_review_ask",
+      codex, metadata: request?.params?._meta, includeTurnText: false,
     });
     exec.signal = extra.signal;
     const header = exec?.agent?.session?.header ?? {};
-    if (codex && server.getClientCapabilities()?.elicitation) {
-      exec.agent.elicitLdvhChoice = (message, choices, signal) => server.elicitInput({
-        mode: "form",
-        message,
-        requestedSchema: {
-          type: "object",
-          properties: { choice: { type: "string", title: "选择", enum: choices } },
-          required: ["choice"],
-        },
-      }, { signal: signal ?? extra.signal, relatedRequestId: extra.requestId, timeout: 600000 });
-    }
     const startedAt = Date.now();
     const record = (status, codes, detail, value) => appendGateEvent(registry.dataPath, {
       tool: toolName,
@@ -897,38 +657,11 @@ export async function createLdvhMcpServer(options = {}) {
           },
         },
       },
-      {
-        uri: LDVH_REVIEW_ASK_RESOURCE_URI,
-        name: "LDVH 收口前把关倒计时卡片",
-        description: "LDVH 收口前把关交互卡片（含取消倒计时与三档决策按钮，Antigravity 内嵌 MCP App）",
-        mimeType: LDVH_APP_MIME_TYPE,
-        _meta: {
-          ui: {
-            prefersBorder: false,
-          },
-        },
-      },
     ],
   }));
 
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const uri = request?.params?.uri;
-    if (uri === LDVH_REVIEW_ASK_RESOURCE_URI) {
-      return {
-        contents: [
-          {
-            uri: LDVH_REVIEW_ASK_RESOURCE_URI,
-            mimeType: LDVH_APP_MIME_TYPE,
-            text: buildReviewAskMcpAppHtml(),
-            _meta: {
-              ui: {
-                prefersBorder: false,
-              },
-            },
-          },
-        ],
-      };
-    }
     if (uri !== LDVH_APP_RESOURCE_URI) {
       throw new Error(`未知的资源 URI: ${String(uri ?? "")}`);
     }

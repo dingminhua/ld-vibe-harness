@@ -105,7 +105,6 @@ export const NAV_ICONS: Record<string, SemanticIconComponent> = {
 export const SYSTEM_ICONS: Record<string, SemanticIconComponent> = {
   goalPlanning: Waypoints,
   intentRecord: Sprout,
-  workOrder: Cog,
   researchAbsorb: Telescope,
   dualRecall: Combine,
   experience: Library,

@@ -29,6 +29,11 @@ const OBSOLETE_LIB_FILES = Object.freeze([
   "subagent-result.js",
   "research-consult.js",
   "research-consult-tools.js",
+  "review-ask.js",
+  "review-ask-tool.js",
+  "review-dispatch-template.js",
+  "pending-asks.js",
+  "codex-host-seams.js",
 ]);
 
 export function defaultTargetDir() {

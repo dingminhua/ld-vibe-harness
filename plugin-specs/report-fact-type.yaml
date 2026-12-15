@@ -21,7 +21,7 @@ ldvh_spec:
         - 调研报告（research）：完成对外部技术、工具、API、项目或实践的联网或外部资料取证，且结论需跨会话复用 → 先经 ldvh_report_session 完成取证与引用闭环，再调 ldvh_report_write(action="create")；必填外部 HTTP(S) 来源清单（urls）、research_question、research_purpose、三态证据与逐条「溯源：网址（位置）」。
         - 总结报告（summary）：一系列相关工作或一个工作阶段完成后，需要梳理做成了什么、关键结论、证据与遗留项 → 直接调 ldvh_report_write(action="create")（禁止传 urls）；内部事实逐字摘录进正文并附内部锚点（40 位 commit hash、事实对象 UID、会话或运行记录）。
         - 参考报告（reference）：得到 Human 对话提供或转述的外部参考信息、他人经验或尚未核实/不确定的资料，真伪或适用性未验证但值得跨行动留档备查 → 直接调 ldvh_report_write(action="create")（禁止传 urls）；confirmed_statements 必须为空，未验证内容进 uncertain/gaps，stopping_reason 禁止取 sufficient；外部原文逐字摘录进正文（链接仅作旁注），不做内部锚点机械校验。
-        独立审核或复核结论随当次行动交还正文与把关记录呈现，不单设报告形态；单次零星调试、进行中过程流水不建报告。
+        独立审核或复核结论随当次行动交还正文呈现，不单设报告形态；单次零星调试、进行中过程流水不建报告。
 
     - id: research-form
       title: 调研型的要求

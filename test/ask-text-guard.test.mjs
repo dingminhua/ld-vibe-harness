@@ -236,10 +236,6 @@ test("经验自动沉淀守卫：拦截自造「是否沉淀 Pitfall」弹窗，
       question: "是否确认生成本次总结报告？",
       options: [{ label: "确认生成" }, { label: "暂不生成" }],
     },
-    {
-      question: "LDVH 收口前把关 - 是否复核结果：修改 3 个核心文件？（结论：全部通过）",
-      options: ["代理复核", "主控自查", "直接推进"],
-    },
   ];
   for (const item of allowedCases) {
     assert.equal(isProhibitedPitfallCreateAsk(item), false, `合法请示不应误伤：${item.question}`);

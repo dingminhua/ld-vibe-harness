@@ -18,7 +18,7 @@ const CHECKS = [
   { claim_id: 2, verdict: "confirmed", evidence: `${FILE}:3 与基线树中对应行一致`, conclusion: "第二条规则保持原样" },
 ];
 
-async function fixture(base, settings = () => ({ postWork: true }), beforeSignatureCheck) {
+async function fixture(base, beforeSignatureCheck) {
   const root = await initRepo(base, { stage: false });
   const dshHomePath = createDataPathResolver(join(base, "home"));
   const reg = await registerProject(dshHomePath, { id: "candidate", path: root });
@@ -35,8 +35,6 @@ async function fixture(base, settings = () => ({ postWork: true }), beforeSignat
       beforeSignatureCheck?.();
       return sessionPersistence();
     },
-    hostSeams: { requestReviewAsk: async () => ({ decision: "review", asked: true }) },
-    getReviewAskSettings: settings,
   });
   async function run(name, args, cwd = root) {
     const tool = tools.get(name);
@@ -136,7 +134,7 @@ test("review receipt freshness tracks staged bytes independently of the candidat
 test("precheck cannot confirm a receipt when another process replaces the staged content mid-check", async () => {
   await withTemp("ldvh-receipt-concurrency.", async (base) => {
     let replaceIndex;
-    const { root, run, dispose } = await fixture(base, undefined, () => replaceIndex?.());
+    const { root, run, dispose } = await fixture(base, () => replaceIndex?.());
     try {
       await stageRules(root, "第一条基线内容", { baseline: true });
       await stageRules(root, "第一条已复核内容");
@@ -233,47 +231,6 @@ test("staged manifest identifies binary objects, renamed paths, mode changes and
       assert.equal((await capture(run)).result.content_identity, first.content_identity);
       await git(root, ["add", "intent.txt"]);
       assert.notEqual((await capture(run)).result.content_identity, first.content_identity);
-    } finally {
-      dispose();
-    }
-  });
-});
-
-test("post-work dispatch binds only an explicitly requested Git review and hands off in a linked worktree", async () => {
-  await withTemp("ldvh-receipt-dispatch.", async (base) => {
-    let settings = { postWork: true };
-    const { root, run, dispose } = await fixture(base, () => settings);
-    try {
-      await stageRules(root, "第一条原文", { baseline: true });
-      const linked = join(base, "linked");
-      await git(root, ["worktree", "add", "-qb", "review", linked]);
-      const args = { point: "post-work", conclusion_summary: "第一条已有暂存修改", claims: CLAIMS };
-      const empty = await run("ldvh_review_ask", { ...args, bind_staged_content: true }, linked);
-      assert.equal(empty.result.decision, "review");
-      assert.equal(empty.result.review_handoff_status, "empty");
-      assert.equal(empty.result.review_template, undefined);
-      await stageRules(linked, "第一条修改");
-      const ordinary = await run("ldvh_review_ask", args, linked);
-      assert.ok(ordinary.result.review_template);
-      assert.equal(ordinary.result.review_handoff, undefined);
-      const dispatch = await run("ldvh_review_ask", { ...args, bind_staged_content: true }, linked);
-      assert.equal(dispatch.outcome, "completed", dispatch.rendered);
-      const { review_handoff } = dispatch.result;
-      assert.equal(review_handoff.worktree, await realpath(linked));
-      assert.ok(dispatch.result.review_template.prompt.includes(review_handoff.content_identity));
-      assert.match(dispatch.rendered, /reviewed_content_identity/);
-      const receipt = (await run("ldvh_review_receipt", {
-        action: "record", handoff: review_handoff, reviewed_content_identity: review_handoff.content_identity, checks: CHECKS, conclusion: "核对通过",
-      }, linked)).result.receipt;
-      const matching = await run("ldvh_precheck_git_commit", { message: MESSAGE, review_receipt: receipt }, linked);
-      assert.equal(matching.result.mechanical_outcome, "passed", matching.rendered);
-      assert.equal(matching.result.review_receipt.status, "current");
-      const other = await run("ldvh_review_receipt", { action: "check", receipt }, root);
-      assert.equal(other.result.reason, "worktree_changed");
-      settings = { postWork: true, silentRun: true };
-      const silent = await run("ldvh_review_ask", { ...args, bind_staged_content: true }, linked);
-      assert.equal(silent.result.decision, "silent");
-      assert.deepEqual(silent.result.review_handoff, review_handoff);
     } finally {
       dispose();
     }
