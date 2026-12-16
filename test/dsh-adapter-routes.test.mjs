@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { apply } from "../adapters/dsh/index.js";
+import { createPreStepHandler } from "../lib/guidance.js";
 
 /**
  * DSH 适配层的路由面。这些端点服务于 Client 平面（lib/client.js）：
@@ -184,4 +185,38 @@ test("DSH 适配层把 sessionPersistence 宿主接缝交给工具注册（签�
 	for (const dispose of disposers.splice(0).reverse()) {
 		try { dispose(); } catch { /* ignore */ }
 	}
+});
+
+test("DSH createPreStepHandler：Norm 目录 digest 未变更跳过重注，step > 1 支持 pathRecallRow 增量注入", async () => {
+	const agent = { id: "agent-1", ctx: { logger: { warn() {} } } };
+	let normDigest = "digest-v1";
+	let normText = "【项目规范目录】\n· 规则甲";
+	let pathHit = null;
+	const preStep = createPreStepHandler(agent, {
+		isGoverned: () => true,
+		normDirectoryRow: async () => ({ inject: true, digest: normDigest, text: normText }),
+		pathRecallRow: async ({ step }) => (step > 1 ? pathHit : null),
+	});
+
+	const nextEnter = async () => ({ kind: "enter", messages: [] });
+	const step1 = await preStep.handler({ agent, step: 1 }, nextEnter);
+	assert.equal(step1.messages.length, 1);
+	assert.match(step1.messages[0].content[0].text, /规则甲/);
+
+	// 新一轮 step=1 但 digest 未变化：跳过重复注入
+	const step1Repeat = await preStep.handler({ agent, step: 1 }, nextEnter);
+	assert.equal(step1Repeat.messages.length, 0, "Norm digest 未变更时不得重复注入");
+
+	// step > 1 工具循环中触发 pathRecallRow 增量提醒
+	pathHit = { inject: true, text: "【LDVH 路径提醒 · a.js】\n- [pitfall/active] 坑点A" };
+	const step2 = await preStep.handler({ agent, step: 2 }, nextEnter);
+	assert.equal(step2.messages.length, 1);
+	assert.match(step2.messages[0].content[0].text, /坑点A/);
+
+	// Norm 目录更新后 digest 变化，下一轮 step=1 重新推送一次
+	normDigest = "digest-v2";
+	normText = "【项目规范目录】\n· 规则甲\n· 规则乙";
+	const step1Updated = await preStep.handler({ agent, step: 1 }, nextEnter);
+	assert.equal(step1Updated.messages.length, 1);
+	assert.match(step1Updated.messages[0].content[0].text, /规则乙/);
 });

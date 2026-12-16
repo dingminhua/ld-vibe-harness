@@ -11,9 +11,8 @@ import { repairHooksOnStartup } from "../lib/hook-repair.js";
 import { resolveGovernanceScope } from "../lib/governance-scope.js";
 import { buildGuidance } from "../lib/guidance-budget.js";
 import { migrationLineFor, noticeTextFor } from "../lib/guidance-text.js";
-import { buildRecallInjection } from "../lib/recall-injection.js";
-import { recallByFilePaths, recallLimitForBudget, resolveInjectionBudget } from "../lib/source-recall.js";
-import { buildNormDirectoryForRoot, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
+import { recallByFilePaths } from "../lib/source-recall.js";
+import { buildNormDirectoryForRoot, normDirectoryDigest, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
 import { buildGoalAnchorForRoot, GOAL_ANCHOR_BUDGET_CHARS } from "../lib/goal-anchor.js";
 import { writeShapedTools } from "../lib/host-seams.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
@@ -21,7 +20,6 @@ import { resolveObjectUidArg } from "../lib/object-reference.js";
 import { recordRun } from "../lib/idle-runlog.js";
 import { withFileLock, writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
-import { buildCaptureNotice, resolveCaptureSwitches } from "../lib/capture-notice.js";
 import { isProhibitedPitfallCreateAsk, PITFALL_CREATE_ASK_DENIAL_REASON } from "../lib/ask-text-guard.js";
 import { readIntentObject } from "../lib/intent-writer.js";
 import { readNormObject } from "../lib/norm-writer.js";
@@ -48,6 +46,7 @@ function scheduleBackgroundHookRepair(dataPath, sourceRoot) {
   return task;
 }
 const TURN_STATE_TTL_MS = 15 * 60 * 1000;
+const SESSION_INJECT_TTL_MS = 24 * 60 * 60 * 1000;
 const TURN_STATE_MAX_ENTRIES = 20;
 
 export const HUMAN_GATE_APPROVE_OPTION = "确认执行";
@@ -392,23 +391,10 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
   };
 }
 
-function buildAssistSwitchHint(settings) {
-  const switches = resolveCaptureSwitches(settings);
-  return buildCaptureNotice(switches);
-}
-
-function describeRecall(recall) {
-  const result = recall?.result ?? {};
-  const facts = Array.isArray(result.facts) ? result.facts.length : 0;
-  const carriers = Array.isArray(result.runtimeCarriers?.candidates)
-    ? result.runtimeCarriers.candidates.length
-    : (Array.isArray(result.carriers) ? result.carriers.length : 0);
-  const specs = Array.isArray(result.specs) ? result.specs.length : 0;
-  const rulesCount = carriers + specs;
-  if (facts + rulesCount > 0) {
-    return `**LDVH 自主召回**：已注入 ${facts} 条事实候选、${rulesCount} 条运行期规则载体`;
-  }
-  return "**LDVH 常驻索引**：已载入当前项目的规范与经验索引";
+function isExperienceAccumulationEnabled(settings) {
+  if (!settings || typeof settings !== "object") return false;
+  const masterOn = settings.proxyAssistEnabled !== false && settings.idleAssistEnabled !== false;
+  return masterOn && settings.experienceAccumulationEnabled !== false;
 }
 
 function toProjectRelativeSourcePath(targetPath, cwd, projectPath) {
@@ -429,6 +415,51 @@ function toProjectRelativeSourcePath(targetPath, cwd, projectPath) {
 
 function turnPathStateFile(dataPath, conversationId) {
   return dataPath("ldvh", "turn-paths", `${sha256Text(conversationId || "default").slice(0, 16)}.json`);
+}
+
+function sessionInjectStateFile(dataPath, conversationId) {
+  return dataPath("ldvh", "session-inject", `${sha256Text(conversationId || "default").slice(0, 16)}.json`);
+}
+
+async function readSessionInjectState(dataPath, conversationId) {
+  const file = sessionInjectStateFile(dataPath, conversationId);
+  try {
+    const raw = await readFile(file, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { goalInjected: false, normDirDigest: null, notifiedUids: [] };
+    }
+    if (!Number.isFinite(parsed.at) || (Date.now() - parsed.at) > SESSION_INJECT_TTL_MS) {
+      return { goalInjected: false, normDirDigest: null, notifiedUids: [] };
+    }
+    return {
+      goalInjected: parsed.goalInjected === true,
+      normDirDigest: typeof parsed.normDirDigest === "string" ? parsed.normDirDigest : null,
+      notifiedUids: Array.isArray(parsed.notifiedUids) ? parsed.notifiedUids.filter((u) => typeof u === "string" && u.length > 0) : [],
+    };
+  } catch {
+    return { goalInjected: false, normDirDigest: null, notifiedUids: [] };
+  }
+}
+
+async function updateSessionInjectState(dataPath, conversationId, updater) {
+  const file = sessionInjectStateFile(dataPath, conversationId);
+  try {
+    return await withFileLock(file, async () => {
+      const current = await readSessionInjectState(dataPath, conversationId);
+      const next = await updater(current);
+      const payload = {
+        at: Date.now(),
+        goalInjected: next.goalInjected === true,
+        normDirDigest: typeof next.normDirDigest === "string" ? next.normDirDigest : null,
+        notifiedUids: [...new Set((next.notifiedUids ?? []).filter((u) => typeof u === "string" && u.length > 0))],
+      };
+      await writeFileAtomic(file, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+      return payload;
+    }, { timeoutMs: 1500, staleMs: 5000 });
+  } catch {
+    return null;
+  }
 }
 
 async function readTurnPathState(file) {
@@ -841,6 +872,9 @@ export function createHookEngine(options = {}) {
         editedFiles: new Set(),
         pendingPaths: new Set(),
         notifiedUids: new Set(),
+        sessionNotifiedUids: new Set(),
+        goalInjected: false,
+        normDirDigest: null,
         readOnlyTurn: false,
         errorSignals: 0,
         hadFailureThenEdit: false,
@@ -933,9 +967,28 @@ export function createHookEngine(options = {}) {
     const guidance = buildGuidance(scope.state);
     const guidanceText = guidance.ok ? guidance.text : guidance.error.message;
     const notice = noticeTextFor(scope);
-    const combined = `${notice}\n\n${guidanceText}`;
+    let anchorText = "";
+    if (scope.state === "governed" && scope.project?.path) {
+      try {
+        const anchor = await buildGoalAnchorForRoot({
+          root: scope.project.path,
+          budgetChars: GOAL_ANCHOR_BUDGET_CHARS,
+        });
+        if (anchor?.text) {
+          anchorText = anchor.text;
+          entry.goalInjected = true;
+          await updateSessionInjectState(dataPath, conversationId, (cur) => ({
+            ...cur,
+            goalInjected: true,
+          }));
+        }
+      } catch {
+        // 目标锚点构建失败不阻断会话初始化
+      }
+    }
+    const combined = [notice, guidanceText, anchorText].filter(Boolean).join("\n\n");
     const label = scope.state === "governed"
-      ? `**LDVH 已接管**：项目 \`${scope.project?.id ?? "unknown"}\`（Git Gate 与事实源校验已启用）`
+      ? `**LDVH 已接管**：项目 \`${scope.project?.id ?? "unknown"}\``
       : `**LDVH 警告**：管辖登记不可读取（\`unavailable\`），写操作已被 fail-closed 拦截`;
 
     try {
@@ -1027,13 +1080,18 @@ export function createHookEngine(options = {}) {
       };
     }
 
+    const sessionState = await readSessionInjectState(dataPath, conversationId);
+    let goalInjected = entry.goalInjected === true || sessionState.goalInjected === true;
+    let prevNormDirDigest = entry.normDirDigest ?? sessionState.normDirDigest ?? null;
+    const sessionNotifiedUids = new Set([...entry.sessionNotifiedUids, ...sessionState.notifiedUids]);
+
     const turnStateFile = dataPath("ldvh", "hook-turn-state.json");
-    const inputHash = lastUserInput.length > 0
+    const inputHash = trimmedInput.length > 0
       ? sha256Text(payload.turnId ? payload.turnId + "\0" + lastUserInput : lastUserInput)
       : "";
     const stateKey = turnStateKey(conversationId, cwd);
 
-    // 同回合（相同 lastUserInput）只注入一次，避免多轮 tool loop 与冷启动回退反复膨胀上下文
+    // 同回合（相同 lastUserInput）或无新输入唤醒（lastUserInput 为空）仅走增量路径提醒，绝不重复灌入 Goal/Norm
     let persistedDuplicate = false;
     if (inputHash !== "" && entry.lastUserInput !== lastUserInput) {
       try {
@@ -1047,10 +1105,10 @@ export function createHookEngine(options = {}) {
         // 读状态失败按 fail-open 放行
       }
     }
-    if (lastUserInput.length > 0 && (entry.lastUserInput === lastUserInput || persistedDuplicate)) {
+    if (trimmedInput.length === 0 || entry.lastUserInput === lastUserInput || persistedDuplicate) {
       const pathFile = turnPathStateFile(dataPath, conversationId);
       let consumedPaths = [...entry.pendingPaths];
-      let notifiedSet = new Set(entry.notifiedUids);
+      const notifiedSet = new Set([...entry.notifiedUids, ...sessionNotifiedUids]);
       let isReadOnlyTurn = entry.readOnlyTurn === true;
       entry.pendingPaths.clear();
       try {
@@ -1063,6 +1121,8 @@ export function createHookEngine(options = {}) {
             if (disk.pendingPaths.length > 0) {
               await writeFileAtomic(pathFile, `${JSON.stringify({
                 at: Date.now(),
+                ...(disk.turnId ? { turnId: disk.turnId } : {}),
+                seenPaths: disk.seenPaths ?? [],
                 readOnlyTurn: isReadOnlyTurn,
                 pendingPaths: [],
                 notifiedUids: [...notifiedSet],
@@ -1084,6 +1144,7 @@ export function createHookEngine(options = {}) {
           if (pathRecall?.text) {
             for (const uid of pathRecall.matchedUids ?? []) {
               entry.notifiedUids.add(uid);
+              entry.sessionNotifiedUids.add(uid);
               notifiedSet.add(uid);
             }
             try {
@@ -1092,11 +1153,17 @@ export function createHookEngine(options = {}) {
                 const mergedUids = new Set([...(disk?.notifiedUids ?? []), ...notifiedSet]);
                 await writeFileAtomic(pathFile, `${JSON.stringify({
                   at: Date.now(),
+                  ...(disk?.turnId ? { turnId: disk.turnId } : {}),
+                  seenPaths: disk?.seenPaths ?? [],
                   readOnlyTurn: isReadOnlyTurn,
                   pendingPaths: disk?.pendingPaths ?? [],
                   notifiedUids: [...mergedUids],
                 }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
               }, { timeoutMs: 2000, staleMs: 5000 });
+              await updateSessionInjectState(dataPath, conversationId, (cur) => ({
+                ...cur,
+                notifiedUids: [...new Set([...cur.notifiedUids, ...notifiedSet])],
+              }));
             } catch {
               // 回写已通知 uid 失败不阻断提醒注入
             }
@@ -1124,6 +1191,7 @@ export function createHookEngine(options = {}) {
         injectSteps: [{ systemMessage: { systemMessage: blocks.join("\n\n") } }],
       };
     }
+
     entry.lastUserInput = lastUserInput;
     resetTurnSignals(entry);
     if (inputHash !== "") {
@@ -1138,22 +1206,23 @@ export function createHookEngine(options = {}) {
       }
     }
 
-    const settings = await readPluginSettings(dataPath).catch(() => ({}));
-    const budgetInfo = resolveInjectionBudget(settings.injectionBudgetTier);
-    const limit = recallLimitForBudget(budgetInfo.bytes);
-
-    try {
-      const anchor = await buildGoalAnchorForRoot({
-        root: scope.project.path,
-        budgetChars: GOAL_ANCHOR_BUDGET_CHARS,
-      });
-      if (anchor?.text) {
-        blocks.push(anchor.text);
+    // 1) Goal 会话级仅注入一次（若 SessionStart 已注入则跳过）
+    if (!goalInjected && scope.project?.path) {
+      try {
+        const anchor = await buildGoalAnchorForRoot({
+          root: scope.project.path,
+          budgetChars: GOAL_ANCHOR_BUDGET_CHARS,
+        });
+        if (anchor?.text) {
+          blocks.push(anchor.text);
+          goalInjected = true;
+        }
+      } catch {
+        // 目标锚点构建失败不阻断模型调用
       }
-    } catch {
-      // 目标锚点构建失败不阻断模型调用
     }
 
+    // 2) 仅基于实际触达/变更路径做精准增量提醒，关闭聊天字面词法召回
     const contextPathSet = new Set();
     for (const p of entry.editedFiles) {
       const rel = toProjectRelativeSourcePath(p, cwd, scope.project.path);
@@ -1171,72 +1240,76 @@ export function createHookEngine(options = {}) {
       contextPathSet.add(p);
     }
 
-    let recallNote = "";
-    let isReadOnlyTurn = false;
-    let deliveredFactUids = [];
-    if (lastUserInput.trim().length > 0) {
+    if (contextPathSet.size > 0 && scope.project?.path) {
       try {
-        const recall = await buildRecallInjection({
-          userText: lastUserInput,
-          projectRoot: scope.project.path,
-          budgetBytes: budgetInfo.bytes,
-          limit,
-          contextPaths: [...contextPathSet],
+        const pathRecall = await recallByFilePaths({
+          root: scope.project.path,
+          paths: [...contextPathSet],
+          excludeUids: [...sessionNotifiedUids],
         });
-        isReadOnlyTurn = recall?.result?.baselineOnlyCause === "excluded-by-34-6";
-        deliveredFactUids = Array.isArray(recall?.result?.render?.renderedFactUids)
-          ? recall.result.render.renderedFactUids
-          : [];
-        if (recall?.inject === true && typeof recall.text === "string" && recall.text.trim().length > 0) {
-          blocks.push(recall.text.trim());
-          recallNote = describeRecall(recall);
+        if (pathRecall?.text) {
+          blocks.push(pathRecall.text);
+          for (const uid of pathRecall.matchedUids ?? []) {
+            sessionNotifiedUids.add(uid);
+          }
         }
       } catch {
-        // 召回失败不阻断模型调用
+        // 路径精准召回失败不阻断模型调用
       }
     }
-    entry.readOnlyTurn = isReadOnlyTurn;
-    entry.notifiedUids = new Set(deliveredFactUids);
+
+    // 3) NormDirectory 会话级 + 变更级去重：仅在首次或目录内容变更时注入
+    let nextNormDirDigest = prevNormDirDigest;
+    if (scope.project?.path) {
+      try {
+        const directory = await buildNormDirectoryForRoot({
+          root: scope.project.path,
+          budgetChars: NORM_DIRECTORY_BUDGET_CHARS,
+        });
+        const currentDigest = directory?.text ? normDirectoryDigest(directory.text) : "";
+        if (directory?.text && currentDigest !== prevNormDirDigest) {
+          blocks.push(directory.text);
+        }
+        nextNormDirDigest = currentDigest;
+      } catch {
+        // 目录构建失败不阻断模型调用
+      }
+    }
+
+    entry.readOnlyTurn = false;
+    entry.goalInjected = goalInjected;
+    entry.normDirDigest = nextNormDirDigest;
+    entry.sessionNotifiedUids = new Set(sessionNotifiedUids);
+    entry.notifiedUids = new Set(sessionNotifiedUids);
+
+    await updateSessionInjectState(dataPath, conversationId, () => ({
+      goalInjected,
+      normDirDigest: nextNormDirDigest,
+      notifiedUids: [...sessionNotifiedUids],
+    }));
+
     const pathFile = turnPathStateFile(dataPath, conversationId);
     try {
       await withFileLock(pathFile, async () => {
         await writeFileAtomic(pathFile, `${JSON.stringify({
           at: Date.now(),
           ...(payload.turnId ? { turnId: payload.turnId, seenPaths: changedPaths } : {}),
-          readOnlyTurn: isReadOnlyTurn,
+          readOnlyTurn: false,
           pendingPaths: [],
-          notifiedUids: deliveredFactUids,
+          notifiedUids: [...sessionNotifiedUids],
         }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
       }, { timeoutMs: 2000, staleMs: 5000 });
     } catch {
       // 写入路径状态失败按 fail-open 不阻断模型调用
     }
 
-    try {
-      const directory = await buildNormDirectoryForRoot({
-        root: scope.project.path,
-        budgetChars: NORM_DIRECTORY_BUDGET_CHARS,
-      });
-      if (directory?.text) {
-        blocks.push(directory.text);
-      }
-    } catch {
-      // 目录构建失败不阻断模型调用
-    }
-
-    const assistHint = buildAssistSwitchHint(settings);
-    if (assistHint) blocks.push(assistHint);
-
     if (blocks.length === 0) return {};
-    if (recallNote) {
-      blocks.unshift(recallNote);
-    }
     try {
       await appendGateEvent(dataPath, {
         tool: "hook:pre_invocation",
         status: "completed",
         codes: [scope.state],
-        detail: recallNote || "常驻索引/开关注入",
+        detail: "增量路径/规范目录注入",
         sessionId: conversationId,
         turnId: payload.turnId,
         cwd,
@@ -1255,7 +1328,7 @@ export function createHookEngine(options = {}) {
   }
 
   // Codex delivers the paths and accepts the follow-up context in PostToolUse.
-  // Keep the same exclusions and per-turn candidate deduplication as recall above.
+  // Keep the same exclusions and session-level deduplication as recall above.
   async function handlePathRecall({ cwd, conversationId, turnId, paths, includeGitChanges }) {
     const scope = await resolveGovernanceScope(dataPath, cwd);
     if (scope.state !== "governed" || !turnId) return "";
@@ -1263,27 +1336,43 @@ export function createHookEngine(options = {}) {
     const file = turnPathStateFile(dataPath, conversationId);
     const explicit = paths.map((p) => toProjectRelativeSourcePath(p, cwd, root)).filter(Boolean);
     const changed = includeGitChanges ? await collectGitChangedPaths(root) : [];
+    const sessionState = await readSessionInjectState(dataPath, conversationId);
     const recall = await withFileLock(file, async () => {
       const state = await readTurnPathState(file);
       if (!state || state.turnId !== turnId || state.readOnlyTurn) return null;
       const seen = new Set(state.seenPaths);
       const touched = [...new Set([...explicit, ...changed.filter((p) => !seen.has(p))])];
       if (touched.length === 0) return null;
-      const result = await recallByFilePaths({ root, paths: touched, excludeUids: state.notifiedUids });
+      const excluded = [...new Set([...state.notifiedUids, ...sessionState.notifiedUids])];
+      const result = await recallByFilePaths({ root, paths: touched, excludeUids: excluded });
+      const mergedUids = [...new Set([...excluded, ...(result?.matchedUids ?? [])])];
       await writeFileAtomic(file, JSON.stringify({
         ...state,
         at: Date.now(),
         seenPaths: [...new Set([...seen, ...changed])],
-        notifiedUids: [...new Set([...state.notifiedUids, ...(result?.matchedUids ?? [])])],
+        notifiedUids: mergedUids,
       }), { mode: 0o600, dirMode: 0o700 });
       return result;
     }, { timeoutMs: 2000, staleMs: 5000 });
     if (!recall?.text) return "";
+    await updateSessionInjectState(dataPath, conversationId, (cur) => ({
+      ...cur,
+      notifiedUids: [...new Set([...cur.notifiedUids, ...(recall.matchedUids ?? [])])],
+    }));
     await appendGateEvent(dataPath, {
       tool: "hook:path_recall", status: "completed", codes: ["governed"],
       detail: "路径增量提醒 " + recall.shown + " 条", sessionId: conversationId, turnId, cwd, source: "hook",
     }).catch(() => {});
     return recall.text;
+  }
+
+  async function markSessionGoalInjected(conversationId) {
+    const entry = getTurnEntry(conversationId);
+    entry.goalInjected = true;
+    await updateSessionInjectState(dataPath, conversationId, (cur) => ({
+      ...cur,
+      goalInjected: true,
+    }));
   }
 
   async function handlePreToolUse(payload = {}) {
@@ -1934,10 +2023,9 @@ export function createHookEngine(options = {}) {
     }
 
     const settings = await readPluginSettings(dataPath).catch(() => ({}));
-    const captureSwitches = resolveCaptureSwitches(settings);
     const reminders = [];
 
-    if (captureSwitches.experienceEnabled && entry.hadFailureThenEdit && !entry.calledExperienceAction) {
+    if (isExperienceAccumulationEnabled(settings) && entry.hadFailureThenEdit && !entry.calledExperienceAction) {
       reminders.push(
         "本回合经历了报错/拦截并随后修改了文件，请完成当场经验自查：主控不自行查重或落笔，若有可回指的失败机制材料，**免事前询问 Human（严禁弹窗或文字反问是否沉淀），直接授权并后台派发**：请调用 `ldvh_pitfall_arm_delegate` 授权并后台派发 `ldvh-experience-recorder`（派完即撒手）；若无则简述跳过原因。",
       );
@@ -1970,6 +2058,7 @@ export function createHookEngine(options = {}) {
     handleSessionStart,
     handlePreInvocation,
     handlePathRecall,
+    markSessionGoalInjected,
     handlePreToolUse,
     handlePostToolUse,
     handleStop,

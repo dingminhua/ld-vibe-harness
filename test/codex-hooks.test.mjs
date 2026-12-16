@@ -36,7 +36,7 @@ test("Codex reuses governed recall across new turns, and suppresses it outside t
     const a = await handleCodexHook({ ...hook, turn_id: "a" }, { dataPath });
     const b = await handleCodexHook({ ...hook, turn_id: "b" }, { dataPath });
     assert.match(a.hookSpecificOutput.additionalContext, /rcl-vine-82/);
-    assert.match(b.hookSpecificOutput.additionalContext, /rcl-vine-82/);
+    assert.deepEqual(b, {}, "Goal 已在首轮注入，第二轮不再重复灌入");
     assert.deepEqual(await handleCodexHook({ ...hook, cwd: root, turn_id: "c" }, { dataPath }), {});
   });
 });
@@ -74,7 +74,7 @@ test("Codex recalls a new path once after a shell tool touches it", async () => 
 
     const turn = { session_id: "test-codex-path", cwd: project, turn_id: "change" };
     const opening = await handleCodexHook({ ...turn, hook_event_name: "UserPromptSubmit", prompt: "新增内容" }, { dataPath });
-    assert.doesNotMatch(opening.hookSpecificOutput.additionalContext, /copperfold-5913/);
+    assert.doesNotMatch(opening.hookSpecificOutput?.additionalContext ?? "", /copperfold-5913/);
     await writeFile(join(project, "src", "copperfold.txt"), "isolated output");
     const shell = { ...turn, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "node local-fixture.cjs" } };
     const first = await handleCodexHook(shell, { dataPath });

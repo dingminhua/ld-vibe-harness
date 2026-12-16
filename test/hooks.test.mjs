@@ -110,6 +110,20 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
   await initTempRepo(governedDir);
   await initTempRepo(plainDir);
   await seedFactCorpus(governedDir, { pitfallCount: 2 });
+  await writeFile(join(governedDir, "ldvh-base", "goal.md"), [
+    "---",
+    "goal_key: project-goal",
+    "title: 测试目标锚点",
+    "status: active",
+    "created_at: 2026-12-01T00:00:00.000Z",
+    "---",
+    "",
+    "# 项目目标",
+    "",
+    "## 目标陈述",
+    "",
+    "用精简护栏守护核心工程质量。",
+  ].join("\n"), "utf8");
 
   const dataPath = createDataPathResolver(dataDir);
   const installed = await installProject(
@@ -138,8 +152,11 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       env,
     );
     assert.ok(Array.isArray(coldGov.injectSteps) && coldGov.injectSteps.length === 1);
-    assert.match(coldGov.injectSteps[0].systemMessage.systemMessage, /governed/);
-    assert.match(coldGov.injectSteps[0].systemMessage.systemMessage, /LDVH 已接管/);
+    const coldGovText = coldGov.injectSteps[0].systemMessage.systemMessage;
+    assert.match(coldGovText, /governed/);
+    assert.match(coldGovText, /LDVH 已接管/);
+    assert.match(coldGovText, /【项目目标】/);
+    assert.doesNotMatch(coldGovText, /§/, "SessionStart 引导不得再含内部条款编号");
     assert.equal(coldGov.injectSteps[0].systemMessage.metadata, undefined, "不得携带 metadata.user_markdown 以防宿主丢弃注入");
 
     // 2) 启动常驻 local-daemon：校验 runtime.json 与未授权 401 拒绝
@@ -157,7 +174,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       });
       assert.equal(unauth.status, 401);
 
-      // 3) PreInvocation 热路径：首次注入召回 + Norm 目录，同回合相同输入去重，新输入重新注入
+      // 3) PreInvocation 热路径：首轮补注 Goal + 精简 Norm 目录，同回合与空输入唤醒返回 {}，Norm 未变不再重灌
       const inv1 = await runHookScript(
         "hooks/pre-invocation.mjs",
         {
@@ -169,8 +186,9 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         env,
       );
       const inv1Text = inv1.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
-      assert.match(inv1Text, /【双源召回/);
-      assert.match(inv1Text, /【事实规范目录/);
+      assert.match(inv1Text, /【项目目标】/);
+      assert.match(inv1Text, /【项目规范目录】/);
+      assert.doesNotMatch(inv1Text, /【双源召回|§/);
 
       const invDup = await runHookScript(
         "hooks/pre-invocation.mjs",
@@ -182,7 +200,19 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         },
         env,
       );
-      assert.deepEqual(invDup, {}, "同回合多步调模型不得重复注入召回");
+      assert.deepEqual(invDup, {}, "同回合多步调模型不得重复注入");
+
+      const invEmpty = await runHookScript(
+        "hooks/pre-invocation.mjs",
+        {
+          conversationId: "conv-hot",
+          cwd: governedDir,
+          lastUserInput: "",
+          invocationNum: 3,
+        },
+        env,
+      );
+      assert.deepEqual(invEmpty, {}, "定时唤醒/空 lastUserInput 不得重灌 Goal/Norm");
 
       const invNew = await runHookScript(
         "hooks/pre-invocation.mjs",
@@ -190,11 +220,11 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
           conversationId: "conv-hot",
           cwd: governedDir,
           lastUserInput: "修改合成方向规范甲",
-          invocationNum: 3,
+          invocationNum: 4,
         },
         env,
       );
-      assert.ok(invNew.injectSteps?.length === 1);
+      assert.deepEqual(invNew, {}, "Goal 已注入且 Norm 目录未变更时，次轮应注入 0 B");
 
       // 4) PreToolUse：裸名与前缀名识别、Human Gate 2 选项审批与票据放行、普通工具 allow
       const preIntentDenied = await runHookScript(
@@ -492,6 +522,20 @@ async function makeGovernedSandbox(prefix) {
   await mkdir(governedDir, { recursive: true });
   await initTempRepo(governedDir);
   await seedFactCorpus(governedDir, { pitfallCount: 2 });
+  await writeFile(join(governedDir, "ldvh-base", "goal.md"), [
+    "---",
+    "goal_key: project-goal",
+    "title: 测试目标锚点",
+    "status: active",
+    "created_at: 2026-12-01T00:00:00.000Z",
+    "---",
+    "",
+    "# 项目目标",
+    "",
+    "## 目标陈述",
+    "",
+    "用精简护栏守护核心工程质量。",
+  ].join("\n"), "utf8");
   const dataPath = createDataPathResolver(dataDir);
   const installed = await installProject(
     dataPath,
@@ -549,8 +593,8 @@ test("文件版本守卫：连续写入不误拦，外部篡改仍拦截", async
   }
 });
 
-test("PreInvocation：召回命中附一行可见回显，并带两积累协助开关提示", async () => {
-  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-recall-echo-");
+test("PreInvocation：首轮仅注精简 Goal 与 Norm 目录，绝不再灌入经验判据与词法噪音", async () => {
+  const { sandbox, governedDir, engine } = await makeGovernedSandbox("ldvh-recall-echo-");
   try {
     const res = await engine.handlePreInvocation({
       conversationId: "conv-echo",
@@ -559,20 +603,19 @@ test("PreInvocation：召回命中附一行可见回显，并带两积累协助�
       invocationNum: 1,
     });
     const step = res.injectSteps?.[0]?.systemMessage;
-    assert.ok(step, "应注入系统消息");
+    assert.ok(step, "首轮应注入精简 Goal 与 Norm 目录");
     assert.equal(step.metadata, undefined, "PreInvocation 不得携带 metadata.user_markdown 以防宿主静默丢弃");
-    assert.match(step.systemMessage, /LDVH 自主召回|LDVH 常驻索引/);
-    assert.match(step.systemMessage, /【经验积累 · 当场判据】/);
-    assert.match(step.systemMessage, /ldvh_pitfall_arm_delegate/);
+    assert.match(step.systemMessage, /【项目目标】/);
+    assert.match(step.systemMessage, /【项目规范目录】/);
+    assert.doesNotMatch(step.systemMessage, /【经验积累 · 当场判据】|【双源召回|§/);
 
-    await writePluginSettings(dataPath, { experienceAccumulationEnabled: false });
-    const off = await engine.handlePreInvocation({
-      conversationId: "conv-echo-off",
+    const second = await engine.handlePreInvocation({
+      conversationId: "conv-echo",
       cwd: governedDir,
-      lastUserInput: "修改合成方向规范甲",
-      invocationNum: 1,
+      lastUserInput: "继续修改另一模块",
+      invocationNum: 2,
     });
-    assert.doesNotMatch(off.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", /【经验积累 · 当场判据】/);
+    assert.deepEqual(second, {}, "Norm 未变更且无新路径命中时，次轮应注入 0 B");
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }
@@ -790,7 +833,6 @@ test("Stop Hook 收口护栏：踩坑修复触发一次经验提醒 continue，�
 
 test("旧仓兼容：settings.yaml 含历史 frictionDiscoveryEnabled 字段时静默忽略不报错", async () => {
   const { readPluginSettings } = await import("../lib/data-paths.js");
-  const { resolveCaptureSwitches } = await import("../lib/capture-notice.js");
   const { resolveIdleSettings } = await import("../lib/idle-settings.js");
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-legacy-settings-"));
   try {
@@ -799,7 +841,6 @@ test("旧仓兼容：settings.yaml 含历史 frictionDiscoveryEnabled 字段时�
     await writeFile(dataPath("ldvh", "settings.yaml"), "webEnabled: true\nexperienceAccumulationEnabled: true\nfrictionDiscoveryEnabled: false\n", "utf8");
     const loaded = await readPluginSettings(dataPath);
     assert.equal(loaded.experienceAccumulationEnabled, true);
-    assert.deepEqual(resolveCaptureSwitches(loaded), { experienceEnabled: true });
     const idle = resolveIdleSettings(loaded);
     assert.equal(idle.tasks["experience-accumulation"], true);
     assert.equal(idle.tasks["friction-discovery"], undefined);
@@ -853,7 +894,7 @@ test("local-daemon 指纹淘汰与 /admin/shutdown：指纹不一致时仅回退
   }
 });
 
-test("PreInvocation 跨进程冷启动同回合去重，且 Stop 清除后下一回合可再次注入", async () => {
+test("PreInvocation 跨进程冷启动去重：Norm 未变时不因 Stop 重灌，仅 Norm 变更时增量推送", async () => {
   const { sandbox, dataDir, governedDir } = await makeGovernedSandbox("ldvh-turn-dedup-");
   try {
     const first = await runHookScript(
@@ -862,7 +903,7 @@ test("PreInvocation 跨进程冷启动同回合去重，且 Stop 清除后下一
       { LDVH_DATA_DIR: dataDir },
     );
     assert.ok(Array.isArray(first.injectSteps) && first.injectSteps.length === 1);
-    assert.match(first.injectSteps[0].systemMessage.systemMessage, /LDVH 自主召回/);
+    assert.match(first.injectSteps[0].systemMessage.systemMessage, /【项目规范目录】/);
 
     // 同一回合内第二次冷启动进程调用，必须被 hook-turn-state.json 拦截去重
     const second = await runHookScript(
@@ -872,24 +913,48 @@ test("PreInvocation 跨进程冷启动同回合去重，且 Stop 清除后下一
     );
     assert.deepEqual(second, {});
 
-    // Stop 回合收口后，下一回合即使输入相同短语也应重新注入
+    // Stop 回合收口后，同一会话 Norm 未变且 Goal 已注入，新回合不得再重复刷屏
     await runHookScript(
       "hooks/stop.mjs",
       { conversationId: "conv-dedup", cwd: governedDir, terminationReason: "NO_TOOL_CALL" },
       { LDVH_DATA_DIR: dataDir },
     );
-    const nextTurn = await runHookScript(
+    const nextTurnUnchanged = await runHookScript(
       "hooks/pre-invocation.mjs",
       { conversationId: "conv-dedup", cwd: governedDir, lastUserInput: "修改受控提交逻辑" },
       { LDVH_DATA_DIR: dataDir },
     );
-    assert.ok(Array.isArray(nextTurn.injectSteps) && nextTurn.injectSteps.length === 1);
+    assert.deepEqual(nextTurnUnchanged, {}, "Norm 未变更且 Goal 已注时，新回合不得重灌");
+
+    // 模拟新增一条 Norm 改变目录摘要，下一次新用户输入回合应主动推送更新后的目录
+    const newNormUid = "99999999-1111-4111-8111-999999999999";
+    await writeFile(join(governedDir, "ldvh-base", "norms", `norm-${newNormUid}.md`), [
+      "---",
+      `object_uid: ${newNormUid}`,
+      "fact_type_key: norm",
+      "title: 新增热更新测试规范",
+      "status: active",
+      "direction_key: hot-reload-norm",
+      "created_at: 2026-12-17T00:00:00.000Z",
+      "---",
+      "# 新增热更新测试规范",
+      "## 方向定位与适用范围",
+      "管什么：测试目录热更新。何时查阅：测试目录热更新时查阅。",
+    ].join("\n"), "utf8");
+
+    const nextTurnChanged = await runHookScript(
+      "hooks/pre-invocation.mjs",
+      { conversationId: "conv-dedup", cwd: governedDir, lastUserInput: "继续下一步" },
+      { LDVH_DATA_DIR: dataDir },
+    );
+    assert.ok(Array.isArray(nextTurnChanged.injectSteps) && nextTurnChanged.injectSteps.length === 1);
+    assert.match(nextTurnChanged.injectSteps[0].systemMessage.systemMessage, /新增热更新测试规范/);
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }
 });
 
-test("PostToolUse -> PreInvocation 路径增量提醒：同回合去重、新回合重置、纯读取排除、并发不丢路径与 Stop 清理", async () => {
+test("PostToolUse -> PreInvocation 路径增量提醒：会话去重、空输入只查路径、并发不丢路径与 Stop 清理", async () => {
   const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-path-hook-");
   try {
     const normUid = "77777777-7777-4777-8777-777777777777";
@@ -964,7 +1029,7 @@ test("PostToolUse -> PreInvocation 路径增量提醒：同回合去重、新回
       lastUserInput: "重构扣费逻辑",
     });
     const text1 = reminded.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
-    assert.match(text1, /【LDVH 路径上下文提醒/);
+    assert.match(text1, /【LDVH 路径提醒/);
     assert.match(text1, new RegExp(normUid));
     assert.match(text1, new RegExp(pitfallUid));
 
@@ -981,15 +1046,15 @@ test("PostToolUse -> PreInvocation 路径增量提醒：同回合去重、新回
     });
     assert.deepEqual(deduped, {});
 
-    // 5) 新回合重置：不跨回合沿用去重，新回合开始时可再次注入 normUid
+    // 5) 会话级严格去重：同一会话的新回合不重复刷已提醒过的 normUid/pitfallUid
     const newTurnInit = await engine.handlePreInvocation({
       conversationId: "conv-path",
       cwd: governedDir,
       lastUserInput: "继续完善扣费异常处理",
     });
-    assert.match(newTurnInit.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", new RegExp(normUid));
+    assert.deepEqual(newTurnInit, {}, "同会话内已提醒过的路径与未变更规范目录不得重复刷屏");
 
-    // 6) 纯读取回合不触发路径提醒
+    // 6) 新会话即使偏读取语义的提问，只要工具触及高危文件仍精准亮灯且同会话去重
     await engine.handlePreInvocation({
       conversationId: "conv-readonly",
       cwd: governedDir,
@@ -1000,12 +1065,18 @@ test("PostToolUse -> PreInvocation 路径增量提醒：同回合去重、新回
       cwd: governedDir,
       toolCall: { name: "read_file", args: { Path: chargeFile } },
     });
-    const readonlyNext = await engine.handlePreInvocation({
+    const readonlyReminded = await engine.handlePreInvocation({
       conversationId: "conv-readonly",
       cwd: governedDir,
       lastUserInput: "查看一下项目目标是什么",
     });
-    assert.deepEqual(readonlyNext, {});
+    assert.match(readonlyReminded.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", new RegExp(normUid));
+    const readonlyAgain = await engine.handlePreInvocation({
+      conversationId: "conv-readonly",
+      cwd: governedDir,
+      lastUserInput: "",
+    });
+    assert.deepEqual(readonlyAgain, {}, "空输入且无新路径时必须返回 {}");
 
     // 7) Stop 清理 turn-paths 文件
     await engine.handleStop({

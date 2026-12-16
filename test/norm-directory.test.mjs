@@ -83,10 +83,9 @@ test("目录：全部 active Norm 的标题与两句定位逐条 inline，尾注
       assert.ok(directory.text.includes(governs), `「管什么」须 inline：${governs}`);
       assert.ok(directory.text.includes(when), `「何时查阅」须 inline：${when}`);
     }
-    assert.match(directory.text, /何时查阅.*时机成立即须读全文/, "尾注须写明查阅时机成立即须读全文");
-    assert.match(directory.text, /不证明适用/, "目录仍须如实声明不证明适用");
+    assert.match(directory.text, /按路径精读全文/, "尾注须写明按路径精读全文");
     assert.match(directory.text, /ldvh_norm_list/, "须给出全量入口");
-    assert.ok(directory.text.startsWith("【事实规范目录"), "目录须有段头");
+    assert.ok(directory.text.startsWith("【项目规范目录】"), "目录须有段头");
     assert.equal(NORM_DIRECTORY_SECTION_NAME, "事实规范目录");
   } finally {
     await rm(project, { recursive: true, force: true });
@@ -112,7 +111,7 @@ test("目录：预算不足时整份成对截断并披露条数与全量入口�
     assert.equal(directory.total, 5, "总数须如实报告");
     assert.ok(directory.shown < 5, "额度不足时须截断");
     assert.equal(directory.truncated, true, "截断须被标记");
-    assert.match(directory.text, /另有 \d+ 条规范未列出/, "须披露未列出的条数");
+    assert.match(directory.text, /另有 \d+ 条未列出/, "须披露未列出的条数");
     assert.match(directory.text, /ldvh_norm_list/, "须给出全量入口");
     const titleLines = directory.text.split("\n").filter((l) => l.startsWith("· "));
     const excerptLines = directory.text.split("\n").filter((l) => l.startsWith("  ↳ "));
@@ -159,9 +158,8 @@ test("目录：定位不合 23 §8 契约者显式标注「定位不可机械导
     assert.equal(directory.total, 1, "旧形态规范仍须在目录里（不得省略）");
     assert.equal(directory.unavailable, 1, "须计数");
     assert.match(directory.text, /旧形态方向规范/, "标题须在场");
-    assert.match(directory.text, /定位不可机械导出/, "须显式标注定位导不出");
-    assert.match(directory.text, /23 §8/, "须点名书写契约依据");
-    assert.match(directory.text, /不表示该份没有定位|不证明适用/, "不得让读者读成「这份没有定位」");
+    assert.match(directory.text, /请直接读取该文件查看详情/, "不合两句契约时须给出直接读取指引");
+    assert.doesNotMatch(directory.text, /23 §8/, "不再注入内部条款编号");
   } finally {
     await rm(project, { recursive: true, force: true });
   }

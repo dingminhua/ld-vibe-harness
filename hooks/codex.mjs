@@ -6,6 +6,7 @@ import { createExperienceArming } from "../lib/experience-arming.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { resolveGovernanceScope } from "../lib/governance-scope.js";
 import { guidanceTextFor, noticeTextFor } from "../lib/guidance-text.js";
+import { buildGoalAnchorForRoot, GOAL_ANCHOR_BUDGET_CHARS } from "../lib/goal-anchor.js";
 import { repairGovernedProjectHooks } from "../lib/hook-repair.js";
 import { createHookEngine } from "./hook-engine.js";
 
@@ -79,9 +80,26 @@ export async function handleCodexHook(payload, { dataPath = createDataPathResolv
     }
     await log("hook:session_start", "completed", [scope.state], "Codex");
     const guidance = guidanceTextFor(scope.state);
+    let anchorText = "";
+    if (scope.state === "governed" && typeof scope.project?.path === "string" && scope.project.path.length > 0) {
+      try {
+        const anchor = await buildGoalAnchorForRoot({
+          root: scope.project.path,
+          budgetChars: GOAL_ANCHOR_BUDGET_CHARS,
+        });
+        if (anchor?.text) {
+          anchorText = anchor.text;
+          await createHookEngine({ dataPath }).markSessionGoalInjected(conversationId);
+        }
+      } catch {
+        // 目标锚点构建失败不阻断 Codex 会话启动
+      }
+    }
     return context(event, [
-      noticeTextFor(scope), guidance,
-      scope.state === "governed" ? "Codex 宿主接入：高风险写入按 LDVH MCP 工具的人员确认结果执行。经验记录按 ldvh-governance-flow 技能使用 ldvh-experience-recorder 代理，派发时设置 fork_turns=\"none\"。" : "",
+      noticeTextFor(scope),
+      guidance,
+      anchorText,
+      scope.state === "governed" ? "Codex 接入：高风险写入按工具提示完成人员确认；坑点记录使用 ldvh-experience-recorder（fork_turns=\"none\"）。" : "",
     ].filter(Boolean).join("\n\n"));
   }
   if (scope.state !== "governed" || !CODEX_LDVH_AGENTS.includes(payload.agent_type)) return {};

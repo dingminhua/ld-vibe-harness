@@ -1183,3 +1183,69 @@ test("registerNormTools：ldvh_norm_read 兼容 uid 参数且 action=update 缺�
 		assert.equal(descriptors["ldvh_norm_read"].parameters.required?.includes("object_uid") ?? false, false);
 	});
 });
+
+test("Phase 0 回归：create/update H1 自动补齐兼容且代码块内 # 不误判为重复 H1", async () => {
+	await withTemp("ldvh-norm-h1-fix.", async (base) => {
+		const f = await governedFixture(base);
+		const root = join(f.repo, "ldvh-base");
+		const withFence = [
+			"## 方向定位与适用范围",
+			"",
+			"本规范管辖测试与脚本围栏。",
+			"",
+			"## 核心规则体系",
+			"",
+			"```bash",
+			"# 这是代码块里的注释，不得被误判为 H1",
+			"echo ok",
+			"```",
+			"",
+			"## 约束与反模式",
+			"",
+			"禁止误报。",
+			"",
+			"## 验证与遵从性检查",
+			"",
+			"通过单测验证。",
+		].join("\n");
+
+		// 1) create 支持自带匹配 H1，不重复拼出两个 H1
+		const created = await createNormObject({
+			factSourceRoot: root,
+			frontmatterDraft: { title: "围栏测试规范", direction_key: "fence-norm-test" },
+			bodyMarkdown: `# 围栏测试规范\n\n${withFence}`,
+			sessionSignature: testSignature(),
+		});
+		assert.equal(created.ok, true, JSON.stringify(created));
+		const read1 = await readNormObject({ factSourceRoot: root, objectUid: created.value.object_uid });
+		assert.equal(read1.ok, true);
+		assert.equal(read1.value.body.match(/^# 围栏测试规范$/gm)?.length, 1);
+
+		// 2) update 传入无 H1 正文自动由 title 补齐且通过；含代码块内 # 也不误判
+		const updatedNoH1 = await updateNormObject({
+			factSourceRoot: root,
+			objectUid: created.value.object_uid,
+			expectedFingerprint: read1.value.fingerprint,
+			frontmatterAfter: {},
+			bodyMarkdownAfter: withFence.replace("禁止误报。", "禁止误报（无 H1 更新）。"),
+			changeSummary: "测试 update 无 H1 自动补齐",
+			sessionSignature: testSignature(),
+		});
+		assert.equal(updatedNoH1.ok, true, JSON.stringify(updatedNoH1));
+		const read2 = await readNormObject({ factSourceRoot: root, objectUid: created.value.object_uid });
+		assert.ok(read2.value.body.trimStart().startsWith("# 围栏测试规范\n"));
+		assert.ok(read2.value.body.includes("禁止误报（无 H1 更新）。"));
+
+		// 3) update 传入自带匹配 H1 正文同样通过
+		const updatedWithH1 = await updateNormObject({
+			factSourceRoot: root,
+			objectUid: created.value.object_uid,
+			expectedFingerprint: read2.value.fingerprint,
+			frontmatterAfter: {},
+			bodyMarkdownAfter: `# 围栏测试规范\n\n${withFence.replace("禁止误报。", "禁止误报（带 H1 更新）。")}`,
+			changeSummary: "测试 update 带匹配 H1 兼容",
+			sessionSignature: testSignature(),
+		});
+		assert.equal(updatedWithH1.ok, true, JSON.stringify(updatedWithH1));
+	});
+});

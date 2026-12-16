@@ -2175,10 +2175,11 @@ test("recallByFilePaths：合规无 scope 字段 Norm 正文可命中、通用�
 		assert.equal(matched.totalHits, 2);
 		assert.equal(matched.shown, 1);
 		assert.deepEqual(matched.matchedUids, [normUid], "Norm 排第一，被 maxItems=1 裁掉的 Pitfall 不得计入 matchedUids");
-		assert.match(matched.text, /用法（34 §8\.2）/);
+		assert.match(matched.text, /【LDVH 路径提醒 · payment\/utils\.js、hooks\/hook-engine\.js】/);
 		assert.match(matched.text, new RegExp(`uid=${normUid}`));
 		assert.match(matched.text, /路径上下文命中/);
-		assert.match(matched.text, /另有 1 条路径候选未展开/);
+		assert.match(matched.text, /另有 1 条路径命中未展开/);
+		assert.doesNotMatch(matched.text, /34 §8\.2/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
