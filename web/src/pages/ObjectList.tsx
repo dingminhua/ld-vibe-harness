@@ -1,11 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
-import { ArrowDownWideNarrow, CalendarClock, CircleAlert, Clock3, History, Search } from 'lucide-react';
+import { ArrowDownWideNarrow, CalendarClock, CircleAlert, Clock3, History, Search, Target } from 'lucide-react';
 import ObjectIdentityActions from '@/components/ObjectIdentityActions';
 import SegmentedControl from '@/components/SegmentedControl';
 import ObjectStatusFilter from '@/components/ObjectStatusFilter';
-import ReportFormFilter from '@/components/ReportFormFilter';
-import { FORM_ORDER, FORM_PALETTE, type ReportForm } from '@/utils/reportFormPalette';
 import ObjectPriorityFilter from '@/components/ObjectPriorityFilter';
 import ObjectUpdatedMeta from '@/components/ObjectUpdatedMeta';
 import PriorityIcon from '@/components/PriorityIcon';
@@ -156,21 +154,6 @@ export function ObjectCardFrame({
             {getTypeLabel(obj.type, locale)}
           </span>
           { }
-          {obj.type === 'report' && typeof obj.report_form === 'string' && obj.report_form.length > 0 && (() => {
-            const form = obj.report_form as ReportForm;
-            const palette = FORM_PALETTE[form];
-            return (
-              <span
-                className="ldvh-chip-sm"
-                style={palette
-                  ? { backgroundColor: palette.bg, borderColor: palette.border, color: palette.text }
-                  : undefined}
-              >
-                {getFieldValueLabel('report_form', obj.report_form, locale)}
-              </span>
-            );
-          })()}
-          { }
           <PriorityIcon source={obj} type={obj.type} locale={locale} size="xs" />
           <span
             className="ldvh-chip-sm gap-1 border-ldvh-accent/25 bg-ldvh-accent/5 text-ldvh-accent"
@@ -188,6 +171,19 @@ export function ObjectCardFrame({
           {obj.mainWorktreeDiffers && (
             <span className={`ldvh-chip-sm gap-1 ${LDVH_INFO_CHIP_HUE_CLASS}`}>
               {t('objectList.mainWorktreeDiffers')}
+            </span>
+          )}
+          {obj.type === 'pitfall' && typeof obj.hit_count === 'number' && obj.hit_count > 0 && (
+            <span
+              className={`ldvh-chip-sm gap-1 ${LDVH_INFO_CHIP_HUE_CLASS}`}
+              title={obj.last_hit_at ?? undefined}
+            >
+              {t('pitfall.hitCount', { count: String(obj.hit_count) })}
+            </span>
+          )}
+          {obj.type === 'pitfall' && obj.dead_paths === true && (
+            <span className={`ldvh-chip-sm gap-1 ${LDVH_WARN_CHIP_HUE_CLASS}`}>
+              {t('pitfall.deadPaths')}
             </span>
           )}
         </div>
@@ -232,11 +228,11 @@ export function ObjectCardFrame({
 }
 
 function hasIntentDiscardFact(obj: ObjectItem) {
-  return obj.status === 'discarded';
+  return obj.status === 'discarded' || obj.status === 'dropped';
 }
 
 function hasIntentImplementedFact(obj: ObjectItem) {
-  return obj.status === 'implemented';
+  return obj.status === 'implemented' || obj.status === 'done';
 }
 
 function TerminalFactPanel({
@@ -332,7 +328,7 @@ const PITFALL_DECISION_FIELDS = [
 
 export function PitfallCardContent({ obj }: { obj: ObjectItem }) {
   const { locale } = useI18n();
-  if (obj.status === 'discarded') return <PitfallTerminalCardContent obj={obj} />;
+  if (obj.status === 'discarded' || obj.status === 'retired') return <PitfallTerminalCardContent obj={obj} />;
   if (obj.status === 'active') return null;
   const fields = PITFALL_DECISION_FIELDS
     .map((field) => ({ field, value: obj[field] }))
@@ -361,25 +357,6 @@ export function PitfallCardContent({ obj }: { obj: ObjectItem }) {
   );
 }
 
-function ResearchTerminalCardContent({ obj }: { obj: ObjectItem }) {
-  const { t, locale } = useI18n();
-  const rawReason = typeof obj.retirement_reason === 'string' && obj.retirement_reason.trim()
-    ? obj.retirement_reason.trim()
-    : '';
-  const reason = rawReason
-    ? getFieldValueLabel('retirement_reason', rawReason, locale)
-    : t('objectList.dispositionMissing');
-
-  return (
-    <TerminalFactPanel tone="retired" content={formatReasonText(reason)} />
-  );
-}
-
-export function ResearchCardContent({ obj }: { obj: ObjectItem }) {
-  if (obj.status === 'retired') return <ResearchTerminalCardContent obj={obj} />;
-  return null;
-}
-
 function NormTerminalCardContent({ obj }: { obj: ObjectItem }) {
   const { t, locale } = useI18n();
   const rawReason = typeof obj.retirement_reason === 'string' && obj.retirement_reason.trim()
@@ -406,8 +383,6 @@ export default function ObjectList() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<ObjectItem[]>([]);
   const [statusOptions, setStatusOptions] = useState<ObjectStatusOption[]>([]);
-  const [formOptions, setFormOptions] = useState<ObjectStatusOption[]>([]);
-  const [formTotal, setFormTotal] = useState(0);
   const [priorityOptions, setPriorityOptions] = useState<ObjectStatusOption[]>([]);
   const [priorityTotal, setPriorityTotal] = useState(0);
   const [statusTotal, setStatusTotal] = useState(0);
@@ -424,12 +399,6 @@ export default function ObjectList() {
   const currentType = type ?? 'intent';
   const statusParam = searchParams.get('status');
   const activeStatus = getEffectiveListStatus(currentType, statusParam);
-  const formParam = searchParams.get('form');
-  const supportsFormNavigation = currentType === 'report';
-  const activeForm: ReportForm | null = supportsFormNavigation
-    && formParam !== null && (FORM_ORDER as readonly string[]).includes(formParam)
-    ? (formParam as ReportForm)
-    : null;
   const priorityParam = searchParams.get('priority');
   const supportsPriorityNavigation = currentType === 'intent';
   const activePriority = supportsPriorityNavigation
@@ -456,24 +425,20 @@ export default function ObjectList() {
     setLoading(true);
     setError(null);
     setStatusOptions([]);
-    setFormOptions([]);
     setPriorityOptions([]);
     setStatusTotal(0);
     setStatusDisplayTotal(0);
-    setFormTotal(0);
     setPriorityTotal(0);
     setCoverageStatus('complete');
     setCoverageProblemCount(0);
     setCoverageProblems([]);
-    fetchObjects(currentType, activeStatus ?? undefined, undefined, activePriority ?? undefined, activeForm ?? undefined)
+    fetchObjects(currentType, activeStatus ?? undefined, undefined, activePriority ?? undefined)
       .then((result) => {
         const receivedItems = result.data?.items ?? [];
         const nextItems = receivedItems
           .filter((item) => !isDeprecatedListCard(item) || searchParams.get('status') === ALL_STATUS_PARAM || activeStatus === item.status);
         setItems(nextItems);
         setStatusOptions(result.data?.statusOptions ?? []);
-        setFormOptions(result.data?.formOptions ?? []);
-        setFormTotal(result.data?.formTotal ?? nextItems.length);
         setPriorityOptions(result.data?.priorityOptions ?? []);
         setPriorityTotal(result.data?.priorityTotal ?? nextItems.length);
         setStatusTotal(result.data?.statusTotal ?? nextItems.length);
@@ -486,7 +451,7 @@ export default function ObjectList() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentType, activeStatus, activePriority, statusParam, activeForm]);
+  }, [currentType, activeStatus, activePriority, statusParam]);
 
   const sortedItems = sortObjectsForList(items, activeSort);
   const normalizedObjectSearch = objectSearch.trim().toLowerCase();
@@ -502,13 +467,6 @@ export default function ObjectList() {
   const handleStatusChange = (status: string | null) => {
     const nextParams = new URLSearchParams(searchParams);
     writeListStatusParam(currentType, nextParams, status);
-    setSearchParams(nextParams);
-  };
-
-  const handleFormChange = (form: ReportForm | null) => {
-    const nextParams = new URLSearchParams(searchParams);
-    if (form) nextParams.set('form', form);
-    else nextParams.delete('form');
     setSearchParams(nextParams);
   };
 
@@ -593,14 +551,6 @@ export default function ObjectList() {
       );
     }
 
-    if (currentType === 'report') {
-      return (
-        <ObjectCardFrame key={obj.id} obj={obj} locale={locale} onOpen={openObject} showNonActiveReason={false}>
-          <ResearchCardContent obj={obj} />
-        </ObjectCardFrame>
-      );
-    }
-
     if (currentType === 'norm') {
       return (
         <ObjectCardFrame key={obj.id} obj={obj} locale={locale} onOpen={openObject} showNonActiveReason={false}>
@@ -617,20 +567,24 @@ export default function ObjectList() {
 
   return (
     <div className="ldvh-page-frame">
+      {currentType === 'norm' && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ldvh-border bg-ldvh-panel px-4 py-2.5">
+          <div className="flex items-center gap-2 text-sm text-ldvh-text-primary">
+            <Target size={16} className="shrink-0 text-ldvh-accent" aria-hidden="true" />
+            <span>{t('norm.openGoalBanner')}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/goal')}
+            className="rounded-md border border-ldvh-accent/35 bg-ldvh-accent/10 px-3 py-1 text-xs font-medium text-ldvh-accent hover:bg-ldvh-accent/20"
+          >
+            {t('norm.openGoalCta')}
+          </button>
+        </div>
+      )}
       <div className="sticky top-0 z-20 -mx-6 -mt-6 mb-4 min-h-8 border-b border-ldvh-border bg-ldvh-bg/95 px-6 py-3 backdrop-blur">
         { }
         { }
-        {supportsFormNavigation && formOptions.length > 0 && (
-          <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <ReportFormFilter
-              activeForm={activeForm}
-              onChange={handleFormChange}
-              options={formOptions}
-              total={formTotal}
-              loading={loading}
-            />
-          </div>
-        )}
         {supportsPriorityNavigation && priorityOptions.length > 0 && (
           <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <ObjectPriorityFilter

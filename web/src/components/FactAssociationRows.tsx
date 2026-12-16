@@ -1,5 +1,4 @@
 import { Activity, CircleCheck, CircleHelp, CircleMinus, CirclePlay } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { useI18n } from '@/i18n/context';
 import { getLocalizedObjectTitle } from '@/i18n/locales';
 import { CATEGORY_COLORS } from '@/utils/categoryColors';
@@ -31,7 +30,6 @@ export function FactAssociationCardRow({ association, locale, unavailableLabel, 
   const legacyTarget = associationLocator(association);
   const typeColor = legacyTarget ? (CATEGORY_COLORS[legacyTarget.factTypeKey] || CATEGORY_COLORS.other) : CATEGORY_COLORS.other;
   const { openPanel } = usePanel();
-  const navigate = useNavigate();
   const canOpen = !disableOpen && Boolean(association.available && (legacyTarget || commitHash));
   const associationState = disableOpen ? null : getFactAssociationState(association);
   const isDiscarded = associationState === 'discarded';
@@ -44,7 +42,7 @@ export function FactAssociationCardRow({ association, locale, unavailableLabel, 
   }[associationState];
   const open = () => {
     if (!canOpen) return;
-    if (commitHash) { navigate(`/changelog/${commitHash}`); return; }
+    if (commitHash) { openPanel({ type: 'yaml', title: commitHash.slice(0, 7), data: { commit: commitHash } }); return; }
     if (!legacyTarget) return;
     openPanel({ type: 'object', title, objectType: legacyTarget.factTypeKey, objectId: legacyTarget.objectId });
   };

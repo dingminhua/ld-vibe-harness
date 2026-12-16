@@ -5,7 +5,7 @@ import { ProjectScopeError, requestProject } from '../services/requestScope.js'
 
 const router = Router()
 
-const ALLOWED_PREFIXES = ['specs/', 'web/docs/']
+const ALLOWED_PREFIXES = ['specs/', 'web/docs/', 'docs/']
 
 function isWithinDirectory(candidate: string, directory: string): boolean {
   const relative = path.relative(directory, candidate)

@@ -23,30 +23,9 @@ import ldvhPluginIcon from '@/assets/ldvh-plugin-icon.png';
 type NavIcon = ElementType<LucideProps>;
 
 const NAV_ITEMS: { to: string; labelKey: LocaleKey; icon: NavIcon }[] = [
-  { to: '/', labelKey: 'nav.cognition', icon: NAV_ICONS.cognition },
-  { to: '/objects/intent', labelKey: 'nav.intents', icon: OBJECT_TYPE_ICONS.intent },
-  { to: '/objects/norm', labelKey: 'nav.norms', icon: OBJECT_TYPE_ICONS.norm },
-  { to: '/objects/report', labelKey: 'nav.studies', icon: OBJECT_TYPE_ICONS.report },
+  { to: '/', labelKey: 'nav.intentBoard', icon: OBJECT_TYPE_ICONS.intent },
+  { to: '/objects/norm', labelKey: 'nav.normsAndGoal', icon: OBJECT_TYPE_ICONS.norm },
   { to: '/objects/pitfall', labelKey: 'nav.pitfalls', icon: OBJECT_TYPE_ICONS.pitfall },
-  { to: '/project-files', labelKey: 'nav.projectFiles', icon: NAV_ICONS.projectFiles },
-  { to: '/changes', labelKey: 'nav.changes', icon: NAV_ICONS.changes },
-  { to: '/changelog', labelKey: 'nav.changelog', icon: OBJECT_TYPE_ICONS.changelog },
-  { to: '/help', labelKey: 'nav.help', icon: NAV_ICONS.help },
-  { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: NAV_ICONS.diagnostics },
-  { to: '/settings', labelKey: 'nav.settings', icon: NAV_ICONS.settings },
-];
-
-const FEDERATION_NAV_ITEMS: { to: string; labelKey: LocaleKey; icon: NavIcon; disabled?: boolean }[] = [
-  { to: '/federation', labelKey: 'nav.cognition', icon: NAV_ICONS.cognition },
-  { to: '/federation/objects/intent', labelKey: 'nav.intents', icon: OBJECT_TYPE_ICONS.intent },
-  { to: '/federation/objects/norm', labelKey: 'nav.norms', icon: OBJECT_TYPE_ICONS.norm },
-  { to: '/federation/objects/report', labelKey: 'nav.studies', icon: OBJECT_TYPE_ICONS.report },
-  { to: '/federation/objects/pitfall', labelKey: 'nav.pitfalls', icon: OBJECT_TYPE_ICONS.pitfall },
-  { to: '/project-files', labelKey: 'nav.projectFiles', icon: NAV_ICONS.projectFiles, disabled: true },
-  { to: '/changes', labelKey: 'nav.changes', icon: NAV_ICONS.changes, disabled: true },
-  { to: '/changelog', labelKey: 'nav.changelog', icon: OBJECT_TYPE_ICONS.changelog, disabled: true },
-  { to: '/help', labelKey: 'nav.help', icon: NAV_ICONS.help },
-  { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: NAV_ICONS.diagnostics },
   { to: '/settings', labelKey: 'nav.settings', icon: NAV_ICONS.settings },
 ];
 
@@ -96,8 +75,7 @@ export default function Sidebar({ collapsed, compact = false, onToggle }: Sideba
   const requestRefresh = useRequestRefresh();
   const [visibleTooltip, setVisibleTooltip] = useState<{ key: string; position: TooltipPosition } | null>(null);
   const location = useLocation();
-  const federationActive = location.pathname === '/federation' || location.pathname.startsWith('/federation/');
-  const navItems: { to: string; labelKey: LocaleKey; icon: NavIcon; disabled?: boolean }[] = federationActive ? FEDERATION_NAV_ITEMS : NAV_ITEMS;
+  const navItems: { to: string; labelKey: LocaleKey; icon: NavIcon; disabled?: boolean }[] = NAV_ITEMS;
   const isCollapsed = compact || collapsed;
   const languageLabel = t(getLanguageSwitchKey(locale));
   const sidebarToggleLabel = isCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar');
@@ -181,7 +159,7 @@ export default function Sidebar({ collapsed, compact = false, onToggle }: Sideba
               ) : (
               <NavLink
                 to={item.to}
-                end={item.to === '/' || item.to === '/federation'}
+                end={item.to === '/'}
                 aria-label={isCollapsed ? getNavItemLabel(item, t) : undefined}
                 title={isCollapsed ? getNavItemLabel(item, t) : undefined}
                 onMouseEnter={(event) => showTooltip(`nav-${item.to}`, event.currentTarget)}

@@ -32,6 +32,11 @@ export interface ObjectItem {
   created?: string;
   updated: string;
   priority?: string;
+  paths?: string[];
+  symbols?: string[];
+  hit_count?: number;
+  last_hit_at?: string | null;
+  dead_paths?: boolean;
   independentSubagentUnavailable?: boolean;
   decision?: string;
   trigger_signal?: string;
@@ -299,13 +304,6 @@ export interface CognitionData {
   issues?: CognitionIssue[];
 }
 
-export async function fetchCognition(locale?: string, window: CognitionRecentActivityWindow = '1d'): Promise<CognitionData> {
-  const search = new URLSearchParams({ window });
-  if (locale) search.set('locale', locale);
-  const params = `?${search.toString()}`;
-  return request<CognitionData>(`/cognition${params}`);
-}
-
 export interface CognitionGoalData {
   ok: boolean;
   goal?: {
@@ -328,7 +326,94 @@ export interface CognitionGoalData {
 }
 
 export async function fetchCognitionGoal(): Promise<CognitionGoalData> {
-  return request<CognitionGoalData>(`/cognition/goal`);
+  return request<CognitionGoalData>(`/objects/goal`);
+}
+
+export interface IntentInboxDraft {
+  draft_id: string;
+  title: string;
+  priority?: string;
+  paths: string[];
+  body: string;
+  status: string;
+  source_conversation: string | null;
+  created_at: string;
+}
+
+export interface IntentBoardItem {
+  object_uid: string;
+  fact_type_key: string;
+  file: string;
+  fingerprint: string;
+  title: string;
+  status: 'active' | 'parked' | 'idea' | 'done' | 'dropped' | string;
+  raw_status?: string;
+  priority?: string;
+  paths?: string[];
+  created_at: string;
+}
+
+export interface OtherBranchIntentItem {
+  object_uid: string;
+  title: string;
+  status: string;
+  priority?: string;
+  paths?: string[];
+  created_at: string;
+  branch_badge: string;
+  file: string;
+}
+
+export interface IntentBoardData {
+  ok: boolean;
+  project: { id: string; path: string };
+  items: IntentBoardItem[];
+  inbox: IntentInboxDraft[];
+  otherBranches: OtherBranchIntentItem[];
+  counts: {
+    active: number;
+    parked: number;
+    idea: number;
+    done: number;
+    dropped: number;
+    inbox: number;
+    otherBranches: number;
+  };
+  invalid?: Array<{ file: string; reason: string }>;
+}
+
+export async function fetchIntentBoard(includeTerminal = false): Promise<IntentBoardData> {
+  const qs = includeTerminal ? '?status=all' : '';
+  return request<IntentBoardData>(`/intents/board${qs}`);
+}
+
+export async function promoteInboxDraft(
+  draftId: string,
+  payload: { status?: 'active' | 'parked' | 'idea'; priority?: string; title?: string; paths?: string[]; body?: string } = {},
+): Promise<{ ok: boolean; intent: { object_uid: string; file: string; status: string } }> {
+  return request(`/intents/inbox/${encodeURIComponent(draftId)}/promote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function dismissInboxDraft(draftId: string): Promise<{ ok: boolean }> {
+  return request(`/intents/inbox/${encodeURIComponent(draftId)}/dismiss`, {
+    method: 'POST',
+  });
+}
+
+export async function updateIntentBoardStatus(
+  uid: string,
+  status: 'active' | 'parked' | 'idea' | 'done' | 'dropped',
+  disposition?: string,
+): Promise<{ ok: boolean; intent: { object_uid: string; status: string } }> {
+  return request(`/intents/${encodeURIComponent(uid)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status, ...(disposition ? { disposition } : {}) }),
+  });
 }
 
 export async function fetchObjects(
@@ -399,21 +484,6 @@ export interface CommitSignature {
 export interface CommitDetailPanelData {
   entry: ChangelogEntry;
   stat: string;
-}
-
-export async function fetchChangelog(count?: number, locale?: string): Promise<ChangelogEntry[]> {
-  const params = new URLSearchParams();
-  if (count) params.set('count', String(count));
-  if (locale) params.set('locale', locale);
-  const qs = params.toString();
-  return request<ChangelogEntry[]>(`/changelog${qs ? `?${qs}` : ''}`);
-}
-
-export async function fetchCommitDetail(hash: string, locale?: string): Promise<{ hash: string; stat: string; body: string; entry?: ChangelogEntry }> {
-  const params = new URLSearchParams();
-  if (locale) params.set('locale', locale);
-  const qs = params.toString();
-  return request<{ hash: string; stat: string; body: string; entry?: ChangelogEntry }>(`/changelog/${hash}${qs ? `?${qs}` : ''}`);
 }
 
 export interface DocContent {
@@ -653,62 +723,6 @@ export async function fetchProjectGitCommitDetail(projectId: string, hash: strin
 export async function fetchProjectGitCommitFileDiff(projectId: string, hash: string, filePath: string): Promise<ProjectGitDiffData> {
   const params = new URLSearchParams({ projectId, path: filePath });
   return request<ProjectGitDiffData>(`/project-files/git/commit/${encodeURIComponent(hash)}/diff?${params.toString()}`);
-}
-
-export interface FederationProjectCard {
-  id: string;
-  name: string;
-  path: string;
-  color?: string;
-  isDefault: boolean;
-  intentOpen?: number;
-  lastActivityAt?: string;
-  issues: string[];
-}
-
-export interface FederationCrossIntent {
-  projectId: string;
-  projectName: string;
-  color?: string;
-  objectId: string;
-  title: string;
-  updatedAt?: string;
-}
-
-export interface FederationOverviewData {
-  ok: boolean;
-  generatedAt: string;
-  defaultProjectId: string;
-  projects: FederationProjectCard[];
-  crossProjectIntents: FederationCrossIntent[];
-}
-
-export async function fetchFederationOverview(): Promise<FederationOverviewData> {
-  return request<FederationOverviewData>('/federation/overview');
-}
-
-export interface FederationProjectOption {
-  id: string;
-  name: string;
-  color?: string;
-}
-
-export interface FederationObjectItem extends ObjectItem {
-  federationProject: FederationProjectOption;
-}
-
-export interface FederationObjectsData {
-  ok: boolean;
-  type: string;
-  generatedAt: string;
-  projects: FederationProjectOption[];
-  items: FederationObjectItem[];
-  issues: string[];
-}
-
-export async function fetchFederationObjects(type: string): Promise<FederationObjectsData> {
-  const params = new URLSearchParams({ type });
-  return request<FederationObjectsData>(`/federation/objects?${params.toString()}`);
 }
 
 export async function setProjectColor(projectId: string, color: string | null): Promise<GovernedProjectsSettingsData> {

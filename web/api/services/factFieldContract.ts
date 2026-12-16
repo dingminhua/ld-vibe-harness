@@ -1,4 +1,4 @@
-export const FACT_TYPES = ['pitfall', 'intent', 'report', 'norm'] as const
+export const FACT_TYPES = ['pitfall', 'intent', 'norm'] as const
 
 export type FactType = (typeof FACT_TYPES)[number]
 export type FieldExpectation = 'string' | 'number' | 'array' | 'object'
@@ -18,9 +18,6 @@ export type FactFieldContract = Readonly<Record<string, Readonly<{
 const field = (fieldKey: string, expected: FieldExpectation, required: boolean) =>
   ({ fieldKey, expected, required })
 
-const objectField = (fieldKey: string, required: boolean, objectShape: ObjectShape) =>
-  ({ fieldKey, expected: 'object' as const, required, objectShape })
-
 const common = {
   object_uid: field('object-uid', 'string', false),
   object_id: field('object-id', 'string', true),
@@ -28,17 +25,20 @@ const common = {
   title: field('title', 'string', true),
   status: field('status', 'string', true),
   created_at: field('created-at', 'string', true),
+  paths: field('paths', 'array', false),
   change_log: field('change-log', 'array', false),
   urls: field('urls', 'array', false),
   relations: field('relations', 'array', false),
 } as const
 
-
 export const FACT_FIELD_CONTRACT: Record<FactType, FactFieldContract> = {
   pitfall: {
     ...common,
-    scope: field('pitfall-scope', 'string', true),
+    scope: field('pitfall-scope', 'string', false),
     trigger_signal: field('pitfall-trigger-signal', 'string', false),
+    symbols: field('pitfall-symbols', 'array', false),
+    retired_at: field('retired-at', 'string', false),
+    superseded_by: field('pitfall-superseded-by', 'string', false),
     disposition: field('pitfall-disposition', 'string', false),
     report_body: field('pitfall-report-body', 'string', false),
   },
@@ -49,37 +49,22 @@ export const FACT_FIELD_CONTRACT: Record<FactType, FactFieldContract> = {
     title: field('title', 'string', true),
     status: field('status', 'string', true),
     created_at: field('created-at', 'string', true),
+    paths: field('paths', 'array', false),
     change_log: field('change-log', 'array', false),
     relations: field('relations', 'array', false),
-    question: field('intent-question', 'string', true),
-    scope_boundary: field('intent-scope-boundary', 'string', true),
-    purpose: field('intent-purpose', 'string', true),
-    summary: field('current-summary', 'string', true),
+    question: field('intent-question', 'string', false),
+    scope_boundary: field('intent-scope-boundary', 'string', false),
+    purpose: field('intent-purpose', 'string', false),
+    summary: field('current-summary', 'string', false),
     evolution: field('evolution', 'array', false),
     refs: field('intent-refs', 'array', false),
     priority: field('priority', 'string', false),
     disposition: field('intent-disposition', 'string', false),
     report_body: field('intent-report-body', 'string', false),
   },
-  report: {
-    ...common,
-    report_form: field('report-form', 'string', true),
-    research_question: field('research-question', 'string', false),
-    research_purpose: field('research-purpose', 'string', false),
-    stopping_reason: field('report-stopping-reason', 'string', false),
-    confirmed_statements: field('report-confirmed-statements', 'array', false),
-    uncertain: field('report-uncertain', 'array', false),
-    gaps: field('report-gaps', 'array', false),
-    implications: field('report-implications', 'array', false),
-    clarification_log: field('report-clarification-log', 'array', false),
-    retirement_reason: field('retirement-reason', 'string', false),
-    retired_at: field('retired-at', 'string', false),
-    report_body: field('report-report-body', 'string', false),
-    disposition_summary: field('disposition-summary', 'string', false),
-  },
   norm: {
     ...common,
-    direction_key: field('norm-direction-key', 'string', true),
+    direction_key: field('norm-direction-key', 'string', false),
     retirement_reason: field('retirement-reason', 'string', false),
     retired_at: field('retired-at', 'string', false),
     report_body: field('norm-body', 'string', false),
@@ -87,22 +72,19 @@ export const FACT_FIELD_CONTRACT: Record<FactType, FactFieldContract> = {
 }
 
 export const FACT_LIST_FIELD_NAMES: Record<FactType, readonly string[]> = {
-  pitfall: Object.keys(FACT_FIELD_CONTRACT.pitfall).filter((field) => field !== 'report_body' ),
-  intent: Object.keys(FACT_FIELD_CONTRACT.intent).filter((field) => field !== 'report_body' ),
-  report: Object.keys(FACT_FIELD_CONTRACT.report).filter((field) => field !== 'report_body' ),
-  norm: Object.keys(FACT_FIELD_CONTRACT.norm).filter((field) => field !== 'report_body' ),
+  pitfall: Object.keys(FACT_FIELD_CONTRACT.pitfall).filter((f) => f !== 'report_body'),
+  intent: Object.keys(FACT_FIELD_CONTRACT.intent).filter((f) => f !== 'report_body'),
+  norm: Object.keys(FACT_FIELD_CONTRACT.norm).filter((f) => f !== 'report_body'),
 }
 
 export const FACT_TERMINAL_STATUSES: Record<FactType, readonly string[]> = {
-  pitfall: ['discarded'],
-  intent: ['implemented', 'discarded'],
-  report: ['retired'],
+  pitfall: ['retired', 'discarded'],
+  intent: ['done', 'dropped', 'implemented', 'discarded'],
   norm: ['retired'],
 }
 
 export const FACT_TYPE_DIR_NAMES: Record<FactType, string> = {
   pitfall: 'pitfalls',
   intent: 'intents',
-  report: 'reports',
   norm: 'norms',
 }

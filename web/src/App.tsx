@@ -2,16 +2,12 @@ import { useEffect } from 'react';
 import { BrowserRouter, MemoryRouter, Navigate, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { I18nProvider } from '@/i18n/context';
 import Layout from '@/components/Layout';
-import CognitionCenter from '@/pages/CognitionCenter';
-import Federation from '@/pages/Federation';
-import FederationObjects from '@/pages/FederationObjects';
+import IntentBoard from '@/pages/IntentBoard';
 import ProjectFiles from '@/pages/ProjectFiles';
 import Changes from '@/pages/Changes';
 import ObjectList from '@/pages/ObjectList';
 import GoalDetail from '@/pages/GoalDetail';
 import ObjectDetail from '@/pages/ObjectDetail';
-import Changelog from '@/pages/Changelog';
-import ChangelogDetail from '@/pages/ChangelogDetail';
 import Help from '@/pages/Help';
 import Diagnostics from '@/pages/Diagnostics';
 import Settings from '@/pages/Settings';
@@ -25,19 +21,13 @@ function AppRoutes() {
         element={(
           <Layout>
             <Routes>
-              <Route path="/" element={<CognitionCenter />} />
-              <Route path="/federation" element={<Federation />} />
-              <Route path="/federation/objects/:type" element={<FederationObjects />} />
+              <Route path="/" element={<IntentBoard />} />
               <Route path="/project-files" element={<ProjectFiles />} />
               <Route path="/changes" element={<Changes />} />
               <Route path="/objects/:type" element={<ObjectList />} />
-              { }
               <Route path="/goal" element={<GoalDetail />} />
               <Route path="/objects/:type/:id" element={<ObjectDetail />} />
-              <Route path="/changelog" element={<Changelog />} />
-              <Route path="/changelog/:hash" element={<ChangelogDetail />} />
               <Route path="/help" element={<Help />} />
-              { }
               <Route path="/diagnostics" element={<Diagnostics />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />

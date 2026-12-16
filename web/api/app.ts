@@ -13,12 +13,10 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import authRoutes from './routes/auth.js'
 import objectsRoutes from './routes/objects.js'
-import changelogRoutes from './routes/changelog.js'
+import intentsRoutes from './routes/intents.js'
 import docsRoutes from './routes/docs.js'
 import projectFilesRoutes from './routes/project-files.js'
 import settingsRoutes from './routes/settings.js'
-import cognitionRoutes from './routes/cognition.js'
-import federationRoutes from './routes/federation.js'
 import diagnosticsRoutes from './routes/diagnostics.js'
 import { primeWebGovernanceScope, WebGovernanceError } from './services/governanceScope.js'
 
@@ -114,15 +112,13 @@ app.use('/api', (req: Request, res: Response, next: NextFunction): void => {
 
 app.use('/api/auth', authRoutes)
 app.use('/api/objects', objectsRoutes)
-app.use('/api/changelog', changelogRoutes)
+app.use('/api/intents', intentsRoutes)
 app.use('/api/docs', docsRoutes)
 app.use('/api/project-files', projectFilesRoutes)
 app.use('/api/settings', settingsRoutes)
 // governed-projects / plugin-settings 等对前端 API_ROOT=/api 的短路径，
 // 与 DSH Host 代理的 /ldvh/api/* 保持同一形状。
 app.use('/api', settingsRoutes)
-app.use('/api/cognition', cognitionRoutes)
-app.use('/api/federation', federationRoutes)
 app.use('/api/diagnostics', diagnosticsRoutes)
 
 app.use(

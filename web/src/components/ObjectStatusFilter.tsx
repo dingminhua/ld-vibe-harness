@@ -6,6 +6,8 @@ import { getObjectStatusLocale } from '@/i18n/locales';
 const STATUS_FILTER_ORDER = [
   'draft',
   'active',
+  'parked',
+  'idea',
   'in_progress',
   'blocked',
   'pending',
@@ -14,9 +16,11 @@ const STATUS_FILTER_ORDER = [
   'proposed',
   'accepted',
   'open',
+  'done',
   'implemented',
   'achieved',
   'resolved',
+  'dropped',
   'voided',
   'discarded',
   'archived',
@@ -29,9 +33,8 @@ const STATUS_FILTER_ORDER = [
 const statusOrderIndex = new Map(STATUS_FILTER_ORDER.map((status, index) => [status, index]));
 
 const FALLBACK_STATUSES_BY_TYPE: Record<string, string[]> = {
-  pitfall: ['active', 'discarded'],
-  intent: ['open', 'implemented', 'discarded'],
-  report: ['active', 'retired'],
+  pitfall: ['active', 'retired', 'discarded'],
+  intent: ['active', 'parked', 'idea', 'done', 'dropped'],
   norm: ['active', 'retired'],
 };
 

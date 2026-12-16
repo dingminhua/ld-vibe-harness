@@ -1,5 +1,10 @@
 export const STATUS_COLORS: Record<string, { light: string; dark: string }> = {
   active: { light: '#059669', dark: '#00d4aa' },
+  parked: { light: '#d97706', dark: '#f59e0b' },
+  idea: { light: '#0284c7', dark: '#38bdf8' },
+  done: { light: '#059669', dark: '#00d4aa' },
+  dropped: { light: '#64748b', dark: '#94a3b8' },
+  retired: { light: '#64748b', dark: '#94a3b8' },
   human_plan_confirming: { light: '#8b5cf6', dark: '#a78bfa' },
   plan_revising: { light: '#0284c7', dark: '#38bdf8' },
   accepted: { light: '#059669', dark: '#00d4aa' },

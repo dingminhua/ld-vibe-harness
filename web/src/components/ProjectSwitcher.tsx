@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, ChevronRight, FolderGit2, GitBranch, Globe2, Loader2, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, FolderGit2, GitBranch, Loader2, RefreshCw } from 'lucide-react';
 import { useI18n } from '@/i18n/context';
 import { projectColorVar, resolvedProjectColorKey } from '@/shared/projectColors';
 import { useProjectScope } from '@/utils/projectContext';
@@ -11,26 +10,21 @@ const DETACHED_AUTO_FOLD_THRESHOLD = 3;
 
 export default function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
   const { t } = useI18n();
-  const location = useLocation();
-  const navigate = useNavigate();
   const { projects, selectedProject, selectedProjectId, selectedWorktree, selectedWorktreePath, loading, error, selectProject, reloadProjects } = useProjectScope();
   const [open, setOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const [expandedDetachedProjects, setExpandedDetachedProjects] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLDivElement>(null);
-  const federationActive = location.pathname === '/federation' || location.pathname.startsWith('/federation/');
   const detachedLabel = t('projectSwitcher.detached');
   const detachedShort = t('projectSwitcher.detachedShort');
   const detachedHint = t('projectSwitcher.detachedHint');
-  const triggerLabel = federationActive ? t('projectSwitcher.allProjects') : (selectedProject?.name || t('projectSwitcher.choose'));
-  const triggerWorktreeInfo = !federationActive && selectedWorktree
+  const triggerLabel = selectedProject?.name || t('projectSwitcher.choose');
+  const triggerWorktreeInfo = selectedWorktree
     ? formatWorktreeDisplay(selectedWorktree, detachedLabel, detachedHint)
     : null;
-  const triggerBranch = federationActive
-    ? ''
-    : (triggerWorktreeInfo
-      ? (triggerWorktreeInfo.isDetached ? `${triggerWorktreeInfo.label} (${detachedShort})` : triggerWorktreeInfo.label)
-      : (selectedProject ? detachedLabel : ''));
+  const triggerBranch = triggerWorktreeInfo
+    ? (triggerWorktreeInfo.isDetached ? `${triggerWorktreeInfo.label} (${detachedShort})` : triggerWorktreeInfo.label)
+    : (selectedProject ? detachedLabel : '');
 
   useEffect(() => {
     if (!open) return;
@@ -72,7 +66,7 @@ export default function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
         } ${collapsed ? 'h-9 w-9 justify-center' : 'h-12 w-full gap-2 px-2.5 text-left'}`}
       >
         {collapsed ? (
-          federationActive ? <Globe2 size={15} className="shrink-0" /> : <FolderGit2 size={15} className="shrink-0" />
+          <FolderGit2 size={15} className="shrink-0" />
         ) : (
           <>
             <span className="min-w-0 flex-1">
@@ -117,31 +111,6 @@ export default function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
           </div>
 
           <div className="max-h-[min(70vh,34rem)] overflow-y-auto p-2.5">
-            <button
-              type="button"
-              role="option"
-              aria-selected={federationActive}
-              onClick={() => {
-                navigate('/federation');
-                setOpen(false);
-              }}
-              className={`group flex w-full min-w-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors ${
-                federationActive
-                  ? 'border-ldvh-accent/45 bg-ldvh-accent/10 text-ldvh-text-primary'
-                  : 'border-transparent text-ldvh-text-primary hover:border-ldvh-border hover:bg-ldvh-panel'
-              }`}
-            >
-              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded ${federationActive ? 'bg-ldvh-accent text-white' : 'bg-ldvh-border/25 text-ldvh-text-secondary group-hover:text-ldvh-text-primary'}`}>
-                <Globe2 size={12} />
-              </span>
-              <span className="ldvh-card-title min-w-0 flex-1 truncate">{t('projectSwitcher.allProjects')}</span>
-              {projects.length > 0 && (
-                <span className="ldvh-pill border-ldvh-text-secondary/20 bg-ldvh-panel/70 text-ldvh-text-secondary">
-                  {t('projectSwitcher.projectCount', { count: String(projects.length) })}
-                </span>
-              )}
-            </button>
-            <div className="my-2 border-t border-ldvh-border" />
             {loading ? (
               <div className="ldvh-body-muted flex items-center justify-center gap-2 px-3 py-6">
                 <Loader2 size={14} className="animate-spin" />
@@ -161,7 +130,7 @@ export default function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
                   ? project.worktrees
                   : [{ path: project.path, isMain: true }];
                 const worktrees = sortWorktreesForDisplay(rawWorktrees);
-                const projectSelected = !federationActive && project.id === selectedProjectId;
+                const projectSelected = project.id === selectedProjectId;
                 const projectColorKey = resolvedProjectColorKey(project.color, project.id);
                 const projectColor = projectColorVar(projectColorKey);
                 const isProjectCollapsed = collapsedProjects[project.id] ?? (!projectSelected && worktrees.length > 4);
@@ -188,7 +157,6 @@ export default function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
                         onClick={() => {
                           selectProject(project.id);
                           setOpen(false);
-                          if (federationActive) navigate('/');
                         }}
                         title={project.path}
                         className="flex min-w-0 flex-1 items-center gap-2 text-left"
@@ -220,7 +188,7 @@ export default function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
                     {!isProjectCollapsed && (
                       <div className="grid gap-1 bg-ldvh-bg/30 p-1.5">
                         {visibleWorktrees.map((worktree) => {
-                          const selected = !federationActive && project.id === selectedProjectId && worktree.path === selectedWorktreePath;
+                          const selected = project.id === selectedProjectId && worktree.path === selectedWorktreePath;
                           const info = formatWorktreeDisplay(worktree, detachedLabel, detachedHint);
                           return (
                             <button
@@ -232,7 +200,6 @@ export default function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
                               onClick={() => {
                                 selectProject(project.id, worktree.path);
                                 setOpen(false);
-                                if (federationActive) navigate('/');
                               }}
                               className={`group flex w-full min-w-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors ${
                                 selected

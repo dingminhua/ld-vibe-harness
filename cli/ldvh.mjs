@@ -14,6 +14,7 @@ import { ensureSharedGitGateRuntime, resolveSharedGitGateRuntimePaths } from "..
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { runHostDoctor } from "../lib/host-doctor.js";
+import { runProjectMigration } from "../lib/migrate.js";
 import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters } from "../adapters/_contract.js";
 
 const packageRoot = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -62,6 +63,7 @@ function usage() {
       "  ldvh host inspect --host <antigravity|codex|dsh> [--target PATH]",
       "  ldvh host doctor --host <antigravity|codex|dsh> [--project GIT_WORKTREE] [--target PATH]",
       "  ldvh host setup --host <antigravity|codex|dsh> [--apply] [--target PATH] [--plugin（Codex）]",
+      "  ldvh migrate [--project PATH] [--apply] [--archive-reports] [--json]",
       "",
     ].join("\n"),
   );
@@ -150,6 +152,28 @@ async function main(argv) {
         durationMs: Date.now() - startedAt,
       });
     }
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    return result.ok ? 0 : 1;
+  }
+  if (argv[0] === "migrate") {
+    const project = valueAfter(argv, "--project") ?? process.cwd();
+    const apply = argv.includes("--apply");
+    const archiveReports = argv.includes("--archive-reports");
+    const result = await runProjectMigration({
+      projectRoot: project,
+      dataPath,
+      sourceRoot: packageRoot,
+      apply,
+      archiveReports,
+    });
+    await recordCliEvent({
+      command: "migrate",
+      status: result.ok ? "completed" : "rejected",
+      codes: result.ok ? [] : [result.error?.code || "migrate_error"],
+      detail: result.ok ? `changed=${result.changedCount}, applied=${apply}` : (result.error?.message || ""),
+      cwd: project,
+      durationMs: Date.now() - startedAt,
+    });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     return result.ok ? 0 : 1;
   }

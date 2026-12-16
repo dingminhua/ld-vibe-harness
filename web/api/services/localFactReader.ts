@@ -9,14 +9,12 @@ import { canonicalUid } from '../../shared/factIdentity.js'
 export const FACT_TYPE_DIRS = {
   pitfall: 'pitfalls',
   intent: 'intents',
-  report: 'reports',
   norm: 'norms',
 } as const
 
 export const FACT_TYPE_CARRIERS = {
   pitfall: '.md',
   intent: '.md',
-  report: '.md',
   norm: '.md',
 } as const
 
@@ -130,7 +128,7 @@ function expectedFileName(type: LocalFactType, objectId: string): string {
 }
 
 const MARKDOWN_CARRIER_TYPES: ReadonlySet<LocalFactType> = new Set<LocalFactType>([
-  'report', 'intent', 'pitfall', 'norm',
+  'intent', 'pitfall', 'norm',
 ])
 
 function carrierFor(type: LocalFactType): LocalFactCarrier {
@@ -213,7 +211,6 @@ function matchesExpectation(value: unknown, expected: FieldExpectation, shape?: 
 const RECORD_ARRAY_FIELDS: Partial<Record<LocalFactType, ReadonlySet<string>>> = {
   intent: new Set(['evolution', 'relations', 'change_log']),
   pitfall: new Set(['change_log']),
-  report: new Set(['uncertain', 'gaps', 'implications', 'clarification_log', 'change_log']),
 }
 
 function isConsumableRecordMember(type: LocalFactType, field: string, member: Record<string, unknown>): boolean {
@@ -411,7 +408,7 @@ export async function listLocalFacts(type: LocalFactType, scope: LocalFactScope)
   return list
 }
 
-const FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|report|norm)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
+const FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|norm)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
 
 export async function readLocalFact(type: LocalFactType, objectId: string, scope: LocalFactScope): Promise<{ status: 'ok'; item: LocalFactItem } | { status: 'not_found'; metadata: LocalFactMetadata; issues: LocalFactIssue[] }> {
   const metadata = metadataFor(scope, type, objectId)

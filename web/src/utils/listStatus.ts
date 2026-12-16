@@ -1,5 +1,5 @@
 
-const DEFAULT_ACTIVE_TYPES = new Set(['pitfall', 'report', 'norm']);
+const DEFAULT_ACTIVE_TYPES = new Set(['pitfall', 'norm']);
 
 export const ALL_STATUS_PARAM = 'all';
 

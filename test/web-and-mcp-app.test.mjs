@@ -308,6 +308,8 @@ test("阶段3：Antigravity MCP App 协议端到端校验（tools/_meta、resour
     // 5b. MCP App 沙盒 iframe 禁止原生 window.confirm / alert / prompt（无 allow-modals 时会静默返回 false）
     const settingsSrc = await readFile(join(REPO_ROOT, "web", "src", "pages", "Settings.tsx"), "utf8");
     assert.doesNotMatch(settingsSrc, /\bwindow\.(?:confirm|alert|prompt)\s*\(/, "Settings.tsx 不得使用原生弹窗，须改用内联确认 UI");
+    const boardSrc = await readFile(join(REPO_ROOT, "web", "src", "pages", "IntentBoard.tsx"), "utf8");
+    assert.doesNotMatch(boardSrc, /\bwindow\.(?:confirm|alert|prompt)\s*\(/, "IntentBoard.tsx 不得使用原生弹窗");
   } finally {
     try { await client.close(); } catch { /* ignore */ }
     await rm(sandbox, { recursive: true, force: true });
@@ -343,13 +345,61 @@ test("阶段3：Express 业务 API 懒启动与反代冒烟测试", async () => 
     }).then((r) => r.json());
     assert.equal(installOk.ok, true);
 
-    // 首次请求 /ldvh/api/settings/governed-projects 会懒启动 tsx Express 子进程
+    // 首次请求 /ldvh/api/settings/governed-projects 会懒启动 Express 子进程
     const exprRes = await fetch(`${origin}/ldvh/api/settings/governed-projects`);
     assert.equal(exprRes.status, 200);
     const exprJson = await exprRes.json();
     assert.equal(exprJson.ok, true);
     assert.ok(Array.isArray(exprJson.projects));
     assert.ok(exprJson.projects.some((p) => p.id === "proxy-demo"), "Express 后端未读取到已登记项目");
+
+    // 验证 IntentBoard (/intents/board, promote, dismiss) 与 Pitfall 命中统计/死路径徽章字段
+    const { proposeInboxDraft } = await import("../lib/intent-inbox.js");
+    const { recordPitfallHits } = await import("../lib/pitfall-stats.js");
+    const { createPitfallObject } = await import("../lib/pitfall-writer.js");
+    const { authoritativeSignature } = await import("../lib/signature-channel.js");
+    const d1 = await proposeInboxDraft({ dataPath, projectId: "proxy-demo", title: "待认领草稿一", priority: "P1", paths: ["src/a.js"], body: "正文" });
+    const d2 = await proposeInboxDraft({ dataPath, projectId: "proxy-demo", title: "待忽略草稿二" });
+    assert.equal(d1.ok, true);
+    assert.equal(d2.ok, true);
+
+    const pitCreated = await createPitfallObject({
+      factSourceRoot: join(projectDir, "ldvh-base"),
+      frontmatterDraft: { title: "死路径测试坑", status: "active", paths: ["deleted/missing.js"] },
+      bodyMarkdown: "## 根因\n测试。\n\n## 规避\n测试。\n\n## 影响范围\n测试。",
+      sessionSignature: authoritativeSignature({ provider: "test", model: "test" }),
+    });
+    assert.equal(pitCreated.ok, true);
+    await recordPitfallHits({ dataPath, projectId: "proxy-demo", uids: [pitCreated.value.object_uid] });
+
+    const boardRes = await fetch(`${origin}/ldvh/api/intents/board?projectId=proxy-demo`);
+    assert.equal(boardRes.status, 200);
+    const boardJson = await boardRes.json();
+    assert.equal(boardJson.ok, true);
+    assert.equal(boardJson.inbox.length, 2);
+
+    const promoteRes = await fetch(`${origin}/ldvh/api/intents/inbox/${d1.value.draft.draft_id}/promote?projectId=proxy-demo`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: "parked" }),
+    });
+    assert.equal(promoteRes.status, 200);
+    const promoteJson = await promoteRes.json();
+    assert.equal(promoteJson.ok, true);
+    assert.equal(promoteJson.intent.status, "parked");
+
+    const dismissRes = await fetch(`${origin}/ldvh/api/intents/inbox/${d2.value.draft.draft_id}/dismiss?projectId=proxy-demo`, { method: "POST" });
+    assert.equal(dismissRes.status, 200);
+
+    const boardAfter = await fetch(`${origin}/ldvh/api/intents/board?projectId=proxy-demo`).then((r) => r.json());
+    assert.equal(boardAfter.inbox.length, 0);
+    assert.equal(boardAfter.items.length, 1);
+    assert.equal(boardAfter.items[0].status, "parked");
+
+    const pitfallsJson = await fetch(`${origin}/ldvh/api/objects/pitfall?projectId=proxy-demo`).then((r) => r.json());
+    assert.equal(pitfallsJson.ok, true);
+    assert.equal(pitfallsJson.data.items[0].hit_count, 1);
+    assert.equal(pitfallsJson.data.items[0].dead_paths, true);
   } finally {
     await daemon.close();
     await rm(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -510,7 +560,7 @@ test("MCP 服务每次工具调用都落事件账，且会话上下文能准确�
   }
 });
 
-test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域网放行、无管辖项目 cognition 返回 503", async () => {
+test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域网放行、无管辖项目 intents/board 返回 503", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-web-sec-"));
   const dataDir = join(sandbox, "data");
   await mkdir(dataDir, { recursive: true });
@@ -524,12 +574,12 @@ test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域�
   });
   try {
     const base = new URL(daemon.webUrl).origin;
-    const crossSite = await fetch(`${base}/ldvh/api/cognition`, {
+    const crossSite = await fetch(`${base}/ldvh/api/intents/board`, {
       headers: { "Sec-Fetch-Site": "cross-site" },
     });
     assert.equal(crossSite.status, 403, "无来源的 cross-site 请求应被拒绝");
 
-    const embeddedIframeGet = await fetch(`${base}/ldvh/api/cognition`, {
+    const embeddedIframeGet = await fetch(`${base}/ldvh/api/intents/board`, {
       headers: {
         "Sec-Fetch-Site": "cross-site",
         Referer: `${base}/ldvh/`,
@@ -537,7 +587,7 @@ test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域�
     });
     assert.equal(embeddedIframeGet.status, 503, "内嵌同源 iframe 的 cross-site GET 请求应放行（无项目时透传到 503）");
 
-    const embeddedIframePostOrigin = await fetch(`${base}/ldvh/api/cognition`, {
+    const embeddedIframePostOrigin = await fetch(`${base}/ldvh/api/intents/board`, {
       headers: {
         "Sec-Fetch-Site": "cross-site",
         Origin: base,
@@ -545,7 +595,7 @@ test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域�
     });
     assert.equal(embeddedIframePostOrigin.status, 503, "内嵌同源 iframe 带本机 Origin 的 cross-site 请求应放行");
 
-    const evilCrossSiteOrigin = await fetch(`${base}/ldvh/api/cognition`, {
+    const evilCrossSiteOrigin = await fetch(`${base}/ldvh/api/intents/board`, {
       headers: {
         "Sec-Fetch-Site": "cross-site",
         Origin: "https://evil.example.com",
@@ -553,7 +603,7 @@ test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域�
     });
     assert.equal(evilCrossSiteOrigin.status, 403, "外部 Origin 的 cross-site 请求应被拒绝");
 
-    const evilCrossSiteReferer = await fetch(`${base}/ldvh/api/cognition`, {
+    const evilCrossSiteReferer = await fetch(`${base}/ldvh/api/intents/board`, {
       headers: {
         "Sec-Fetch-Site": "cross-site",
         Referer: "https://evil.example.com/pwn",
@@ -571,7 +621,7 @@ test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域�
         const req = http.request({
           hostname: "127.0.0.1",
           port: apiPort,
-          path: "/api/cognition",
+          path: "/api/intents/board",
           method: "GET",
           headers: { Host: hostHeader },
         }, (res) => {
@@ -591,9 +641,9 @@ test("Web API 安全栅栏与无项目降级：cross-site 拒绝、私有局域�
       await new Promise((resolveClose) => apiServer.close(resolveClose));
     }
 
-    const cog = await fetch(`${base}/ldvh/api/cognition`);
-    assert.equal(cog.status, 503, "无管辖项目时 /api/cognition 应返回 503");
-    const cogBody = await cog.json();
+    const board503 = await fetch(`${base}/ldvh/api/intents/board`);
+    assert.equal(board503.status, 503, "无管辖项目时 /api/intents/board 应返回 503");
+    const cogBody = await board503.json();
     assert.equal(cogBody.exitCode, "governance_unavailable");
   } finally {
     await daemon.close();
