@@ -14,9 +14,9 @@ import type { LocaleKey } from '@/i18n/locales';
 import { GATE_CORRELATION_FIELDS, isGateCorrelationField, type GateCorrelation, type GateCorrelationField } from '@/shared/gateCorrelation';
 
 type Translation = (key: LocaleKey, params?: Record<string, string>) => string;
-type SourceKey = 'all' | 'mcp' | 'dsh' | 'hook' | 'cli' | 'git-gate';
+type SourceKey = 'all' | 'mcp' | 'hook' | 'cli' | 'git-gate';
 
-const SOURCE_OPTIONS: SourceKey[] = ['all', 'mcp', 'dsh', 'hook', 'cli', 'git-gate'];
+const SOURCE_OPTIONS: SourceKey[] = ['all', 'mcp', 'hook', 'cli', 'git-gate'];
 
 const CATEGORY_LABEL_KEYS = {
   missing_arguments: 'diagnostics.category.missingArguments',
@@ -56,7 +56,6 @@ const STATUS_LABEL_KEYS = {
 
 const SOURCE_LABEL_KEYS = {
   mcp: 'diagnostics.source.mcp',
-  dsh: 'diagnostics.source.dsh',
   hook: 'diagnostics.source.hook',
   cli: 'diagnostics.source.cli',
   'git-gate': 'diagnostics.source.git-gate',

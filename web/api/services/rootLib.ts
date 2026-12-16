@@ -68,7 +68,7 @@ interface IntentWriterModule {
   createIntentObject: (args: Record<string, unknown>) => Promise<OpResult<{ object_uid: string; file: string; fingerprint: string; status: string }>>
   readIntentObject: (args: Record<string, unknown>) => Promise<OpResult<{ object_uid: string; file: string; fingerprint: string; frontmatter: Record<string, unknown>; body: string }>>
   updateIntentObject: (args: Record<string, unknown>) => Promise<OpResult<{ object_uid: string; file: string; fingerprint: string; status: string; transition: string }>>
-  listIntentObjects: (args: Record<string, unknown>) => Promise<OpResult<{ items: IntentListItem[]; total: number; complete: boolean; invalid: Array<{ file: string; reason: string }> }>>
+  listIntentObjects: (args: Record<string, unknown>) => Promise<OpResult<{ items: IntentListItem[]; all_uids?: string[]; total: number; complete: boolean; invalid: Array<{ file: string; reason: string }> }>>
   listOtherBranchIntents: (args?: { projectRoot?: string; currentUids?: string[] }) => Promise<OtherBranchIntentItem[]>
 }
 

@@ -51,6 +51,7 @@ export const FACT_FIELD_CONTRACT: Record<FactType, FactFieldContract> = {
     created_at: field('created-at', 'string', true),
     paths: field('paths', 'array', false),
     change_log: field('change-log', 'array', false),
+    urls: field('urls', 'array', false),
     relations: field('relations', 'array', false),
     question: field('intent-question', 'string', false),
     scope_boundary: field('intent-scope-boundary', 'string', false),
@@ -65,6 +66,7 @@ export const FACT_FIELD_CONTRACT: Record<FactType, FactFieldContract> = {
   norm: {
     ...common,
     direction_key: field('norm-direction-key', 'string', false),
+    when_to_read: field('norm-when-to-read', 'string', false),
     retirement_reason: field('retirement-reason', 'string', false),
     retired_at: field('retired-at', 'string', false),
     report_body: field('norm-body', 'string', false),

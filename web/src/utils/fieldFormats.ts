@@ -28,13 +28,13 @@ export function getPreviewableDocPath(value: string) {
   const trimmed = value.trim();
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
 
-  const markdownPath = trimmed.match(/^((?:docs|specs|web\/docs|rules|skills|tools|web)\/.+?\.(?:md|mdx))(?:\s.*)?$/i);
+  const markdownPath = trimmed.match(/^((?:docs|specs|web\/docs)\/.+?\.(?:md|mdx))(?:\s.*)?$/i);
   return markdownPath?.[1] || trimmed;
 }
 
 export function isPreviewableDocPath(value: string) {
   const docPath = getPreviewableDocPath(value);
-  return docPath.startsWith('http://') || docPath.startsWith('https://') || /^(docs\/|specs\/|web\/docs\/|rules\/|skills\/|tools\/|web\/)/.test(docPath);
+  return docPath.startsWith('http://') || docPath.startsWith('https://') || /^(docs\/|specs\/|web\/docs\/)/.test(docPath);
 }
 
 export function isAffectedDocPath(value: string) {
@@ -49,8 +49,13 @@ export function hasChecklist(value: string) {
   return /^\s*- \[[ xX]\]/m.test(value);
 }
 
+const OBJECT_REF_PATTERN = /^(pitfall|intent|norm)-(?:[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/i;
+
+export function parseObjectRefType(refId: string): 'pitfall' | 'intent' | 'norm' | null {
+  const match = OBJECT_REF_PATTERN.exec(String(refId ?? '').trim());
+  return match ? (match[1].toLowerCase() as 'pitfall' | 'intent' | 'norm') : null;
+}
+
 export function isObjectRef(refId: string) {
-  const match = refId.match(/^([a-z]+)-\d+$/);
-  if (!match) return false;
-  return ['pitfall', 'intent', 'report', 'norm'].includes(match[1]);
+  return parseObjectRefType(refId) !== null;
 }

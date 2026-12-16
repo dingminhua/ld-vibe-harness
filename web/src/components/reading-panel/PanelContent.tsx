@@ -218,6 +218,7 @@ function DocPreview({ content }: { content: PanelContent }) {
   const { t } = useI18n();
   const { docPath, data, carrier, docVariant } = content;
   const [doc, setDoc] = useState<DocContent | null>(null);
+  const [loading, setLoading] = useState(() => typeof data !== 'string' && Boolean(docPath));
   const [error, setError] = useState<string | null>(null);
   const docContent = typeof data === 'string' ? data : doc?.content ?? '';
   const truncated = doc?.truncated ?? false;
@@ -226,12 +227,14 @@ function DocPreview({ content }: { content: PanelContent }) {
   useEffect(() => {
     if (typeof data === 'string' || !docPath) {
       setDoc(null);
+      setLoading(false);
       setError(null);
       return;
     }
 
     let cancelled = false;
     setDoc(null);
+    setLoading(true);
     setError(null);
     fetchDocContent(docPath)
       .then((result) => {
@@ -239,6 +242,9 @@ function DocPreview({ content }: { content: PanelContent }) {
       })
       .catch((e) => {
         if (!cancelled) setError(e.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
 
     return () => {
@@ -259,10 +265,12 @@ function DocPreview({ content }: { content: PanelContent }) {
 
   return (
     <div className="space-y-4">
-      {!docContent ? (
+      {loading && !docContent ? (
         <div className="flex items-center justify-center rounded-md bg-ldvh-bg py-16">
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-ldvh-accent border-t-transparent" />
         </div>
+      ) : !docContent ? (
+        <EmptyPanelPreview />
       ) : isMarkdown ? (
         <article className="rounded-lg border border-ldvh-border bg-ldvh-panel px-4 py-4 shadow-sm shadow-black/10">
           <MarkdownPreview
@@ -333,7 +341,7 @@ function CommitMetric({
   tone?: 'add' | 'delete';
 }) {
   const toneClass = tone === 'add'
-    ? 'text-emerald-300'
+    ? 'text-emerald-700 dark:text-emerald-300'
     : tone === 'delete'
       ? 'text-red-700 dark:text-red-300'
       : 'text-ldvh-text-primary';
@@ -628,8 +636,8 @@ export function CommitDetailContent({
           <pre className="ldvh-meta-primary max-h-[360px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-ldvh-border bg-ldvh-bg/40 px-3 py-2">
             {lines.map((line, i) => {
               let cls = 'text-ldvh-text-primary';
-              if (line.startsWith('+')) cls = 'text-emerald-400';
-              else if (line.startsWith('-')) cls = 'text-red-400';
+              if (line.startsWith('+')) cls = 'text-emerald-700 dark:text-emerald-300';
+              else if (line.startsWith('-')) cls = 'text-red-700 dark:text-red-300';
               else if (line.startsWith('@@')) cls = 'text-ldvh-accent';
               return <div key={i} className={cls}>{line}</div>;
             })}

@@ -1,4 +1,5 @@
 import { execFile } from 'child_process'
+import { existsSync } from 'fs'
 import { realpath } from 'fs/promises'
 import path from 'path'
 import { LDVH_ROOT } from './pytools.js'
@@ -88,6 +89,23 @@ export async function resolveProjectTarget(project: ProjectFileScope, relativePa
   if (!isInside(projectRoot, target)) return null
   const resolved = await realpath(target)
   return isInside(projectRoot, resolved) ? resolved : null
+}
+
+export async function resolveProjectVirtualTarget(project: ProjectFileScope, relativePath: string): Promise<string | null> {
+  if (!relativePath || relativePath.includes('\0')) return null
+  const projectRoot = path.resolve(project.path)
+  const target = path.resolve(projectRoot, relativePath)
+  if (!isInside(projectRoot, target)) return null
+  const realRoot = await realpath(projectRoot).catch(() => projectRoot)
+  let cursor = target
+  while (!existsSync(cursor)) {
+    const parent = path.dirname(cursor)
+    if (parent === cursor) return null
+    cursor = parent
+  }
+  const resolvedAncestor = await realpath(cursor).catch(() => null)
+  if (!resolvedAncestor || !isInside(realRoot, resolvedAncestor)) return null
+  return target
 }
 
 export function toProjectRelative(project: ProjectFileScope, absolutePath: string): string {

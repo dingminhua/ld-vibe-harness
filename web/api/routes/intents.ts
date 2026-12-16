@@ -36,8 +36,8 @@ router.get('/board', async (req: Request, res: Response): Promise<void> => {
   const [listed, inboxDrafts] = await Promise.all([
     writer.listIntentObjects({
       factSourceRoot,
-      status: includeTerminal ? 'all' : 'open',
-      limit: 300,
+      status: 'all',
+      limit: 500,
     }),
     inbox.listInboxDrafts({ dataPath, projectId: project.id }),
   ])
@@ -47,21 +47,26 @@ router.get('/board', async (req: Request, res: Response): Promise<void> => {
     return
   }
 
-  const items = listed.value.items
+  const allItems = listed.value.items
   const otherBranches = await writer.listOtherBranchIntents({
     projectRoot: project.path,
-    currentUids: items.map((item) => item.object_uid),
+    currentUids: listed.value.all_uids ?? allItems.map((item) => item.object_uid),
   })
 
+  const normalizeStatus = (s: string) => (s === 'open' ? 'active' : s === 'implemented' ? 'done' : s === 'discarded' ? 'dropped' : s)
   const counts = {
-    active: items.filter((i) => i.status === 'active').length,
-    parked: items.filter((i) => i.status === 'parked').length,
-    idea: items.filter((i) => i.status === 'idea').length,
-    done: items.filter((i) => i.status === 'done').length,
-    dropped: items.filter((i) => i.status === 'dropped').length,
+    active: allItems.filter((i) => normalizeStatus(i.status) === 'active').length,
+    parked: allItems.filter((i) => i.status === 'parked').length,
+    idea: allItems.filter((i) => i.status === 'idea').length,
+    done: allItems.filter((i) => normalizeStatus(i.status) === 'done').length,
+    dropped: allItems.filter((i) => normalizeStatus(i.status) === 'dropped').length,
     inbox: inboxDrafts.length,
     otherBranches: otherBranches.length,
   }
+
+  const items = includeTerminal
+    ? allItems
+    : allItems.filter((i) => !['done', 'dropped', 'implemented', 'discarded'].includes(i.status))
 
   res.json({
     ok: true,

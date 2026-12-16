@@ -18,6 +18,7 @@ import {
   parseCommitFileLine,
   parseGitStatusLine,
   resolveProjectTarget,
+  resolveProjectVirtualTarget,
   runCommand,
   toProjectRelative,
 } from '../services/projectFiles.js'
@@ -210,7 +211,9 @@ router.get('/git/diff', async (req: Request, res: Response): Promise<void> => {
     const statusCode = String(req.query.status || '')
     const project = await requestProject(req)
 
-    const target = await resolveProjectTarget(project, filePath)
+    const target = statusCode === '??'
+      ? await resolveProjectTarget(project, filePath)
+      : await resolveProjectVirtualTarget(project, filePath)
     if (!target) {
       res.status(403).json({ ok: false, error: 'Invalid file path' })
       return
@@ -377,7 +380,7 @@ router.get('/git/commit/:hash/diff', async (req: Request, res: Response): Promis
       return
     }
 
-    const target = await resolveProjectTarget(project, filePath)
+    const target = await resolveProjectVirtualTarget(project, filePath)
     if (!target) {
       res.status(403).json({ ok: false, error: 'Invalid file path' })
       return

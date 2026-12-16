@@ -14,10 +14,9 @@ interface StatusBadgeProps {
 export default function StatusBadge({ status, statusLabel, objectType = '', size = 'sm', variant = 'pill' }: StatusBadgeProps) {
   const { resolved } = useTheme();
   const { locale } = useI18n();
-  const color = (objectType === 'intent' && status === 'discarded')
-    || (objectType === 'pitfall' && status === 'discarded')
+  const color = (objectType === 'intent' && (status === 'discarded' || status === 'dropped'))
+    || (objectType === 'pitfall' && (status === 'discarded' || status === 'retired'))
     || (objectType === 'norm' && status === 'retired')
-    || (objectType === 'report' && status === 'retired')
     ? '#6b7280'
     : getStatusColor(status);
   const compact = variant === 'compact' || size === 'xs';

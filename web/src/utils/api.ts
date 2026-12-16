@@ -42,6 +42,8 @@ export interface ObjectItem {
   trigger_signal?: string;
   retirement_reason?: string;
   retired_at?: string;
+  superseded_by?: string;
+  when_to_read?: string;
   direction_key?: string;
   order?: number;
   parent_goal?: string;

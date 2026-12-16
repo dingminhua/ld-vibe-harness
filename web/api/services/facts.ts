@@ -74,11 +74,57 @@ function projectFactIdentity(source: Record<string, unknown>): Record<string, un
   return copyPresentFields(source, ['object_uid'])
 }
 
+function stripMarkdownSummaryText(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*[-*+>]\s+/gm, '')
+    .replace(/[*_~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function deriveNormWhenToRead(source: Record<string, unknown>): string | undefined {
+  const existing = typeof source.when_to_read === 'string' ? source.when_to_read.trim() : ''
+  if (existing) return existing
+  const body = typeof source.report_body === 'string' ? source.report_body.replace(/\r\n?/g, '\n') : ''
+  if (!body.trim()) return undefined
+
+  const posMatch = /^##[ \t]+方向定位与适用范围[ \t]*\n([\s\S]*?)(?=\n##[ \t]+|$)/m.exec(body)
+  let candidate = ''
+  if (posMatch) {
+    const posBody = posMatch[1]
+    const whenMatch = /^###[ \t]+何时查阅[ \t]*\n([\s\S]*?)(?=\n###[ \t]+|$)/m.exec(posBody)
+    candidate = whenMatch ? whenMatch[1] : posBody.replace(/^###[ \t]+.*$/gm, '')
+  } else {
+    const withoutHeadings = body.replace(/^#{1,6}[ \t]+.*$/gm, '').trim()
+    candidate = withoutHeadings.split(/\n{2,}/)[0] ?? ''
+  }
+
+  const plain = stripMarkdownSummaryText(candidate)
+  if (!plain) return undefined
+  return plain.length > 140 ? `${plain.slice(0, 140)}…` : plain
+}
+
+function matchesStatusFilter(type: ObjectType, itemStatus: unknown, status?: string): boolean {
+  if (!status) return true
+  const s = typeof itemStatus === 'string' ? itemStatus : ''
+  if (type !== 'intent') return s === status
+  if (status === 'active') return s === 'active' || s === 'open'
+  if (status === 'done') return s === 'done' || s === 'implemented'
+  if (status === 'dropped') return s === 'dropped' || s === 'discarded'
+  if (status === 'open') return s === 'active' || s === 'parked' || s === 'idea' || s === 'open'
+  return s === status
+}
+
 function projectListItem(type: ObjectType, item: LocalFactItem, _uidTargets?: FactUidTargetIndex): Record<string, unknown> {
   const source = item.fact_object ?? {}
   const base = copyPresentFields(source, FACT_LIST_FIELD_NAMES[type])
+  const derivedWhenToRead = type === 'norm' && !base.when_to_read ? deriveNormWhenToRead(source) : undefined
   return {
     ...base,
+    ...(derivedWhenToRead ? { when_to_read: derivedWhenToRead } : {}),
     ...projectFactIdentity(source),
     ...copyPresentFields(source, ['change_log']),
     read_status: item.read_status,
@@ -350,7 +396,7 @@ export async function listObjects(type: ObjectType, _baseDir?: string, status?: 
     const projectedItems = await Promise.all(
       listed.items.map((item) => projectListItemWithAssociations(type, item, resolvedScope, uidTargets, refSourceIndex)),
     )
-    const items = projectedItems.filter((item) => !status || item.status === status)
+    const items = projectedItems.filter((item) => matchesStatusFilter(type, item.status, status))
     const response = result('list', type, { items, coverage_status: 'complete', collection_issues: listed.issues })
     response.issues = [
       ...listed.issues.map((issue) => ({ ...issue })),
@@ -373,15 +419,17 @@ const OBJECT_ID_PATTERN = /^(pitfall|intent|norm)-(?:[0-9a-f]{8}(?:-[0-9a-f]{4}-
 export async function showObject(id: string, scope?: LocalFactScope): Promise<WebFactResult | WebFactError> {
   const match = OBJECT_ID_PATTERN.exec(id)
   if (!match) return { ok: false, error: `Object not found: ${id}`, stderr: '', exitCode: 1 }
-  const type = match[1] as ObjectType
+  const type = match[1].toLowerCase() as ObjectType
   try {
     const resolvedScope = await readingScope(scope)
     const detail = await readLocalFact(type, id, resolvedScope)
     if (detail.status !== 'ok') return readFailure(id, type, detail.metadata, detail.issues)
     const item = detail.item
     if (item.read_status === 'unreadable' || item.fact_object === null) return readFailure(id, type, item, item.issues)
+    const derivedWhenToRead = type === 'norm' ? deriveNormWhenToRead(item.fact_object) : undefined
     const data: Record<string, unknown> = {
       ...item.fact_object,
+      ...(derivedWhenToRead && !item.fact_object.when_to_read ? { when_to_read: derivedWhenToRead } : {}),
       object_ref: item.object_ref,
       canonical_path: item.canonical_path,
       carrier: item.carrier,

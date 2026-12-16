@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useI18n } from '@/i18n/context';
 import { fetchObjectDetail } from '@/utils/api';
-import { isObjectRef } from '@/utils/fieldFormats';
+import { parseObjectRefType } from '@/utils/fieldFormats';
 import { CATEGORY_COLORS } from '@/utils/categoryColors';
 import StatusBadge from '@/components/StatusBadge';
 import ObjectReferenceCopyButton from '@/components/ObjectReferenceCopyButton';
@@ -13,9 +13,7 @@ import { useProjectScope } from '@/utils/projectContext';
 import { ObjectTypeIcon } from '@/components/SemanticIcon';
 
 function parseRefType(refId: string): string | null {
-  if (!isObjectRef(refId)) return null;
-  const m = refId.match(/^([a-z]+)-\d+$/);
-  return m ? m[1] : null;
+  return parseObjectRefType(refId);
 }
 
 interface ReferenceCardProps {

@@ -128,7 +128,7 @@ function buildFallbackHtml() {
           window.parent.postMessage({ jsonrpc: "2.0", id: msg.id, result: {} }, "*");
         }
       });
-      window.parent.postMessage({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "ld-vibe-harness", version: "2.0.0" }, appCapabilities: {} } }, "*");
+      window.parent.postMessage({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "ld-vibe-harness", version: ${JSON.stringify(PACKAGE_VERSION)} }, appCapabilities: {} } }, "*");
     })();
   </script>
 </body>
@@ -169,6 +169,11 @@ function buildBridgeScript(safeBaseUrl, safeOrigin) {
     root.classList.remove("light", "dark");
     root.classList.add(theme);
     root.setAttribute("data-theme", theme);
+    try {
+      window.postMessage({ type: "ldvh:host-theme", theme: theme }, "*");
+    } catch {
+      /* ignore */
+    }
   }
 
   function extractNavTarget(payload) {
@@ -344,11 +349,17 @@ function buildBridgeScript(safeBaseUrl, safeOrigin) {
 
   window.__LDVH_MCP_APP_BRIDGE__ = {
     openExternal: function (subPath) {
-      if (!BASE_URL) return;
-      var base = BASE_URL.replace(/\\/+$/, "");
-      var suffix = typeof subPath === "string" && subPath.trim() ? subPath.trim() : "/";
-      if (suffix.charAt(0) !== "/") suffix = "/" + suffix;
-      var targetUrl = base + suffix;
+      var raw = typeof subPath === "string" ? subPath.trim() : "";
+      var targetUrl = "";
+      if (new RegExp("^https?://", "i").test(raw)) {
+        targetUrl = raw;
+      } else {
+        if (!BASE_URL) return;
+        var base = BASE_URL.replace(/\\/+$/, "");
+        var suffix = raw ? raw : "/";
+        if (suffix.charAt(0) !== "/") suffix = "/" + suffix;
+        targetUrl = base + suffix;
+      }
       var id = nextRequestId++;
       try {
         window.parent.postMessage({
@@ -480,7 +491,7 @@ function buildCompressedBootstrapHtml({ safeCss, safeJs, bridgeJs }) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LDVH Cognition Center</title>
+  <title>LDVH 治理看板</title>
 </head>
 <body>
   <div id="root"></div>
@@ -557,7 +568,7 @@ export function buildLdvhMcpAppHtml({ webUrl = null, origin = null, distDir = DE
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LDVH Cognition Center</title>
+  <title>LDVH 治理看板</title>
   <style>${safeCss}</style>
 </head>
 <body>

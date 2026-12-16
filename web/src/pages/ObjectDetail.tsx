@@ -87,7 +87,7 @@ import {
   SUMMARY_TEXT_FIELDS,
   getPreviewableDocPath,
   hasChecklist,
-  isObjectRef,
+  parseObjectRefType,
   isPreviewablePathForField,
 } from '@/utils/fieldFormats';
 import {
@@ -175,18 +175,9 @@ export default function ObjectDetail() {
     : undefined;
   const headerStatus = getObjectHeaderStatus(objType, objStatus, obj);
   const typeColor = CATEGORY_COLORS[objType] || CATEGORY_COLORS.other;
-  const reportKind = typeof obj.report_kind === 'string' ? obj.report_kind : undefined;
-  const reportKindColor = reportKind ? (CATEGORY_COLORS[reportKind] || CATEGORY_COLORS.other) : undefined;
-  const reportKindBadge = reportKind && reportKindColor ? (
-    <span
-      className="ldvh-chip-sm"
-      style={{ backgroundColor: `${reportKindColor}18`, borderColor: `${reportKindColor}55`, color: reportKindColor }}
-    >
-      {getFieldValueLabel('report_kind', reportKind, locale)}
-    </span>
-  ) : undefined;
   const listSearch = searchParams.toString();
-  const listPath = `/objects/${objType}${listSearch ? `?${listSearch}` : ''}`;
+  const baseListPath = objType === 'intent' ? '/' : `/objects/${objType}`;
+  const listPath = `${baseListPath}${listSearch ? `?${listSearch}` : ''}`;
   const currentPath = `${location.pathname}${location.search}`;
   const fromPath = getReturnPath(location.state, currentPath);
   const returnPath = fromPath ?? listPath;
@@ -234,7 +225,6 @@ export default function ObjectDetail() {
                 updated={<ObjectUpdatedMeta source={obj} updatedAt={getObjectUpdatedAt(obj)} />}
                 auxiliaryMetaEntries={auxiliaryMetaEntries}
                 customMetaEntries={[]}
-                extraBadges={reportKindBadge}
                 copyLabel={t('common.copyObjectId')}
                 copiedLabel={t('common.copiedObjectId')}
               />
@@ -1396,7 +1386,5 @@ function FieldValue({ fieldKey, value, depth, locale }: { fieldKey: string; valu
 }
 
 function parseRefType(refId: string): string | null {
-  if (!isObjectRef(refId)) return null;
-  const m = refId.match(/^([a-z]+)-\d+$/);
-  return m ? m[1] : null;
+  return parseObjectRefType(refId);
 }

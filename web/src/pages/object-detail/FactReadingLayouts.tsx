@@ -198,7 +198,7 @@ function BindingChipsRow({ label, items }: { label: string; items: string[] }) {
   );
 }
 
-const PITFALL_BODY_SECTION_ORDER = ['症状', '触发条件', '根因', '解决', '规避', '验证', '影响与适用范围', '证据'] as const;
+const PITFALL_BODY_SECTION_ORDER = ['症状', '触发条件', '根因', '解决', '规避', '验证', '影响范围', '影响与适用范围', '证据'] as const;
 const PITFALL_KNOWN_SECTION_SET = new Set<string>(PITFALL_BODY_SECTION_ORDER);
 
 type PitfallBodySection = { title: string; body: string };
@@ -254,7 +254,7 @@ export function PitfallReadingLayout({
   const resolutionApplied = sectionOf('解决')?.body ?? '';
   const avoidance = sectionOf('规避')?.body ?? '';
   const validation = sectionOf('验证')?.body ?? '';
-  const scopeProse = proseFrom('影响与适用范围', obj.scope);
+  const scopeProse = sectionOf('影响范围')?.body ?? proseFrom('影响与适用范围', obj.scope);
   const evidence = sectionOf('证据')?.body ?? '';
   const triggerSignal = typeof obj.trigger_signal === 'string' && obj.trigger_signal.trim() ? obj.trigger_signal.trim() : '';
   const extraSections = bodySections.filter((section) => !PITFALL_KNOWN_SECTION_SET.has(section.title));
@@ -324,19 +324,35 @@ export function PitfallReadingLayout({
 
 function PitfallTerminalReadingNode({ obj, locale }: { obj: Record<string, unknown>; locale: string }) {
   const { t } = useI18n();
+  const isEn = locale.startsWith('en');
   const [state, setState] = useState<ReadingNodeState>('expanded');
   const disposition = typeof obj.disposition === 'string' && obj.disposition.trim().length > 0
     ? obj.disposition.trim()
     : (typeof obj.retirement_reason === 'string' && obj.retirement_reason.trim().length > 0
       ? obj.retirement_reason.trim()
       : null);
-  const isTerminal = obj.status === 'retired' || obj.status === 'discarded';
+  const supersededBy = typeof obj.superseded_by === 'string' && obj.superseded_by.trim() ? obj.superseded_by.trim() : '';
+  const retiredAt = typeof obj.retired_at === 'string' && obj.retired_at.trim() ? formatDateTime(obj.retired_at.trim()) : '';
+  const isRetired = obj.status === 'retired';
+  const isTerminal = isRetired || obj.status === 'discarded';
   if (!isTerminal && !disposition) return null;
 
   const title = isTerminal
     ? getObjectStatusLocale('pitfall', String(obj.status), locale)
     : getFieldLabel('disposition', locale);
-  const content = disposition ?? t('objectList.dispositionMissing');
+  let content: string;
+  if (isRetired) {
+    const lines = [
+      disposition ?? '',
+      supersededBy ? `${getFieldLabel('superseded_by', locale)}：${supersededBy}` : '',
+      retiredAt ? `${getFieldLabel('retired_at', locale)}：${retiredAt}` : '',
+    ].filter(Boolean);
+    content = lines.length > 0
+      ? lines.join('\n')
+      : (isEn ? 'Soft-retired (no longer auto-recalled by file paths).' : '已软退役（不再参与路径自动提醒）');
+  } else {
+    content = disposition ?? t('objectList.dispositionMissing');
+  }
 
   return (
     <ReadingNodeSection

@@ -56,9 +56,8 @@ const FACT_TYPES: {
   look: LocaleKey;
 }[] = [
   { type: 'goal', to: '/goal', path: 'ldvh-base/goal.md', what: 'help.facts.goal.what', when: 'help.facts.goal.when', look: 'help.facts.goal.look' },
-  { type: 'intent', to: '/objects/intent', path: 'ldvh-base/intents/', what: 'help.facts.intent.what', when: 'help.facts.intent.when', look: 'help.facts.intent.look' },
+  { type: 'intent', to: '/', path: 'ldvh-base/intents/', what: 'help.facts.intent.what', when: 'help.facts.intent.when', look: 'help.facts.intent.look' },
   { type: 'norm', to: '/objects/norm', path: 'ldvh-base/norms/', what: 'help.facts.norm.what', when: 'help.facts.norm.when', look: 'help.facts.norm.look' },
-  { type: 'report', to: '/objects/report', path: 'ldvh-base/reports/', what: 'help.facts.report.what', when: 'help.facts.report.when', look: 'help.facts.report.look' },
   { type: 'pitfall', to: '/objects/pitfall', path: 'ldvh-base/pitfalls/', what: 'help.facts.pitfall.what', when: 'help.facts.pitfall.when', look: 'help.facts.pitfall.look' },
 ];
 
@@ -87,7 +86,7 @@ const SYSTEMS: {
     duty: 'help.systems.intentRecord.duty',
     mechanism: 'help.systems.intentRecord.mechanism',
     limit: 'help.systems.intentRecord.limit',
-    objects: [{ to: '/objects/intent', type: 'intent' }],
+    objects: [{ to: '/', type: 'intent' }],
   },
   {
     key: 'dualRecall',
@@ -97,15 +96,6 @@ const SYSTEMS: {
     mechanism: 'help.systems.dualRecall.mechanism',
     limit: 'help.systems.dualRecall.limit',
     objects: [],
-  },
-  {
-    key: 'researchAbsorb',
-    icon: 'researchAbsorb',
-    title: 'help.systems.researchAbsorb.title',
-    duty: 'help.systems.researchAbsorb.duty',
-    mechanism: 'help.systems.researchAbsorb.mechanism',
-    limit: 'help.systems.researchAbsorb.limit',
-    objects: [{ to: '/objects/report', type: 'report' }],
   },
   {
     key: 'experience',

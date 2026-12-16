@@ -34,7 +34,8 @@ function readStoredWorktreePath(): string {
 
 function readUrlProjectId(): string {
   try {
-    return new URLSearchParams(window.location.search).get(PROJECT_URL_PARAM) ?? '';
+    const params = new URLSearchParams(window.location.search);
+    return params.get(PROJECT_URL_PARAM) ?? params.get('project') ?? '';
   } catch {
     return '';
   }

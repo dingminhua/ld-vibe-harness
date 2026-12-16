@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { Activity, CircleCheck, CircleHelp, CircleMinus, CirclePlay } from 'lucide-react';
 import { useI18n } from '@/i18n/context';
 import { getLocalizedObjectTitle } from '@/i18n/locales';
@@ -30,6 +31,7 @@ export function FactAssociationCardRow({ association, locale, unavailableLabel, 
   const legacyTarget = associationLocator(association);
   const typeColor = legacyTarget ? (CATEGORY_COLORS[legacyTarget.factTypeKey] || CATEGORY_COLORS.other) : CATEGORY_COLORS.other;
   const { openPanel } = usePanel();
+  const navigate = useNavigate();
   const canOpen = !disableOpen && Boolean(association.available && (legacyTarget || commitHash));
   const associationState = disableOpen ? null : getFactAssociationState(association);
   const isDiscarded = associationState === 'discarded';
@@ -42,7 +44,7 @@ export function FactAssociationCardRow({ association, locale, unavailableLabel, 
   }[associationState];
   const open = () => {
     if (!canOpen) return;
-    if (commitHash) { openPanel({ type: 'yaml', title: commitHash.slice(0, 7), data: { commit: commitHash } }); return; }
+    if (commitHash) { navigate(`/changelog/${commitHash}`); return; }
     if (!legacyTarget) return;
     openPanel({ type: 'object', title, objectType: legacyTarget.factTypeKey, objectId: legacyTarget.objectId });
   };
@@ -96,9 +98,11 @@ export function getFactAssociationState(association: FactCardAssociation): FactA
   if (!association.available || !association.status) return null;
   const targetType = associationLocator(association)?.factTypeKey;
   if (targetType === 'intent') {
-    if (association.status === 'open') return 'pending';
-    if (association.status === 'discarded') return 'discarded';
-    if (association.status === 'implemented') return 'closed';
+    if (association.status === 'active') return 'active';
+    if (association.status === 'parked') return 'progressing';
+    if (association.status === 'idea' || association.status === 'open') return 'pending';
+    if (association.status === 'dropped' || association.status === 'discarded') return 'discarded';
+    if (association.status === 'done' || association.status === 'implemented') return 'closed';
   }
   if (targetType === 'pitfall') {
     if (association.status === 'draft') return 'pending';

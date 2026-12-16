@@ -47,9 +47,9 @@ function intentPrioritySortRank(priority: unknown): number {
 const CARD_TITLE_BODY_GAP_CLASS = 'mt-1.5';
 
 function statusRequiresDisposition(obj: ObjectItem): boolean {
-  return obj.status === 'retired'
-    || obj.status === 'discarded'
-    || (obj.fact_type_key === 'intent' && obj.status === 'implemented');
+  return obj.status === 'discarded'
+    || (obj.fact_type_key === 'norm' && obj.status === 'retired')
+    || (obj.fact_type_key === 'intent' && (obj.status === 'implemented' || obj.status === 'dropped'));
 }
 
 function isDeprecatedListCard(obj: ObjectItem): boolean {
@@ -270,7 +270,7 @@ function IntentTerminalCardContent({ obj }: { obj: ObjectItem }) {
   const reason = obj.disposition?.trim() || t('objectList.dispositionMissing');
 
   return (
-    <TerminalFactPanel tone={obj.status === 'implemented' ? 'implemented' : 'retired'} content={formatReasonText(reason)} />
+    <TerminalFactPanel tone={obj.status === 'implemented' || obj.status === 'done' ? 'implemented' : 'retired'} content={formatReasonText(reason)} />
   );
 }
 
@@ -308,8 +308,21 @@ export function IntentCardContent({ obj }: { obj: ObjectItem }) {
 }
 
 function PitfallTerminalCardContent({ obj }: { obj: ObjectItem }) {
-  const { t } = useI18n();
-  const disposition = obj.disposition?.trim() || t('objectList.dispositionMissing');
+  const { t, locale } = useI18n();
+  const isEn = locale.startsWith('en');
+  const rawDisp = obj.disposition?.trim() || '';
+  if (obj.status === 'retired') {
+    const parts = [
+      rawDisp ? formatReasonText(rawDisp) : '',
+      obj.superseded_by?.trim() ? `${isEn ? 'Superseded by' : '替代对象'}：${obj.superseded_by.trim()}` : '',
+      obj.retired_at?.trim() ? `${isEn ? 'Retired at' : '退出时间'}：${obj.retired_at.trim()}` : '',
+    ].filter(Boolean);
+    const content = parts.length > 0
+      ? parts.join(' · ')
+      : (isEn ? 'Soft-retired (no longer auto-recalled by file paths).' : '已软退役（不再参与路径自动提醒）');
+    return <TerminalFactPanel tone="retired" content={content} />;
+  }
+  const disposition = rawDisp || t('objectList.dispositionMissing');
 
   return (
     <TerminalFactPanel tone="retired" content={formatReasonText(disposition)} />

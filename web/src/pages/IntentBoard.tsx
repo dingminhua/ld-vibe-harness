@@ -248,6 +248,7 @@ export default function IntentBoard() {
                 </div>
                 <Link
                   to={`/objects/intent/${fullObjectId}`}
+                  state={{ from: '/' }}
                   title={t('intentBoard.openDetail')}
                   aria-label={t('intentBoard.openDetail')}
                   className="inline-flex shrink-0 items-center justify-center rounded-md border border-ldvh-border/60 bg-ldvh-bg/40 px-2 text-ldvh-text-secondary transition-colors hover:border-ldvh-accent/40 hover:text-ldvh-accent"

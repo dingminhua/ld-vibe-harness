@@ -110,6 +110,7 @@ export default function Changelog() {
   const { locale, t } = useI18n();
   const navigate = useNavigate();
   const [entries, setEntries] = useState<ChangelogEntry[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeType, setActiveType] = useState<string | null>(null);
   const [logCount, setLogCount] = useState<ChangelogCount>(50);
@@ -133,6 +134,7 @@ export default function Changelog() {
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     setEntries([]);
     setError(null);
 
@@ -142,6 +144,9 @@ export default function Changelog() {
       })
       .catch((e) => {
         if (!cancelled) setError(e.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
 
     return () => {
@@ -171,7 +176,7 @@ export default function Changelog() {
     );
   }
 
-  if (entries.length === 0) {
+  if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
         <div className="ldvh-spinner" />

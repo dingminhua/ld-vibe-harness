@@ -12,6 +12,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useI18n } from '@/i18n/context';
+import { copyText as writeClipboardText } from '@/utils/clipboard';
 import { PROJECT_COLOR_KEYS, projectColorVar, type ProjectColorKey } from '@/shared/projectColors';
 import { useProjectScope } from '@/utils/projectContext';
 import {
@@ -57,6 +58,18 @@ const DEFAULT_SETTINGS: PluginSettings = {
   webEnabled: true,
   experienceAccumulationEnabled: true,
 };
+
+function openExternalUrl(url: string): void {
+  const w = window as Window & {
+    __LDVH_MCP_APP__?: boolean;
+    __LDVH_MCP_APP_BRIDGE__?: { openExternal?: (subPath: string) => void };
+  };
+  if (w.__LDVH_MCP_APP__ && w.__LDVH_MCP_APP_BRIDGE__?.openExternal) {
+    w.__LDVH_MCP_APP_BRIDGE__.openExternal(url);
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
 
 function deriveProjectIdFromPath(projectPath: string): string {
   const clean = projectPath.trim().replace(/[\\/]+$/, '');
@@ -388,7 +401,7 @@ export default function Settings() {
   const copyText = async (key: string, text?: string | null) => {
     if (!text) return;
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboardText(text);
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((current) => (current === key ? null : current)), 1800);
     } catch {
@@ -480,6 +493,10 @@ export default function Settings() {
               href={effectiveWebUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(event) => {
+                event.preventDefault();
+                openExternalUrl(effectiveWebUrl);
+              }}
               className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-ldvh-accent px-3 text-xs font-medium text-white hover:opacity-90"
             >
               <ExternalLink size={13} />
@@ -540,6 +557,10 @@ export default function Settings() {
                     href={lanUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      openExternalUrl(lanUrl);
+                    }}
                     className="ldvh-meta-primary min-w-0 max-w-full truncate text-ldvh-accent hover:underline"
                   >
                     {lanUrl}
