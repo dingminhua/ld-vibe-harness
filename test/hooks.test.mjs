@@ -2006,3 +2006,101 @@ test("Human Gate 回执含 Duration 元数据行时仍能准确解析放行", as
     await rm(sandbox, { recursive: true, force: true });
   }
 });
+
+test("普通编码子代理允许写普通源码但禁止写 ldvh-base/", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-coder-subagent-");
+  try {
+    const transcriptFile = join(sandbox, "parent-transcript.jsonl");
+    const coderId = "conv-coder-child";
+    await engine.handlePreToolUse({
+      conversationId: "conv-parent-coder",
+      cwd: governedDir,
+      transcriptPath: transcriptFile,
+      toolCall: { name: "invoke_subagent", args: { TypeName: "coder" } },
+    });
+    await writeFile(
+      transcriptFile,
+      [
+        JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }),
+        JSON.stringify({ step_index: 2, type: "GENERIC", status: "DONE", content: JSON.stringify({ conversationId: coderId }) }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    await engine.handlePostToolUse({
+      conversationId: "conv-parent-coder",
+      cwd: governedDir,
+      transcriptPath: transcriptFile,
+      toolCall: { name: "invoke_subagent", args: { TypeName: "coder" } },
+    });
+
+    const coldEngine = createHookEngine({ dataPath });
+    const allowCode = await coldEngine.handlePreToolUse({
+      conversationId: coderId,
+      cwd: governedDir,
+      toolCall: { name: "write_to_file", args: { TargetFile: join(governedDir, "src", "app.js") } },
+    });
+    assert.equal(allowCode.decision, "allow");
+
+    const denyFact = await coldEngine.handlePreToolUse({
+      conversationId: coderId,
+      cwd: governedDir,
+      toolCall: { name: "replace_file_content", args: { TargetFile: join(governedDir, "ldvh-base", "goal.md") } },
+    });
+    assert.equal(denyFact.decision, "deny");
+    assert.match(denyFact.reason, /ldvh-base/);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("同一会话首轮注入 Intent 摘要后持久化标记，后续轮次不再重复注入", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-intent-once-");
+  try {
+    await mkdir(join(governedDir, "ldvh-base", "intents"), { recursive: true });
+    await writeFile(
+      join(governedDir, "ldvh-base", "intents", "intent-22222222-2222-4222-8222-222222222222.md"),
+      [
+        "---",
+        "object_uid: 22222222-2222-4222-8222-222222222222",
+        "fact_type_key: intent",
+        "title: 首次会话去重摘要意图",
+        "status: active",
+        "priority: high",
+        'created_at: "2026-12-16T00:00:00.000Z"',
+        "change_log:",
+        '  - at: "2026-12-16T00:00:00.000Z"',
+        "    summary: 测试创建",
+        "    signature:",
+        "      provider: antigravity",
+        "      model: gemini-4",
+        "---",
+        "",
+        "# 首次会话去重摘要意图",
+        "",
+        "测试正文。",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const convId = "conv-intent-dedup";
+    const first = await engine.handlePreInvocation({
+      conversationId: convId,
+      cwd: governedDir,
+      lastUserInput: "开始干活",
+    });
+    const firstMsg = first?.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
+    assert.match(firstMsg, /【意图】活跃 1（ldvh_intent_list）/);
+
+    const coldEngine = createHookEngine({ dataPath });
+    const second = await coldEngine.handlePreInvocation({
+      conversationId: convId,
+      cwd: governedDir,
+      lastUserInput: "继续下一步",
+    });
+    const secondMsg = second?.injectSteps?.[0]?.systemMessage?.systemMessage ?? "";
+    assert.doesNotMatch(secondMsg, /【意图】/);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});

@@ -210,15 +210,21 @@ const WRITE_FILE_TOOLS = new Set([
   "apply_patch",
 ]);
 
-function extractWriteToolPath(rawName, args) {
-  if (!args || typeof args !== "object") return "";
-  const direct = args.Path ?? args.path ?? args.TargetFile ?? args.target_file;
-  if (typeof direct === "string" && direct.trim()) return direct.trim();
+function extractWriteToolPaths(rawName, args) {
+  if (!args || typeof args !== "object") return [];
+  const out = [];
+  const direct = args.Path ?? args.path ?? args.TargetFile ?? args.target_file ?? args.file_path;
+  if (typeof direct === "string" && direct.trim()) out.push(direct.trim());
   if (rawName === "apply_patch" && typeof args.patch === "string") {
-    const m = args.patch.match(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/m);
-    if (m) return m[1].trim();
+    for (const m of args.patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)) {
+      if (m[1] && m[1].trim()) out.push(m[1].trim());
+    }
   }
-  return "";
+  return [...new Set(out)];
+}
+
+function extractWriteToolPath(rawName, args) {
+  return extractWriteToolPaths(rawName, args)[0] ?? "";
 }
 
 function extractWriteToolSnippets(rawName, args) {
@@ -281,8 +287,9 @@ function isHumanGateAction(ldvhName, args) {
 const CUSTOM_GATE_CONFIRM_Q_RE = /(?:是否|确认|同意|批准|放行|请示)/;
 const CUSTOM_GATE_CONFIRM_OPT_RE = /^(?:\(Recommended\)\s*)?(?:(?:确认|同意|批准|立即)(?:受控)?(?:创建|新建|写入|落实|结项|废弃|终结|退役|登记|注册|取消|注销|执行)|(?:确认|同意|批准)(?:该|此|本)?(?:意图|Intent|规范|Norm|操作|提案)?$)/i;
 const CUSTOM_GATE_TARGET_PAIRS = [
-  [/(?:Intent|意图)/i, /(?:创建|新建|新增|建档|登记|写入|落实|结项|废弃|终结|转入终态|implemented|discarded)/i],
-  [/(?:Norm|事实规范|项目规范)/i, /(?:创建|新建|新增|建档|写入|退役|废弃|终结|retired)/i],
+  [/(?:Intent|意图)/i, /(?:创建|新建|新增|建档|登记|写入|落实|结项|废弃|终结|转入终态|done|dropped|implemented|discarded)/i],
+  [/(?:Norm|事实规范|项目规范)/i, /(?:创建|新建|新增|建档|写入|修订|更新|退役|废弃|终结|retired)/i],
+  [/(?:Goal|项目目标)/i, /(?:创建|新建|修订|修改|更新|改写|变更)/i],
   [/管辖/, /(?:登记|注册|接入|纳入|取消|注销|移除|解除)/],
 ];
 
@@ -508,18 +515,19 @@ async function readSessionInjectState(dataPath, conversationId) {
     const raw = await readFile(file, "utf8");
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { goalInjected: false, normDirDigest: null, notifiedUids: [] };
+      return { goalInjected: false, intentSummaryInjected: false, normDirDigest: null, notifiedUids: [] };
     }
     if (!Number.isFinite(parsed.at) || (Date.now() - parsed.at) > SESSION_INJECT_TTL_MS) {
-      return { goalInjected: false, normDirDigest: null, notifiedUids: [] };
+      return { goalInjected: false, intentSummaryInjected: false, normDirDigest: null, notifiedUids: [] };
     }
     return {
       goalInjected: parsed.goalInjected === true,
+      intentSummaryInjected: parsed.intentSummaryInjected === true,
       normDirDigest: typeof parsed.normDirDigest === "string" ? parsed.normDirDigest : null,
       notifiedUids: Array.isArray(parsed.notifiedUids) ? parsed.notifiedUids.filter((u) => typeof u === "string" && u.length > 0) : [],
     };
   } catch {
-    return { goalInjected: false, normDirDigest: null, notifiedUids: [] };
+    return { goalInjected: false, intentSummaryInjected: false, normDirDigest: null, notifiedUids: [] };
   }
 }
 
@@ -532,6 +540,7 @@ async function updateSessionInjectState(dataPath, conversationId, updater) {
       const payload = {
         at: Date.now(),
         goalInjected: next.goalInjected === true,
+        intentSummaryInjected: next.intentSummaryInjected === true,
         normDirDigest: typeof next.normDirDigest === "string" ? next.normDirDigest : null,
         notifiedUids: [...new Set((next.notifiedUids ?? []).filter((u) => typeof u === "string" && u.length > 0))],
       };
@@ -557,6 +566,7 @@ async function readTurnPathState(file) {
       pendingSnippets: Array.isArray(parsed.pendingSnippets) ? parsed.pendingSnippets.filter((s) => typeof s === "string") : [],
       seenPaths: Array.isArray(parsed.seenPaths) ? parsed.seenPaths.filter((p) => typeof p === "string") : [],
       notifiedUids: Array.isArray(parsed.notifiedUids) ? parsed.notifiedUids.filter((u) => typeof u === "string") : [],
+      pendingRiskReminder: typeof parsed.pendingRiskReminder === "string" ? parsed.pendingRiskReminder : "",
     };
   } catch {
     return null;
@@ -957,6 +967,7 @@ export function createHookEngine(options = {}) {
         notifiedUids: new Set(),
         sessionNotifiedUids: new Set(),
         goalInjected: false,
+        intentSummaryInjected: false,
         normDirDigest: null,
         readOnlyTurn: false,
         errorSignals: 0,
@@ -981,7 +992,6 @@ export function createHookEngine(options = {}) {
     entry.hadFailureThenEdit = false;
     entry.calledExperienceAction = false;
     entry.calledReviewerAction = false;
-    entry.pendingRiskReminder = "";
     entry.stopGuardTriggered = false;
   }
 
@@ -1169,6 +1179,7 @@ export function createHookEngine(options = {}) {
 
     const sessionState = await readSessionInjectState(dataPath, conversationId);
     let goalInjected = entry.goalInjected === true || sessionState.goalInjected === true;
+    let intentSummaryInjected = entry.intentSummaryInjected === true || sessionState.intentSummaryInjected === true;
     let prevNormDirDigest = entry.normDirDigest ?? sessionState.normDirDigest ?? null;
     const sessionNotifiedUids = new Set([...entry.sessionNotifiedUids, ...sessionState.notifiedUids]);
 
@@ -1198,17 +1209,20 @@ export function createHookEngine(options = {}) {
       let consumedSnippets = [...(entry.pendingSnippets ?? [])];
       const notifiedSet = new Set([...entry.notifiedUids, ...sessionNotifiedUids]);
       let isReadOnlyTurn = entry.readOnlyTurn === true;
+      let riskReminder = entry.pendingRiskReminder || "";
       entry.pendingPaths.clear();
       entry.pendingSnippets = [];
+      entry.pendingRiskReminder = "";
       try {
         await withFileLock(pathFile, async () => {
           const disk = await readTurnPathState(pathFile);
           if (disk) {
             if (disk.readOnlyTurn === true) isReadOnlyTurn = true;
+            if (!riskReminder && disk.pendingRiskReminder) riskReminder = disk.pendingRiskReminder;
             for (const p of disk.pendingPaths) consumedPaths.push(p);
             for (const s of disk.pendingSnippets ?? []) consumedSnippets.push(s);
             for (const u of disk.notifiedUids) notifiedSet.add(u);
-            if (disk.pendingPaths.length > 0 || (disk.pendingSnippets?.length ?? 0) > 0) {
+            if (disk.pendingPaths.length > 0 || (disk.pendingSnippets?.length ?? 0) > 0 || disk.pendingRiskReminder) {
               await writeFileAtomic(pathFile, `${JSON.stringify({
                 at: Date.now(),
                 ...(disk.turnId ? { turnId: disk.turnId } : {}),
@@ -1223,6 +1237,9 @@ export function createHookEngine(options = {}) {
         }, { timeoutMs: 2000, staleMs: 5000 });
       } catch {
         // 读/消费路径状态失败按 fail-open 放行
+      }
+      if (!entry.calledReviewerAction && riskReminder) {
+        blocks.push(riskReminder);
       }
       consumedPaths = [...new Set(consumedPaths)];
       consumedSnippets = [...new Set(consumedSnippets)].slice(-6);
@@ -1252,6 +1269,7 @@ export function createHookEngine(options = {}) {
                   seenPaths: disk?.seenPaths ?? [],
                   readOnlyTurn: isReadOnlyTurn,
                   pendingPaths: disk?.pendingPaths ?? [],
+                  pendingSnippets: disk?.pendingSnippets ?? [],
                   notifiedUids: [...mergedUids],
                 }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
               }, { timeoutMs: 2000, staleMs: 5000 });
@@ -1356,7 +1374,7 @@ export function createHookEngine(options = {}) {
     }
 
     // 2.5) 会话首轮极简 Intent 计数一行摘要（< 80 B；全为 0 不注入）
-    if (!goalInjected && scope.project?.path) {
+    if (!intentSummaryInjected && scope.project?.path) {
       try {
         const listedIntents = await listIntentObjects({ factSourceRoot: join(scope.project.path, "ldvh-base"), status: "open" });
         const items = listedIntents.ok ? listedIntents.value.items : [];
@@ -1372,6 +1390,7 @@ export function createHookEngine(options = {}) {
         if (parts.length > 0) {
           blocks.push(`【意图】${parts.join(" · ")}（ldvh_intent_list）`);
         }
+        intentSummaryInjected = true;
       } catch {
         // 意图计数统计失败不阻断模型调用
       }
@@ -1395,24 +1414,31 @@ export function createHookEngine(options = {}) {
       }
     }
 
-    if (!entry.calledReviewerAction && entry.pendingRiskReminder) {
-      blocks.push(entry.pendingRiskReminder);
-      entry.pendingRiskReminder = "";
+    const pathFile = turnPathStateFile(dataPath, conversationId);
+    let riskReminder = entry.pendingRiskReminder || "";
+    if (!riskReminder) {
+      const diskBefore = await readTurnPathState(pathFile);
+      if (diskBefore?.pendingRiskReminder) riskReminder = diskBefore.pendingRiskReminder;
+    }
+    entry.pendingRiskReminder = "";
+    if (!entry.calledReviewerAction && riskReminder) {
+      blocks.push(riskReminder);
     }
 
     entry.readOnlyTurn = false;
     entry.goalInjected = goalInjected;
+    entry.intentSummaryInjected = intentSummaryInjected;
     entry.normDirDigest = nextNormDirDigest;
     entry.sessionNotifiedUids = new Set(sessionNotifiedUids);
     entry.notifiedUids = new Set(sessionNotifiedUids);
 
     await updateSessionInjectState(dataPath, conversationId, () => ({
       goalInjected,
+      intentSummaryInjected,
       normDirDigest: nextNormDirDigest,
       notifiedUids: [...sessionNotifiedUids],
     }));
 
-    const pathFile = turnPathStateFile(dataPath, conversationId);
     try {
       await withFileLock(pathFile, async () => {
         await writeFileAtomic(pathFile, `${JSON.stringify({
@@ -1420,6 +1446,7 @@ export function createHookEngine(options = {}) {
           ...(payload.turnId ? { turnId: payload.turnId, seenPaths: changedPaths } : {}),
           readOnlyTurn: false,
           pendingPaths: [],
+          pendingSnippets: [],
           notifiedUids: [...sessionNotifiedUids],
         }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
       }, { timeoutMs: 2000, staleMs: 5000 });
@@ -1607,6 +1634,12 @@ export function createHookEngine(options = {}) {
           };
         }
         if (ldvhName === "ldvh_pitfall_write") {
+          if (subagentType && subagentType !== "ldvh-experience-recorder") {
+            return {
+              decision: "deny",
+              reason: `仅经验记录子代理（ldvh-experience-recorder）可请求写 Pitfall：${subagentType}`,
+            };
+          }
           if (toolArgs.action !== "create" && toolArgs.action !== "update") {
             return {
               decision: "deny",
@@ -1630,13 +1663,20 @@ export function createHookEngine(options = {}) {
               reason: `子代理未取得或已耗尽 Pitfall 写入授权（${verified.reason}）`,
             };
           }
-        }
-        const gateCheck = isHumanGateAction(ldvhName, toolArgs);
-        if (gateCheck.gated) {
-          return {
-            decision: "deny",
-            reason: `子代理无权触发 Human Gate 操作（${gateCheck.label}）`,
-          };
+        } else {
+          const gateCheck = isHumanGateAction(ldvhName, toolArgs);
+          if (gateCheck.gated) {
+            return {
+              decision: "deny",
+              reason: `子代理无权触发 Human Gate 操作（${gateCheck.label}）`,
+            };
+          }
+          if (isWriteShapedLdvhTool(ldvhName)) {
+            return {
+              decision: "deny",
+              reason: `子代理无权执行 LDVH 受控写入工具：${ldvhName}`,
+            };
+          }
         }
       }
 
@@ -1817,64 +1857,66 @@ export function createHookEngine(options = {}) {
       };
     }
 
-    if (rawName === "ask_question" && scope.state === "governed") {
-      const questions = Array.isArray(args.questions) ? args.questions : [];
-      for (let i = 0; i < questions.length; i += 1) {
-        const q = questions[i];
-        if (!q || typeof q !== "object") {
-          return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题格式非法` };
-        }
-        if (Object.hasOwn(q, "detail")) {
-          return { decision: "deny", reason: "LDVH 提问守卫：禁止在 ask_question 中携带 detail 字段，请将依据写入对话正文" };
-        }
-        if (typeof q.question !== "string" || q.question.trim().length === 0) {
-          return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题缺少非空 question 标题` };
-        }
-        if (isProhibitedPitfallCreateAsk(q)) {
-          return { decision: "deny", reason: PITFALL_CREATE_ASK_DENIAL_REASON };
-        }
-      }
+    if (rawName === "ask_question") {
       const gateState = await readHumanGateState(dataPath, conversationId);
-      if (gateState.pending && questions.length === 1) {
-        const q = questions[0];
-        const opts = Array.isArray(q.options) ? q.options : [];
-        const looksLikeHumanGate = q.question.includes("Human Gate")
-          || opts.includes(HUMAN_GATE_APPROVE_OPTION)
-          || opts.includes(HUMAN_GATE_REJECT_OPTION)
-          || isCustomHumanGateAsk(q);
-        if (looksLikeHumanGate) {
-          if (gateState.pending.title && !q.question.includes(gateState.pending.title)) {
-            return {
-              decision: "deny",
-              reason: `LDVH Human Gate 提问守卫：question 必须包含待确认对象标题「${gateState.pending.title}」（建议原样使用：${gateState.pending.question}）`,
-            };
+      if (scope.state === "governed" || Boolean(gateState.pending)) {
+        const questions = Array.isArray(args.questions) ? args.questions : [];
+        for (let i = 0; i < questions.length; i += 1) {
+          const q = questions[i];
+          if (!q || typeof q !== "object") {
+            return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题格式非法` };
           }
-          if (opts.length !== 2 || opts[0] !== HUMAN_GATE_APPROVE_OPTION || opts[1] !== HUMAN_GATE_REJECT_OPTION) {
-            return {
-              decision: "deny",
-              reason: `LDVH Human Gate 提问守卫：options 必须恰好为 ${JSON.stringify(HUMAN_GATE_OPTIONS)}（仅 2 项，建议原样使用：${gateState.pending.question}）`,
-            };
+          if (Object.hasOwn(q, "detail")) {
+            return { decision: "deny", reason: "LDVH 提问守卫：禁止在 ask_question 中携带 detail 字段，请将依据写入对话正文" };
           }
-          await mutateHumanGateState(dataPath, conversationId, (st) => ({
-            pending: st.pending ? {
-              ...st.pending,
-              askVerified: true,
-              askVerifiedAt: Date.now(),
-            } : null,
-            grant: st.grant,
-          }));
-        }
-      } else if (!gateState.pending) {
-        for (const q of questions) {
-          if (isCustomHumanGateAsk(q)) {
-            return {
-              decision: "deny",
-              reason: "LDVH Human Gate 防重复请示守卫：禁止在调用受控写入工具前提前自造 ask_question 确认弹窗（会导致 Human 收到 2 次请示）。请先在对话正文写清呈报依据，再直接调用对应的 ldvh_intent_write / ldvh_norm_write / ldvh_register_governed_project / ldvh_unregister_governed_project 工具，由 Hook 下发唯一标准 2 选项门禁题面。",
-            };
+          if (typeof q.question !== "string" || q.question.trim().length === 0) {
+            return { decision: "deny", reason: `LDVH 提问守卫：第 ${i + 1} 题缺少非空 question 标题` };
+          }
+          if (isProhibitedPitfallCreateAsk(q)) {
+            return { decision: "deny", reason: PITFALL_CREATE_ASK_DENIAL_REASON };
           }
         }
+        if (gateState.pending && questions.length === 1) {
+          const q = questions[0];
+          const opts = Array.isArray(q.options) ? q.options : [];
+          const looksLikeHumanGate = q.question.includes("Human Gate")
+            || opts.includes(HUMAN_GATE_APPROVE_OPTION)
+            || opts.includes(HUMAN_GATE_REJECT_OPTION)
+            || isCustomHumanGateAsk(q);
+          if (looksLikeHumanGate) {
+            if (gateState.pending.title && !q.question.includes(gateState.pending.title)) {
+              return {
+                decision: "deny",
+                reason: `LDVH Human Gate 提问守卫：question 必须包含待确认对象标题「${gateState.pending.title}」（建议原样使用：${gateState.pending.question}）`,
+              };
+            }
+            if (opts.length !== 2 || opts[0] !== HUMAN_GATE_APPROVE_OPTION || opts[1] !== HUMAN_GATE_REJECT_OPTION) {
+              return {
+                decision: "deny",
+                reason: `LDVH Human Gate 提问守卫：options 必须恰好为 ${JSON.stringify(HUMAN_GATE_OPTIONS)}（仅 2 项，建议原样使用：${gateState.pending.question}）`,
+              };
+            }
+            await mutateHumanGateState(dataPath, conversationId, (st) => ({
+              pending: st.pending ? {
+                ...st.pending,
+                askVerified: true,
+                askVerifiedAt: Date.now(),
+              } : null,
+              grant: st.grant,
+            }));
+          }
+        } else if (!gateState.pending) {
+          for (const q of questions) {
+            if (isCustomHumanGateAsk(q)) {
+              return {
+                decision: "deny",
+                reason: "LDVH Human Gate 防重复请示守卫：禁止在调用受控写入工具前提前自造 ask_question 确认弹窗（会导致 Human 收到 2 次请示）。请先在对话正文写清呈报依据，再直接调用对应的 ldvh_project_admin / ldvh_goal_write / ldvh_intent_write / ldvh_norm_write 工具，由 Hook 下发唯一标准 2 选项门禁题面。",
+              };
+            }
+          }
+        }
+        return { decision: "allow" };
       }
-      return { decision: "allow" };
     }
 
     if (rawName === "invoke_subagent") {
@@ -1890,56 +1932,57 @@ export function createHookEngine(options = {}) {
     if (await isKnownSubagent(conversationId)) {
       const subMeta = state.subagents.get(conversationId) ?? {};
       const isReviewer = subMeta.agentType === "ldvh-reviewer";
-      if (WRITE_FILE_TOOLS.has(rawName) || (isReviewer && rawName === "run_command")) {
+      const isExperienceRecorder = subMeta.agentType === "ldvh-experience-recorder";
+      if (((isReviewer || isExperienceRecorder) && WRITE_FILE_TOOLS.has(rawName)) || (isReviewer && rawName === "run_command")) {
         return {
           decision: "deny",
-          reason: `子代理权限守卫：${subMeta.agentType || "只读子代理"} 禁止修改文件或执行写入命令（${rawName}）`,
+          reason: `子代理权限守卫：${subMeta.agentType || "LDVH 专用子代理"} 禁止修改文件或执行写入命令（${rawName}）`,
         };
       }
     }
 
-    if (rawName === "write_file" || rawName === "edit_file") {
-      const targetPath = args.Path ?? args.path;
-      if (isInsideProtectedHookState(targetPath, cwd, dataPath)) {
-        return {
-          decision: "deny",
-          reason: "LDVH Human Gate 守卫：禁止直接修改 human-gate-state 或 subagent-sessions 状态文件",
-        };
+    if (WRITE_FILE_TOOLS.has(rawName)) {
+      const targetPaths = extractWriteToolPaths(rawName, args);
+      for (const targetPath of targetPaths) {
+        if (isInsideProtectedHookState(targetPath, cwd, dataPath)) {
+          return {
+            decision: "deny",
+            reason: "LDVH Human Gate 守卫：禁止直接修改 human-gate-state 或 subagent-sessions 状态文件",
+          };
+        }
       }
-    }
-
-    if ((rawName === "write_file" || rawName === "edit_file") && scope.state === "governed") {
-      const targetPath = args.Path ?? args.path;
-      if (isInsideLdvhBase(targetPath, cwd, scope.project?.path)) {
-        return {
-          decision: "deny",
-          reason: `LDVH 事实源守卫：禁止直接写入受管辖项目 ldvh-base/ 下的事实文件（${targetPath}），请改用对应的 ldvh_*_write 受控写入工具`,
-        };
-      }
-      if (typeof targetPath === "string" && targetPath.trim().length > 0) {
-        const key = normalizePathKey(targetPath, cwd);
-        const convObserved = state.observedFiles.get(conversationId);
-        const recorded = convObserved?.get(key);
-        if (recorded) {
-          try {
-            const current = await stat(resolve(cwd || process.cwd(), targetPath));
-            if (current.mtimeMs !== recorded.mtimeMs || current.size !== recorded.size) {
-              return {
-                decision: "deny",
-                reason: `LDVH 文件版本守卫：${targetPath} 在读取后已发生变更，请先重新 read_file 后再写入`,
-              };
-            }
-          } catch (error) {
-            if (error?.code === "ENOENT") {
-              return {
-                decision: "deny",
-                reason: `LDVH 文件版本守卫：${targetPath} 在读取后已被移除或重命名，请先核查`,
-              };
+      if (scope.state === "governed") {
+        for (const targetPath of targetPaths) {
+          if (isInsideLdvhBase(targetPath, cwd, scope.project?.path)) {
+            return {
+              decision: "deny",
+              reason: `LDVH 事实源守卫：禁止直接写入受管辖项目 ldvh-base/ 下的事实文件（${targetPath}），请改用对应的 ldvh_*_write 受控写入工具`,
+            };
+          }
+          const key = normalizePathKey(targetPath, cwd);
+          const convObserved = state.observedFiles.get(conversationId);
+          const recorded = convObserved?.get(key);
+          if (recorded) {
+            try {
+              const current = await stat(resolve(cwd || process.cwd(), targetPath));
+              if (current.mtimeMs !== recorded.mtimeMs || current.size !== recorded.size) {
+                return {
+                  decision: "deny",
+                  reason: `LDVH 文件版本守卫：${targetPath} 在读取后已发生变更，请先重新 read_file 后再写入`,
+                };
+              }
+            } catch (error) {
+              if (error?.code === "ENOENT") {
+                return {
+                  decision: "deny",
+                  reason: `LDVH 文件版本守卫：${targetPath} 在读取后已被移除或重命名，请先核查`,
+                };
+              }
             }
           }
         }
+        return { decision: "allow" };
       }
-      return { decision: "allow" };
     }
 
     if (rawName === "run_command" && typeof args.CommandLine === "string" && /human-gate-state|subagent-sessions\.json/i.test(args.CommandLine)) {
@@ -1960,7 +2003,23 @@ export function createHookEngine(options = {}) {
           );
           const stagedPaths = String(stagedOut ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
           const risk = assessCommitRisk({ stagedPaths });
-          if (risk.highRisk) entry.pendingRiskReminder = risk.reminder;
+          if (risk.highRisk) {
+            entry.pendingRiskReminder = risk.reminder;
+            const pathFile = turnPathStateFile(dataPath, conversationId);
+            await withFileLock(pathFile, async () => {
+              const disk = await readTurnPathState(pathFile);
+              await writeFileAtomic(pathFile, `${JSON.stringify({
+                at: Date.now(),
+                ...(disk?.turnId ? { turnId: disk.turnId } : {}),
+                seenPaths: disk?.seenPaths ?? [],
+                readOnlyTurn: disk?.readOnlyTurn ?? false,
+                pendingPaths: disk?.pendingPaths ?? [],
+                pendingSnippets: disk?.pendingSnippets ?? [],
+                notifiedUids: disk?.notifiedUids ?? [...entry.notifiedUids],
+                pendingRiskReminder: risk.reminder,
+              }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
+            }, { timeoutMs: 1000, staleMs: 5000 }).catch(() => {});
+          }
         } catch {
           // 风险评估失败不阻断提交流程
         }
@@ -2039,10 +2098,13 @@ export function createHookEngine(options = {}) {
                 const mergedSnippets = [...new Set([...(disk?.pendingSnippets ?? []), ...snippets])].slice(-6);
                 await writeFileAtomic(pathFile, `${JSON.stringify({
                   at: Date.now(),
+                  ...(disk?.turnId ? { turnId: disk.turnId } : {}),
+                  seenPaths: disk?.seenPaths ?? [],
                   readOnlyTurn: disk?.readOnlyTurn ?? entry.readOnlyTurn === true,
                   pendingPaths: merged,
                   pendingSnippets: mergedSnippets,
                   notifiedUids: disk?.notifiedUids ?? [...entry.notifiedUids],
+                  ...(disk?.pendingRiskReminder ? { pendingRiskReminder: disk.pendingRiskReminder } : {}),
                 }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
               }, { timeoutMs: 2000, staleMs: 5000 });
             }

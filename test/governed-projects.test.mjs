@@ -24,7 +24,7 @@ import { git, initRepo, pluginRoot, runnerPath, withTemp } from "./helpers.mjs";
 
 const execFileAsync = promisify(execFile);
 
-const FACT_DIRECTORIES = ["intents", "pitfalls", "reports", "norms"];
+const FACT_DIRECTORIES = ["intents", "pitfalls", "norms"];
 
 const dshHome = (home) => (...segments) => join(home, ...segments);
 
@@ -67,12 +67,12 @@ test("inspectCandidate reports fact source and hook state for a fresh repo", asy
 });
 
 
-test("initializeFactSource creates the four fact directories and reports ready", async () => {
+test("initializeFactSource creates the three fact directories and reports ready", async () => {
 	await withTemp("ldvh-gp.", async (base) => {
 		const root = await initRepo(base);
 		const status = await initializeFactSource(root);
 		assert.equal(status.state, "ready");
-		assert.deepEqual(FACT_DIRECTORIES, ["intents", "pitfalls", "reports", "norms"]);
+		assert.deepEqual(FACT_DIRECTORIES, ["intents", "pitfalls", "norms"]);
 		for (const name of FACT_DIRECTORIES) {
 			const stat = await lstat(join(root, "ldvh-base", name));
 			assert.ok(stat.isDirectory(), `${name} must be a directory inside ldvh-base`);
@@ -86,10 +86,10 @@ test("fact source is incomplete when a directory is missing", async () => {
 	await withTemp("ldvh-gp.", async (base) => {
 		const root = await initRepo(base);
 		await initializeFactSource(root);
-		await rm(join(root, "ldvh-base", "reports"), { recursive: true, force: true });
+		await rm(join(root, "ldvh-base", "norms"), { recursive: true, force: true });
 		const inspected = await inspectCandidate(root);
 		assert.equal(inspected.value.factSource.state, "incomplete");
-		assert.match(inspected.value.factSource.detail, /reports/);
+		assert.match(inspected.value.factSource.detail, /norms/);
 	});
 });
 

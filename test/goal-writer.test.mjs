@@ -453,7 +453,10 @@ test("goal tools: write lifecycle through the real tool handlers", async () => {
 			"schema_version: 1", "governance_instance_name: T", "product_description: T",
 			"projects:", "  - id: p", `    path: ${repo}`, "default_project_id: p", "",
 		].join("\n"));
-		const { handlers } = makeExecute({ dshHomePath: (...p) => join(home, ...p) });
+		const { handlers } = makeExecute({
+			dshHomePath: (...p) => join(home, ...p),
+			hostSeams: { requestGoalConsent: async () => ({ granted: true }) },
+		});
 		const ctx = { agent: { session: { header: { cwd: repo } } } };
 
 		const absent = await readGoalObject({ factSourceRoot: join(repo, "ldvh-base") });
@@ -485,6 +488,32 @@ test("goal tools: write lifecycle through the real tool handlers", async () => {
 			change_summary: "修订目标陈述",
 		}, signedCtx);
 		assert.equal(updated.outcome, "completed", JSON.stringify(updated.gaps));
+	});
+});
+
+test("goal tools: fail-closed when hostSeams is missing", async () => {
+	const { mkdir } = await import("node:fs/promises");
+	const { makeExecute } = await import("../lib/goal-tools.js");
+	const { initRepo, git } = await import("./helpers.mjs");
+	await withTemp("goal-tools-nogate.", async (base) => {
+		const repo = await initRepo(base, { name: "repo" });
+		await git(repo, ["commit", "-qm", "init"]);
+		await mkdir(join(repo, "ldvh-base"), { recursive: true });
+		const home = join(base, "home");
+		await mkdir(join(home, "ldvh"), { recursive: true });
+		await writeFile(join(home, "ldvh", "governed-projects.yaml"), [
+			"schema_version: 1", "governance_instance_name: T", "product_description: T",
+			"projects:", "  - id: p", `    path: ${repo}`, "default_project_id: p", "",
+		].join("\n"));
+		const { handlers } = makeExecute({ dshHomePath: (...p) => join(home, ...p) });
+		const signedCtx = { agent: { session: { header: { cwd: repo, modelName: "gemini-2.5-pro" } } } };
+		const denied = await handlers["goal-write-object"]({
+			action: "create",
+			frontmatter_draft: { title: "T", change_summary: "init" },
+			body_markdown: validBody(),
+		}, signedCtx);
+		assert.equal(denied.outcome, "unavailable");
+		assert.ok(denied.gaps.some((g) => /Human Gate unavailable/.test(g)), JSON.stringify(denied.gaps));
 	});
 });
 

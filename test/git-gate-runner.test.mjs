@@ -252,11 +252,13 @@ test("human commit without active AI session passes valid ldvh-base/ changes dir
 	});
 });
 
-test("git-prepare-commit-msg: 幂等注入署名且消费后即原子删除仓储分片", async () => {
+test("git-prepare-commit-msg: 幂等注入署名并在 commit-msg 通过后原子删除仓储分片", async () => {
 	const { readFile: rf, access } = await import("node:fs/promises");
 	const { gitSessionShardPath, resolveGitCommonDirSafe } = await import("../lib/session-signature.js");
 	await withTemp("ldvh-ggr-prepare.", async (base) => {
 		const root = await initRepo(base);
+		await writeFile(join(root, "doc with space.md"), "测试\n", "utf8");
+		await gitOk(root, ["add", "doc with space.md"]);
 		const dataDir = join(base, "data");
 		const commonDir = await resolveGitCommonDirSafe(root);
 		const shard = gitSessionShardPath({ gitCommonDir: commonDir, dataRoot: dataDir });
@@ -284,7 +286,24 @@ test("git-prepare-commit-msg: 幂等注入署名且消费后即原子删除仓�
 		const updated = await rf(messageFile, "utf8");
 		assert.match(updated, /LDVH-Provider: antigravity/);
 		assert.match(updated, /LDVH-Model: gemini-4-hydrogen/);
-		await assert.rejects(access(shard), "分片文件在消费后必须立即被原子删除");
+		await access(shard);
+
+		const commitMsgRes = await runNode(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }), { env });
+		assert.equal(commitMsgRes.code, 0, commitMsgRes.stderr);
+		await assert.rejects(access(shard), "分片文件在 commit-msg 通过后必须被原子删除");
+	});
+});
+
+test("commit-msg 正确处理包含空格的暂存文件路径", async () => {
+	await withTemp("ldvh-ggr-space.", async (base) => {
+		const root = await initGovernedRepo(base);
+		await mkdir(join(root, "src docs"), { recursive: true });
+		await writeFile(join(root, "src docs", "my spec note.md"), "# 笔记\n", "utf8");
+		await gitOk(root, ["add", "src docs/my spec note.md"]);
+		const messageFile = join(root, "msg.txt");
+		await writeFile(messageFile, "docs: 更新含空格路径文档\n", "utf8");
+		const result = await runNode(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }), { env: gateEnv() });
+		assert.equal(result.code, 0, result.stderr);
 	});
 });
 

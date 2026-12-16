@@ -8,7 +8,7 @@ description: 将 Git 仓库接入 LDVH 管辖、初始化目标锚点或执行�
 ## 1. 新仓库接入
 
 1. 先在正文呈报仓库路径、拟定项目 `id` 与接入目的。
-2. 调用 `ldvh_project_admin(action="register", id, path)` 完成管辖登记与 Git Hook（`prepare-commit-msg` / `pre-commit` / `commit-msg`）安装；Antigravity / DSH 触发标准 2 选项确认弹窗，Codex 在对话确认后传 `human_confirmed=true`。
+2. 调用 `ldvh_project_admin(action="register", id, path)` 完成管辖登记与 Git Hook（`prepare-commit-msg` / `pre-commit` / `commit-msg`）安装；Antigravity 触发标准 2 选项确认弹窗，无弹窗侧边会话在获用户明确同意后传 `human_confirmed=true`。
 3. 登记完成后调用 `ldvh_goal_write(action="create", ...)` 建立一句话高价值项目 Goal（同样过 Human Gate），后续通过 `ldvh_norm_write` 沉淀长期项目红线（可绑定 `paths:`）。
 
 ## 2. 从旧版 LDVH 仓平滑迁移
