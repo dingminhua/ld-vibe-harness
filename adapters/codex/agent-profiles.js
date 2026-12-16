@@ -1,7 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
-import { CODEX_LDVH_AGENTS } from "../../lib/codex-agent-roles.js";
+import { CODEX_LDVH_AGENTS, CODEX_REVIEWER_AGENT } from "../../lib/codex-agent-roles.js";
 import { writeFileAtomic } from "../../lib/atomic-write.js";
 import { pathKind } from "../_fs.js";
 
@@ -24,13 +24,16 @@ export async function prepareAgentProfiles(repoRoot, home) {
       throw new Error("Existing Codex agent profile is not managed by LDVH: " + target);
     }
     const instructions = markdown.slice(header[0].length).trim();
-    const text = [
+    const lines = [
       COMMENT,
       "name = " + JSON.stringify(name),
       "description = " + JSON.stringify(metadata.description),
-      "developer_instructions = " + JSON.stringify(instructions),
-      "",
-    ].join("\n");
+    ];
+    if (name === CODEX_REVIEWER_AGENT) {
+      lines.push("sandbox_mode = " + JSON.stringify("read-only"));
+    }
+    lines.push("developer_instructions = " + JSON.stringify(instructions), "");
+    const text = lines.join("\n");
     profiles.push({ name, target, text, changed: text !== previous });
   }
   return profiles;

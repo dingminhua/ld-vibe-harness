@@ -86,6 +86,7 @@ test("hooks.json 合法且全部脚本与子代理文件真实存在", async () 
   }
   for (const agentFile of [
     "ldvh-experience-recorder.md",
+    "ldvh-reviewer.md",
   ]) {
     await access(join(REPO_ROOT, "agents", agentFile));
   }
@@ -468,7 +469,18 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         },
         env,
       );
-      assert.equal(childArmedUpdate.decision, "deny");
+      assert.equal(childArmedUpdate.decision, "allow");
+
+      const childArmedDiscard = await runHookScript(
+        "hooks/pre-tool-use.mjs",
+        {
+          conversationId: "child-armed",
+          cwd: governedDir,
+          toolCall: { name: "ldvh_pitfall_write", args: { action: "update", frontmatter_after: { status: "discarded" } } },
+        },
+        env,
+      );
+      assert.equal(childArmedDiscard.decision, "deny");
 
       const childArmDelegate = await runHookScript(
         "hooks/pre-tool-use.mjs",
@@ -1499,7 +1511,7 @@ test("子代理冷启动持久化与 experienceArming 跨进程重载：识别�
       toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-experience-recorder" } },
     });
 
-    // 3) 换全新冷启动 Hook 引擎校验子代理调用：create 放行，update 与 intent_write 被拦截
+    // 3) 换全新冷启动 Hook 引擎校验子代理调用：create/update 放行，discarded 与 intent_write 被拦截
     const coldEngine = createHookEngine({ dataPath });
     const allowPitfallCreate = await coldEngine.handlePreToolUse({
       conversationId: childConv,
@@ -1509,12 +1521,19 @@ test("子代理冷启动持久化与 experienceArming 跨进程重载：识别�
     assert.equal(allowPitfallCreate.decision, "allow", JSON.stringify(allowPitfallCreate));
     assert.equal(allowPitfallCreate.overwrite._ldvh_context.isSubagent, true);
 
-    const denyPitfallUpdate = await coldEngine.handlePreToolUse({
+    const allowPitfallUpdate = await coldEngine.handlePreToolUse({
       conversationId: childConv,
       cwd: governedDir,
-      toolCall: { name: "ldvh_pitfall_write", args: { action: "update", object_uid: "11111111-1111-4111-8111-111111111111" } },
+      toolCall: { name: "ldvh_pitfall_write", args: { action: "update", object_uid: "11111111-1111-4111-8111-111111111111", frontmatter_after: { paths: ["src/a.js"] } } },
     });
-    assert.equal(denyPitfallUpdate.decision, "deny");
+    assert.equal(allowPitfallUpdate.decision, "allow");
+
+    const denyPitfallDiscard = await coldEngine.handlePreToolUse({
+      conversationId: childConv,
+      cwd: governedDir,
+      toolCall: { name: "ldvh_pitfall_write", args: { action: "update", object_uid: "11111111-1111-4111-8111-111111111111", frontmatter_after: { status: "discarded" } } },
+    });
+    assert.equal(denyPitfallDiscard.decision, "deny");
 
     const denyIntentCreate = await coldEngine.handlePreToolUse({
       conversationId: childConv,
@@ -1522,6 +1541,54 @@ test("子代理冷启动持久化与 experienceArming 跨进程重载：识别�
       toolCall: { name: "ldvh_intent_write", args: { action: "create", frontmatter_draft: { title: "越权创建" } } },
     });
     assert.equal(denyIntentCreate.decision, "deny");
+
+    // 4) 注册 ldvh-reviewer 子代理：严禁 write_file、run_command 与写入型 ldvh 工具，允许只读 ldvh_git_diff_read
+    const reviewerConv = "conv-reviewer-cold";
+    await coldEngine.handlePreToolUse({
+      conversationId: parentConv,
+      cwd: governedDir,
+      transcriptPath,
+      toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-reviewer" } },
+    });
+    await writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 30, type: "PLANNER_RESPONSE", status: "DONE" }),
+        JSON.stringify({ step_index: 31, type: "GENERIC", status: "DONE", content: JSON.stringify({ conversationId: reviewerConv }) }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    await engine.handlePostToolUse({
+      conversationId: parentConv,
+      cwd: governedDir,
+      transcriptPath,
+      toolCall: { name: "invoke_subagent", args: { TypeName: "ldvh-reviewer" } },
+    });
+    const revEngine = createHookEngine({ dataPath });
+    const revWriteFile = await revEngine.handlePreToolUse({
+      conversationId: reviewerConv,
+      cwd: governedDir,
+      toolCall: { name: "write_file", args: { Path: "a.txt", Content: "x" } },
+    });
+    assert.equal(revWriteFile.decision, "deny");
+    const revShell = await revEngine.handlePreToolUse({
+      conversationId: reviewerConv,
+      cwd: governedDir,
+      toolCall: { name: "run_command", args: { CommandLine: "echo hi" } },
+    });
+    assert.equal(revShell.decision, "deny");
+    const revLdvhWrite = await revEngine.handlePreToolUse({
+      conversationId: reviewerConv,
+      cwd: governedDir,
+      toolCall: { name: "ldvh_pitfall_write", args: { action: "create" } },
+    });
+    assert.equal(revLdvhWrite.decision, "deny");
+    const revGitRead = await revEngine.handlePreToolUse({
+      conversationId: reviewerConv,
+      cwd: governedDir,
+      toolCall: { name: "ldvh_git_diff_read", args: { mode: "status" } },
+    });
+    assert.equal(revGitRead.decision, "allow");
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }

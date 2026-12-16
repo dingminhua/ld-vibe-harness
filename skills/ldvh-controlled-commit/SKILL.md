@@ -1,44 +1,28 @@
 ---
 name: ldvh-controlled-commit
-description: 在受 LDVH 管辖的仓库中执行受控提交：先机械预检候选提交信息与暂存区，再按中文关键变更与会话签名格式提交。用户要提交代码、写提交说明、或提交被 Git Gate 拦截时使用。
+description: 在受 LDVH 管辖的仓库中执行受控提交。Hook 自动注入 AI 署名且日常代码提交免去逐文件点名；涉及 ldvh-base/ 时守好载体完整性。
 ---
 
-# LDVH 受控提交
+# LDVH 受控提交指南
 
-受管辖仓库中，触及 `ldvh-base/` 或 `specs/` 的 `git commit` 会被 Git Gate（`commit-msg` / `pre-commit`）强制拦截校验；纯代码提交与 `git merge` 按规则作为普通提交放行，以免阻碍人工手工提交。**但只要是由 AI 发起的提交（无论是否触及 `ldvh-base/`），都应统一查询 `ldvh_session_signature` 并按下方格式附上中文关键变更与 `LDVH-Provider` / `LDVH-Model` 签名，确保全量可追溯。**
+## 默认无感提交流程
 
-## 提交信息格式
+1. 正常使用 `git add ...` 暂存要提交的改动。
+2. 直接使用清晰的中文标题与要点执行 `git commit -m "..."`（或多行 `-F` 文件）：
+   - 当存在活跃 AI 会话（Antigravity / Codex / DSH）时，Git `prepare-commit-msg` Hook 会自动通过 `git interpret-trailers` 注入权威 `LDVH-Provider` / `LDVH-Model` 署名，并在提交消费后自动销毁对应仓库临时分片。
+   - **不再强制**调用专门工具查签名，也**不再强制**逐行罗列每个暂存文件路径（K1 已废除）。
+   - 若正在对接尚未升级的旧版宿主机 Git Gate，可通过内置/宿主流程补充对应签名；否则直接正常提交即可。
 
-```text
-<type>(<scope>): <中文描述>
+## 涉及高风险更改时的静默复核
 
-关键变更:
-- <与本次改动路径/事项一一对应的要点>
-- <第二条>
+当改动涉及鉴权、资金、数据库迁移、权限、核心钩子/门禁或大量源码时，建议先在后台派发只读代理 `ldvh-reviewer`（配合 `ldvh_git_diff_read`）做一轮静默对抗复核：
+- 有明确 `Critical / Important` 实证缺陷则修复后再提交；
+- 若反馈 `LGTM`，零打扰直接推进提交。
 
-LDVH-Provider: <当前会话的 provider>
-LDVH-Model: <当前会话的模型名>
-```
+## 涉及 `ldvh-base/` 的红线（`commit-msg` 门禁）
 
-- `type` 取常规提交类型（feat、fix、docs、refactor、test、chore 等）。
-- 标题描述必须含中文；技术标识符可保留原文。
-- `关键变更:` 恰好一节，至少一条，且每条要能对应到暂存区里真实变更的路径或事项（既不虚报也不遗漏）。
-- `LDVH-Provider` / `LDVH-Model` 必须与当前会话的真实路由一致，不得编造。
-
-## 步骤
-
-1. `git status` / `git diff --cached` 确认暂存区正是要提交的内容。
-2. 调用 `ldvh_session_signature` 读取当前会话权威的 `provider` 与 `model`（切勿凭印象猜测或沿用旧会话模型名）。
-3. 起草包含中文标题、`关键变更:` 以及 `LDVH-Provider` / `LDVH-Model` 的提交信息；涉及 `ldvh-base/` 或 `specs/` 时，调用 `ldvh_precheck_git_commit`（参数 `message`）预检（纯业务代码提交未触发受控预检时，也应保留完整的中文关键变更与 `LDVH-Provider` / `LDVH-Model` trailer）。
-4. 看 `mechanical_outcome`：
-   - `passed`：可以提交，并记下返回的 `snapshot_identity`。
-   - `failed`：按 `issues` 逐条修正后重新预检，不要绕过。
-   - `unverifiable`：通常是会话签名无法追溯，如实报告，不要手填一个“看起来对”的签名。
-5. 用预检通过的原文执行 `git commit`。
-6. 提交时 Git Gate 的 stderr 会打印 `snapshot_identity`，与预检结果一致即说明预检与实际提交对应同一份内容。
-
-## 纪律
-
-- 不用 `--no-verify` 绕过 Git Gate。
-- 提交只包含本次任务相关文件；触及 `ldvh-base/` 载体的提交会触发更严格的校验。
-- 预检通过不等于 Human 授权，也不等于工作已完成；是否推送由 Human 决定。
+只有本次提交暂存了 `ldvh-base/` 下的文件时，`commit-msg` 才会做严格校验：
+1. YAML frontmatter 与 `object_uid`（且与文件名一致）必须可解析且无重名；
+2. 活跃 Norm 的 `direction_key` 全仓唯一；
+3. 活跃 AI 会话发起的修改必须带有权威 `LDVH-Provider` / `LDVH-Model` 署名（人类手工终端提交自动放行）。
+4. Intent 仅声明 `paths:` 软线索时，无论对应文件是否存在或是否已改，永不阻断提交。

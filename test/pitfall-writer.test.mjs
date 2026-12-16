@@ -180,11 +180,18 @@ test("create: unknown frontmatter field rejected (25 §8 closed set)", async () 
   });
 });
 
-test("create: title longer than 30 chars rejected (25 §8 title ≤ 30 字)", async () => {
+test("create: title longer than 50 chars rejected (title ≤ 50 字)", async () => {
   await withTemp("pitfall-writer.", async (root) => {
+    const ok50 = await createPitfallObject({
+      factSourceRoot: root,
+      frontmatterDraft: { ...validFrontmatterDraft(), title: "长".repeat(50) },
+      bodyMarkdown: validBodyMarkdown(),
+      sessionSignature: TEST_SIGNATURE,
+    });
+    assert.ok(ok50.ok, JSON.stringify(ok50.error));
     const result = await createPitfallObject({
       factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), title: "长".repeat(31) },
+      frontmatterDraft: { ...validFrontmatterDraft(), title: "长".repeat(51) },
       bodyMarkdown: validBodyMarkdown(),
       sessionSignature: TEST_SIGNATURE,
     });
@@ -193,23 +200,36 @@ test("create: title longer than 30 chars rejected (25 §8 title ≤ 30 字)", as
   });
 });
 
-test("create: missing or empty scope rejected (25 §8 required)", async () => {
-  for (const variant of ["missing", "empty"]) {
-    await withTemp("pitfall-writer.", async (root) => {
-      const draft = validFrontmatterDraft();
-      const mutated = { ...draft };
-      if (variant === "missing") delete mutated.scope;
-      else mutated.scope = "";
-      const result = await createPitfallObject({
-        factSourceRoot: root,
-        frontmatterDraft: mutated,
-        bodyMarkdown: validBodyMarkdown({ ...draft, scope: mutated.scope || "占位" }),
-        sessionSignature: TEST_SIGNATURE,
-      });
-      assert.ok(!result.ok, `${variant} scope should reject`);
-      assert.equal(result.error.code, "pitfall/frontmatter_invalid");
+test("create: missing scope succeeds (3-section lightweight Pitfall), while explicit empty scope is rejected", async () => {
+  await withTemp("pitfall-writer.", async (root) => {
+    const draft = validFrontmatterDraft();
+    delete draft.scope;
+    const threeSectionBody = [
+      "## 根因\n参数配置缺省时回退路径错误。",
+      "## 规避\n显式传入目标工作路径并补全测试。",
+      "## 影响范围\n适用于本地初始化脚本（lib/pitfall-writer.js）。",
+    ].join("\n\n");
+    const okResult = await createPitfallObject({
+      factSourceRoot: root,
+      frontmatterDraft: { ...draft, paths: ["lib/pitfall-writer.js"], symbols: ["createPitfallObject"] },
+      bodyMarkdown: threeSectionBody,
+      sessionSignature: TEST_SIGNATURE,
     });
-  }
+    assert.ok(okResult.ok, `missing scope should succeed: ${JSON.stringify(okResult.error)}`);
+    const read = await readPitfallObject({ factSourceRoot: root, objectUid: okResult.value.object_uid });
+    assert.equal(read.ok, true);
+    assert.deepEqual(read.value.frontmatter.paths, ["lib/pitfall-writer.js"]);
+    assert.deepEqual(read.value.frontmatter.symbols, ["createPitfallObject"]);
+
+    const emptyResult = await createPitfallObject({
+      factSourceRoot: root,
+      frontmatterDraft: { ...draft, scope: "" },
+      bodyMarkdown: threeSectionBody,
+      sessionSignature: TEST_SIGNATURE,
+    });
+    assert.ok(!emptyResult.ok, "empty scope string should reject");
+    assert.equal(emptyResult.error.code, "pitfall/frontmatter_invalid");
+  });
 });
 
 test("create: trigger_signal empty string rejected (03 §6.1 conditional field fabrication)", async () => {
@@ -291,15 +311,14 @@ test("create: empty H2 section rejected (25 §8 body must carry content)", async
   });
 });
 
-test("create: urls non-empty but body lacks 证据 section rejected (25 §8 条件出现)", async () => {
+test("create: urls non-empty works without forcing legacy 证据 H2 section", async () => {
   await withTemp("pitfall-writer.", async (root) => {
     const draft = validFrontmatterDraft({
       urls: [{ ref: "https://example.com/evidence", title: "证据来源" }],
     });
     const bodyWithoutEvidence = validBodyMarkdown(draft).split("\n\n## 证据")[0];
-    const result = await createPitfallObject({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: bodyWithoutEvidence , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "pitfall/body_invalid");
+    const result = await createPitfallObject({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: bodyWithoutEvidence, sessionSignature: TEST_SIGNATURE });
+    assert.ok(result.ok, JSON.stringify(result.error));
   });
 });
 

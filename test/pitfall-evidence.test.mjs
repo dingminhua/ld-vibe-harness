@@ -137,11 +137,30 @@ test("the Pitfall receipt hands reproduction evidence to the recorder under the 
     assert.match(sibling.envelope.gaps[0], /child_not_armed/);
     const crossedProject = await write.execute(CREATE, caller(otherProject, "fixture-child", "fixture-parent"));
     assert.match(crossedProject.envelope.gaps[0], /project_mismatch/);
-    const update = await write.execute({ action: "update" }, child);
-    assert.match(update.envelope.gaps[0], /delegated_caller_may_only_create/);
+    const forbidDiscard = await write.execute({
+      action: "update",
+      object_uid: "11111111-1111-4111-8111-111111111111",
+      expected_fingerprint: "fp",
+      frontmatter_after: { status: "discarded", disposition: "尝试绕过废止" },
+      change_summary: "试图废止",
+    }, child);
+    assert.match(forbidDiscard.envelope.gaps[0], /delegated_caller_may_not_discard/);
     const created = await write.execute(CREATE, child);
     assert.equal(created.envelope.outcome, "completed", JSON.stringify(created.envelope.gaps));
     assert.equal(created.envelope.result.read_back.ok, true);
+    // 配额默认 max_writes=2：允许同子代理在一次任务中再做 1 次 update，第 3 次将被拒绝
+    const updatedByChild = await write.execute({
+      action: "update",
+      object_uid: created.envelope.result.object_uid,
+      expected_fingerprint: created.envelope.result.fingerprint,
+      frontmatter_after: { paths: ["fixtures/cache-config.test.js"] },
+      body_markdown_after: CREATE.body_markdown,
+      change_summary: "补全路径元数据",
+    }, child);
+    assert.equal(updatedByChild.envelope.outcome, "completed", JSON.stringify(updatedByChild.envelope.gaps));
+    const thirdWrite = await write.execute(CREATE, child);
+    assert.equal(thirdWrite.envelope.outcome, "rejected");
+    assert.match(thirdWrite.envelope.gaps[0], /write_quota_exceeded/);
 
     const legacy = await arm.execute({ purpose: "旧式交接只传用途" }, root);
     assert.equal(legacy.envelope.outcome, "completed");

@@ -41,6 +41,9 @@ const FINGERPRINT_FILES = [
   "lib/semver-util.js",
   "lib/shared-git-gate-runtime.js",
   "lib/source-recall.js",
+  "lib/pitfall-stats.js",
+  "lib/review-risk.js",
+  "lib/intent-inbox.js",
 ];
 
 /**

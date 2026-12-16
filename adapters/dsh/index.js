@@ -9,7 +9,9 @@ import { repairHooksOnStartup } from "../../lib/hook-repair.js";
 import { createProxyHandler, createSpaHandler, createWebApiProcess } from "../../lib/web-mount.js";
 import { resolveGovernanceScope } from "../../lib/governance-scope.js";
 import { createSessionScopes } from "../../lib/session-scopes.js";
-import { createAssembleHandler } from "../../lib/guidance.js";
+import { createAssembleHandler, createPreStepHandler, extractPathsAndSnippetsFromMessages } from "../../lib/guidance.js";
+import { buildNormDirectoryForRoot, normDirectoryDigest, NORM_DIRECTORY_BUDGET_CHARS } from "../../lib/norm-directory.js";
+import { recallByFilePaths } from "../../lib/source-recall.js";
 import { appendGateEvent, toolEventReferences } from "../../lib/gate-events.js";
 import { setActiveHost } from "../../lib/session-signature.js";
 
@@ -192,6 +194,47 @@ export function apply(ctx, config = {}) {
           if (typeof sessionId === "string" && sessionId.length > 0) sessionScopes.set(sessionId, scope);
         },
       })));
+    }
+    const stepService = ctx.get?.("step") ?? ctx.step;
+    if (typeof stepService?.register === "function") {
+      disposers.push(stepService.register((agent) => {
+        const notifiedUids = new Set();
+        return createPreStepHandler(agent, {
+          isGoverned: () => {
+            const sessionId = agent?.session?.header?.id ?? agent?.id;
+            const known = sessionId ? sessionScopes.get(sessionId) : null;
+            return known?.state === "governed";
+          },
+          normDirectoryRow: async () => {
+            const cwd = agent?.session?.header?.cwd;
+            if (!cwd) return null;
+            const scope = await resolveGovernanceScope(dataPath, cwd);
+            if (scope.state !== "governed" || !scope.project?.path) return null;
+            const dir = await buildNormDirectoryForRoot({ root: scope.project.path, budgetChars: NORM_DIRECTORY_BUDGET_CHARS });
+            return dir?.text ? { inject: true, digest: normDirectoryDigest(dir.text), text: dir.text } : null;
+          },
+          pathRecallRow: async ({ step, messages }) => {
+            if (step < 1) return null;
+            const cwd = agent?.session?.header?.cwd;
+            if (!cwd) return null;
+            const scope = await resolveGovernanceScope(dataPath, cwd);
+            if (scope.state !== "governed" || !scope.project?.path) return null;
+            const { paths, snippets } = extractPathsAndSnippetsFromMessages(messages);
+            if (paths.length === 0 && snippets.length === 0) return null;
+            const hit = await recallByFilePaths({
+              root: scope.project.path,
+              paths,
+              contentSnippets: snippets,
+              excludeUids: [...notifiedUids],
+              includeIntents: true,
+              statsCtx: scope.project?.id ? { dataPath, projectId: scope.project.id } : null,
+            });
+            if (!hit?.text) return null;
+            for (const uid of hit.matchedUids ?? []) notifiedUids.add(uid);
+            return { inject: true, text: hit.text };
+          },
+        });
+      }));
     }
   } catch {
     // 宿主未提供 systemPrompt 扩展时安全降级

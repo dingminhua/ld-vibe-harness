@@ -19,8 +19,10 @@ import { resolveObjectUidArg } from "../lib/object-reference.js";
 import { withFileLock, writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { isProhibitedPitfallCreateAsk, PITFALL_CREATE_ASK_DENIAL_REASON } from "../lib/ask-text-guard.js";
-import { readIntentObject } from "../lib/intent-writer.js";
-import { readNormObject } from "../lib/norm-writer.js";
+import { readIntentObject, listIntentObjects, isTerminalIntentStatus } from "../lib/intent-writer.js";
+import { listInboxDrafts, getInboxDraft } from "../lib/intent-inbox.js";
+import { readNormObject, isPathsOnlyNormUpdate } from "../lib/norm-writer.js";
+import { assessCommitRisk } from "../lib/review-risk.js";
 import { repoHashForGitCommonDir, resolveGitCommonDirSafe } from "../lib/session-signature.js";
 
 const execFileAsync = promisify(execFile);
@@ -199,6 +201,48 @@ function isWriteShapedLdvhTool(ldvhName) {
   return ldvhName.endsWith("_write");
 }
 
+const WRITE_FILE_TOOLS = new Set([
+  "write_file",
+  "edit_file",
+  "write_to_file",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "apply_patch",
+]);
+
+function extractWriteToolPath(rawName, args) {
+  if (!args || typeof args !== "object") return "";
+  const direct = args.Path ?? args.path ?? args.TargetFile ?? args.target_file;
+  if (typeof direct === "string" && direct.trim()) return direct.trim();
+  if (rawName === "apply_patch" && typeof args.patch === "string") {
+    const m = args.patch.match(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/m);
+    if (m) return m[1].trim();
+  }
+  return "";
+}
+
+function extractWriteToolSnippets(rawName, args) {
+  if (!args || typeof args !== "object") return [];
+  const snippets = [];
+  for (const key of ["Content", "content", "CodeContent", "Replacement", "ReplacementContent"]) {
+    if (typeof args[key] === "string" && args[key].trim()) {
+      snippets.push(args[key].slice(0, 2000));
+    }
+  }
+  if (Array.isArray(args.ReplacementChunks)) {
+    for (const chunk of args.ReplacementChunks.slice(0, 6)) {
+      if (typeof chunk?.ReplacementContent === "string" && chunk.ReplacementContent.trim()) {
+        snippets.push(chunk.ReplacementContent.slice(0, 2000));
+      }
+    }
+  }
+  if (rawName === "apply_patch" && typeof args.patch === "string") {
+    const added = args.patch.split(/\r?\n/).filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)).join("\n").trim();
+    if (added) snippets.push(added.slice(0, 2000));
+  }
+  return snippets.slice(0, 6);
+}
+
 function isHumanGateAction(ldvhName, args) {
   if (ldvhName === "ldvh_project_admin") {
     const verb = args?.action === "unregister" ? "取消管辖项目" : "登记管辖项目";
@@ -212,8 +256,11 @@ function isHumanGateAction(ldvhName, args) {
     if (args?.action === "create") {
       return { gated: true, label: `创建 Intent「${args?.frontmatter_draft?.title ?? ""}」` };
     }
+    if (args?.action === "promote") {
+      return { gated: true, label: `认领草稿创建 Intent「${args?.frontmatter_draft?.title ?? args?.draft_id ?? ""}」` };
+    }
     const nextStatus = args?.frontmatter_after?.status;
-    if (args?.action === "update" && (nextStatus === "implemented" || nextStatus === "discarded" || nextStatus === "done" || nextStatus === "dropped")) {
+    if (args?.action === "update" && isTerminalIntentStatus(nextStatus)) {
       return { gated: true, label: `将 Intent 转入终态 ${nextStatus}` };
     }
   }
@@ -221,8 +268,11 @@ function isHumanGateAction(ldvhName, args) {
     if (args?.action === "create") {
       return { gated: true, label: `创建 Norm「${args?.frontmatter_draft?.title ?? ""}」` };
     }
-    if (args?.action === "update" && args?.frontmatter_after?.status === "retired") {
-      return { gated: true, label: "将 Norm 转入终态 retired" };
+    if (args?.action === "update") {
+      if (args?.frontmatter_after?.status === "retired") {
+        return { gated: true, label: "将 Norm 转入终态 retired" };
+      }
+      return { gated: true, label: "修订 Norm" };
     }
   }
   return { gated: false, label: "" };
@@ -261,7 +311,7 @@ function clipText(value, max = 120) {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId } = {}) {
+async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId, dataPath } = {}) {
   const quick = isHumanGateAction(ldvhName, args);
   if (!quick.gated) return { gated: false };
 
@@ -294,13 +344,21 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
     label = `${actionLabel}：${title}`;
     question = `LDVH Human Gate - 是否${actionLabel}：${title}？`;
   } else if (ldvhName === "ldvh_intent_write") {
-    action = args?.action === "create" ? "create" : "update";
-    if (action === "create") {
-      const draftTitle = typeof args?.frontmatter_draft?.title === "string" ? args.frontmatter_draft.title.trim() : "";
+    action = args?.action === "promote" ? "create" : (args?.action === "create" ? "create" : "update");
+    if (args?.action === "create" || args?.action === "promote") {
+      let draftTitle = typeof args?.frontmatter_draft?.title === "string" ? args.frontmatter_draft.title.trim() : "";
+      if (!draftTitle && args?.action === "promote" && typeof args?.draft_id === "string" && projectId) {
+        try {
+          const draft = await getInboxDraft({ dataPath, projectId, draftId: args.draft_id });
+          if (draft?.title) draftTitle = draft.title.trim();
+        } catch {
+          // 读取草稿标题失败不影响回落
+        }
+      }
       title = draftTitle || "(未填标题)";
       targetKey = title;
-      label = `创建 Intent：${title}`;
-      question = `LDVH Human Gate - 是否创建 Intent：${title}？`;
+      label = `${args?.action === "promote" ? "认领草稿创建" : "创建"} Intent：${title}`;
+      question = `LDVH Human Gate - 是否${args?.action === "promote" ? "认领草稿创建" : "创建"} Intent：${title}？`;
     } else {
       nextStatus = String(args?.frontmatter_after?.status ?? "");
       const rawIntentUid = resolveObjectUidArg(args);
@@ -327,7 +385,8 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       }
       title = resolvedTitle || resolvedUid || "(未知 Intent)";
       targetKey = resolvedUid || title;
-      const verb = nextStatus === "implemented" ? "落实" : "废弃";
+      const isDone = nextStatus === "done" || nextStatus === "implemented";
+      const verb = isDone ? "落实" : "废弃";
       const reasonText = clipText(args?.frontmatter_after?.disposition || args?.change_summary, 100);
       label = `${verb} Intent：${title}${reasonText ? `（理由：${reasonText}）` : ""}`;
       question = `LDVH Human Gate - 是否${verb} Intent：${title}？${reasonText ? `（理由：${reasonText}）` : ""}`;
@@ -342,10 +401,12 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       label = `创建 Norm：${title}${dirKey ? `（方向键：${dirKey}）` : ""}`;
       question = `LDVH Human Gate - 是否创建 Norm：${title}${dirKey ? `（方向键：${dirKey}）` : ""}？`;
     } else {
-      nextStatus = "retired";
+      const isRetire = args?.frontmatter_after?.status === "retired";
+      nextStatus = isRetire ? "retired" : "active";
       const rawNormUid = resolveObjectUidArg(args);
       let resolvedUid = typeof rawNormUid === "string" ? rawNormUid.trim() : "";
       let resolvedTitle = typeof args?.frontmatter_after?.title === "string" ? args.frontmatter_after.title.trim() : "";
+      let pathsOnly = false;
       if (factSourceRoot && resolvedUid) {
         try {
           const readRes = await readNormObject({
@@ -360,16 +421,29 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
                 ? readRes.value.frontmatter.title.trim()
                 : "";
             }
+            if (!isRetire && isPathsOnlyNormUpdate({
+              currentFrontmatter: readRes.value.frontmatter,
+              currentBody: readRes.value.body,
+              nextFrontmatter: args?.frontmatter_after,
+              nextBody: args?.body_markdown_after,
+              frontmatterRemovals: args?.frontmatter_removals,
+            })) {
+              pathsOnly = true;
+            }
           }
         } catch {
-          // 读取失败时回退到 UID
+          // 读取失败时回退到门禁拦阻（fail-closed）
         }
+      }
+      if (pathsOnly) {
+        return { gated: false, ldvhName, action, title: resolvedTitle, label: "", question: "", options: [], fingerprint: null };
       }
       title = resolvedTitle || resolvedUid || "(未知 Norm)";
       targetKey = resolvedUid || title;
       const reasonText = clipText(args?.frontmatter_after?.retirement_reason || args?.change_summary, 100);
-      label = `退役 Norm：${title}${reasonText ? `（理由：${reasonText}）` : ""}`;
-      question = `LDVH Human Gate - 是否退役 Norm：${title}？${reasonText ? `（理由：${reasonText}）` : ""}`;
+      const verb = isRetire ? "退役" : "修订";
+      label = `${verb} Norm：${title}${reasonText ? `（理由：${reasonText}）` : ""}`;
+      question = `LDVH Human Gate - 是否${verb} Norm：${title}？${reasonText ? `（理由：${reasonText}）` : ""}`;
     }
   }
 
@@ -480,6 +554,7 @@ async function readTurnPathState(file) {
       turnId: parsed.turnId,
       readOnlyTurn: parsed.readOnlyTurn === true,
       pendingPaths: Array.isArray(parsed.pendingPaths) ? parsed.pendingPaths.filter((p) => typeof p === "string") : [],
+      pendingSnippets: Array.isArray(parsed.pendingSnippets) ? parsed.pendingSnippets.filter((s) => typeof s === "string") : [],
       seenPaths: Array.isArray(parsed.seenPaths) ? parsed.seenPaths.filter((p) => typeof p === "string") : [],
       notifiedUids: Array.isArray(parsed.notifiedUids) ? parsed.notifiedUids.filter((u) => typeof u === "string") : [],
     };
@@ -878,6 +953,7 @@ export function createHookEngine(options = {}) {
         injectedInputs: new Set(),
         editedFiles: new Set(),
         pendingPaths: new Set(),
+        pendingSnippets: [],
         notifiedUids: new Set(),
         sessionNotifiedUids: new Set(),
         goalInjected: false,
@@ -886,6 +962,8 @@ export function createHookEngine(options = {}) {
         errorSignals: 0,
         hadFailureThenEdit: false,
         calledExperienceAction: false,
+        calledReviewerAction: false,
+        pendingRiskReminder: "",
         stopGuardTriggered: false,
       };
       state.turnCache.set(key, entry);
@@ -896,11 +974,14 @@ export function createHookEngine(options = {}) {
   function resetTurnSignals(entry) {
     entry.editedFiles = new Set();
     entry.pendingPaths = new Set();
+    entry.pendingSnippets = [];
     entry.notifiedUids = new Set();
     entry.readOnlyTurn = false;
     entry.errorSignals = 0;
     entry.hadFailureThenEdit = false;
     entry.calledExperienceAction = false;
+    entry.calledReviewerAction = false;
+    entry.pendingRiskReminder = "";
     entry.stopGuardTriggered = false;
   }
 
@@ -1114,23 +1195,27 @@ export function createHookEngine(options = {}) {
     if (trimmedInput.length === 0 || entry.lastUserInput === lastUserInput || persistedDuplicate) {
       const pathFile = turnPathStateFile(dataPath, conversationId);
       let consumedPaths = [...entry.pendingPaths];
+      let consumedSnippets = [...(entry.pendingSnippets ?? [])];
       const notifiedSet = new Set([...entry.notifiedUids, ...sessionNotifiedUids]);
       let isReadOnlyTurn = entry.readOnlyTurn === true;
       entry.pendingPaths.clear();
+      entry.pendingSnippets = [];
       try {
         await withFileLock(pathFile, async () => {
           const disk = await readTurnPathState(pathFile);
           if (disk) {
             if (disk.readOnlyTurn === true) isReadOnlyTurn = true;
             for (const p of disk.pendingPaths) consumedPaths.push(p);
+            for (const s of disk.pendingSnippets ?? []) consumedSnippets.push(s);
             for (const u of disk.notifiedUids) notifiedSet.add(u);
-            if (disk.pendingPaths.length > 0) {
+            if (disk.pendingPaths.length > 0 || (disk.pendingSnippets?.length ?? 0) > 0) {
               await writeFileAtomic(pathFile, `${JSON.stringify({
                 at: Date.now(),
                 ...(disk.turnId ? { turnId: disk.turnId } : {}),
                 seenPaths: disk.seenPaths ?? [],
                 readOnlyTurn: isReadOnlyTurn,
                 pendingPaths: [],
+                pendingSnippets: [],
                 notifiedUids: [...notifiedSet],
               }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
             }
@@ -1140,12 +1225,16 @@ export function createHookEngine(options = {}) {
         // 读/消费路径状态失败按 fail-open 放行
       }
       consumedPaths = [...new Set(consumedPaths)];
-      if (!isReadOnlyTurn && consumedPaths.length > 0 && scope.project?.path) {
+      consumedSnippets = [...new Set(consumedSnippets)].slice(-6);
+      if (!isReadOnlyTurn && (consumedPaths.length > 0 || consumedSnippets.length > 0) && scope.project?.path) {
         try {
           const pathRecall = await recallByFilePaths({
             root: scope.project.path,
             paths: consumedPaths,
+            contentSnippets: consumedSnippets,
             excludeUids: [...notifiedSet],
+            includeIntents: true,
+            statsCtx: scope.project?.id ? { dataPath, projectId: scope.project.id } : null,
           });
           if (pathRecall?.text) {
             for (const uid of pathRecall.matchedUids ?? []) {
@@ -1252,6 +1341,8 @@ export function createHookEngine(options = {}) {
           root: scope.project.path,
           paths: [...contextPathSet],
           excludeUids: [...sessionNotifiedUids],
+          includeIntents: true,
+          statsCtx: scope.project?.id ? { dataPath, projectId: scope.project.id } : null,
         });
         if (pathRecall?.text) {
           blocks.push(pathRecall.text);
@@ -1261,6 +1352,28 @@ export function createHookEngine(options = {}) {
         }
       } catch {
         // 路径精准召回失败不阻断模型调用
+      }
+    }
+
+    // 2.5) 会话首轮极简 Intent 计数一行摘要（< 80 B；全为 0 不注入）
+    if (!goalInjected && scope.project?.path) {
+      try {
+        const listedIntents = await listIntentObjects({ factSourceRoot: join(scope.project.path, "ldvh-base"), status: "open" });
+        const items = listedIntents.ok ? listedIntents.value.items : [];
+        const inbox = scope.project?.id ? await listInboxDrafts({ dataPath, projectId: scope.project.id }) : [];
+        const activeCount = items.filter((i) => i.status === "active").length;
+        const parkedCount = items.filter((i) => i.status === "parked").length;
+        const ideaCount = items.filter((i) => i.status === "idea").length;
+        const parts = [];
+        if (activeCount > 0) parts.push(`活跃 ${activeCount}`);
+        if (parkedCount > 0) parts.push(`搁置 ${parkedCount}`);
+        if (ideaCount > 0) parts.push(`灵感 ${ideaCount}`);
+        if (inbox.length > 0) parts.push(`待认领草稿 ${inbox.length}`);
+        if (parts.length > 0) {
+          blocks.push(`【意图】${parts.join(" · ")}（ldvh_intent_list）`);
+        }
+      } catch {
+        // 意图计数统计失败不阻断模型调用
       }
     }
 
@@ -1280,6 +1393,11 @@ export function createHookEngine(options = {}) {
       } catch {
         // 目录构建失败不阻断模型调用
       }
+    }
+
+    if (!entry.calledReviewerAction && entry.pendingRiskReminder) {
+      blocks.push(entry.pendingRiskReminder);
+      entry.pendingRiskReminder = "";
     }
 
     entry.readOnlyTurn = false;
@@ -1335,12 +1453,13 @@ export function createHookEngine(options = {}) {
 
   // Codex delivers the paths and accepts the follow-up context in PostToolUse.
   // Keep the same exclusions and session-level deduplication as recall above.
-  async function handlePathRecall({ cwd, conversationId, turnId, paths, includeGitChanges }) {
+  async function handlePathRecall({ cwd, conversationId, turnId, paths = [], contentSnippets = [], includeGitChanges = false } = {}) {
     const scope = await resolveGovernanceScope(dataPath, cwd);
     if (scope.state !== "governed" || !turnId) return "";
     const root = scope.project.path;
     const file = turnPathStateFile(dataPath, conversationId);
-    const explicit = paths.map((p) => toProjectRelativeSourcePath(p, cwd, root)).filter(Boolean);
+    const explicit = (Array.isArray(paths) ? paths : []).map((p) => toProjectRelativeSourcePath(p, cwd, root)).filter(Boolean);
+    const snippets = (Array.isArray(contentSnippets) ? contentSnippets : []).filter((s) => typeof s === "string" && s.trim() !== "");
     const changed = includeGitChanges ? await collectGitChangedPaths(root) : [];
     const sessionState = await readSessionInjectState(dataPath, conversationId);
     const recall = await withFileLock(file, async () => {
@@ -1348,9 +1467,16 @@ export function createHookEngine(options = {}) {
       if (!state || state.turnId !== turnId || state.readOnlyTurn) return null;
       const seen = new Set(state.seenPaths);
       const touched = [...new Set([...explicit, ...changed.filter((p) => !seen.has(p))])];
-      if (touched.length === 0) return null;
+      if (touched.length === 0 && snippets.length === 0) return null;
       const excluded = [...new Set([...state.notifiedUids, ...sessionState.notifiedUids])];
-      const result = await recallByFilePaths({ root, paths: touched, excludeUids: excluded });
+      const result = await recallByFilePaths({
+        root,
+        paths: touched,
+        contentSnippets: snippets,
+        excludeUids: excluded,
+        includeIntents: true,
+        statsCtx: scope.project?.id ? { dataPath, projectId: scope.project.id } : null,
+      });
       const mergedUids = [...new Set([...excluded, ...(result?.matchedUids ?? [])])];
       await writeFileAtomic(file, JSON.stringify({
         ...state,
@@ -1419,6 +1545,7 @@ export function createHookEngine(options = {}) {
       : "auto";
     const transcriptPath = typeof payload.transcriptPath === "string" ? payload.transcriptPath : null;
     const scope = await resolveGovernanceScope(dataPath, cwd);
+    const entry = getTurnEntry(conversationId);
     const isSubagent = await isKnownSubagent(conversationId);
 
     async function writeActiveGitSession() {
@@ -1464,17 +1591,32 @@ export function createHookEngine(options = {}) {
       }
 
       if (isSubagent) {
+        const subagentMeta = state.subagents.get(conversationId) ?? {};
+        const subagentType = String(subagentMeta.agentType ?? "");
+        const isReviewer = subagentType === "ldvh-reviewer";
         if (ldvhName === "ldvh_pitfall_arm_delegate") {
           return {
             decision: "deny",
-            reason: "子代理不得调用 ldvh_pitfall_arm_delegate（25 §13 仅主控会话可授权）",
+            reason: "子代理不得调用 ldvh_pitfall_arm_delegate（仅主控会话可授权）",
+          };
+        }
+        if (isReviewer && isWriteShapedLdvhTool(ldvhName)) {
+          return {
+            decision: "deny",
+            reason: `只读复核代理（ldvh-reviewer）严禁任何写入操作：${ldvhName}`,
           };
         }
         if (ldvhName === "ldvh_pitfall_write") {
-          if (toolArgs.action !== "create") {
+          if (toolArgs.action !== "create" && toolArgs.action !== "update") {
             return {
               decision: "deny",
-              reason: "子代理仅允许创建 Pitfall（action=create），禁止修改或终态转换（25 §13）",
+              reason: "子代理仅允许执行 create 或 update（含带实证软退役），禁止其他动作",
+            };
+          }
+          if (toolArgs.action === "update" && toolArgs?.frontmatter_after?.status === "discarded") {
+            return {
+              decision: "deny",
+              reason: "子代理禁止将 Pitfall 设为 discarded（彻底废止权保留给主控与 Human）",
             };
           }
           await experienceArming.load({ reload: true });
@@ -1485,7 +1627,7 @@ export function createHookEngine(options = {}) {
           if (!verified.ok) {
             return {
               decision: "deny",
-              reason: `子代理未取得或已过期 Pitfall 创建授权（${verified.reason}）`,
+              reason: `子代理未取得或已耗尽 Pitfall 写入授权（${verified.reason}）`,
             };
           }
         }
@@ -1498,7 +1640,7 @@ export function createHookEngine(options = {}) {
         }
       }
 
-      const gate = await resolveHumanGateSpec(ldvhName, toolArgs, { scope, cwd, conversationId });
+      const gate = await resolveHumanGateSpec(ldvhName, toolArgs, { scope, cwd, conversationId, dataPath });
       if (gate.gated) {
         const currentGateState = await readHumanGateState(dataPath, conversationId);
         if (currentGateState.grant && currentGateState.grant.fingerprint === gate.fingerprint) {
@@ -1735,9 +1877,25 @@ export function createHookEngine(options = {}) {
       return { decision: "allow" };
     }
 
-    if (rawName === "invoke_subagent" && transcriptPath) {
-      const events = await readJsonLinesTail(transcriptPath);
-      state.pendingSubagentSpawns.set(conversationId, latestStepIndexFromTranscript(events));
+    if (rawName === "invoke_subagent") {
+      const subagentType = String(args.TypeName ?? args.typeName ?? args.type ?? args.Role ?? args.role ?? "");
+      let afterStepIndex = null;
+      if (transcriptPath) {
+        const events = await readJsonLinesTail(transcriptPath);
+        afterStepIndex = latestStepIndexFromTranscript(events);
+      }
+      state.pendingSubagentSpawns.set(conversationId, { afterStepIndex, agentType: subagentType });
+    }
+
+    if (await isKnownSubagent(conversationId)) {
+      const subMeta = state.subagents.get(conversationId) ?? {};
+      const isReviewer = subMeta.agentType === "ldvh-reviewer";
+      if (WRITE_FILE_TOOLS.has(rawName) || (isReviewer && rawName === "run_command")) {
+        return {
+          decision: "deny",
+          reason: `子代理权限守卫：${subMeta.agentType || "只读子代理"} 禁止修改文件或执行写入命令（${rawName}）`,
+        };
+      }
     }
 
     if (rawName === "write_file" || rawName === "edit_file") {
@@ -1793,6 +1951,20 @@ export function createHookEngine(options = {}) {
 
     if (rawName === "run_command" && isGitCommitCommand(args.CommandLine)) {
       await writeActiveGitSession();
+      if (scope.state === "governed" && scope.project?.path && !entry.calledReviewerAction) {
+        try {
+          const { stdout: stagedOut } = await execFileAsync(
+            "git",
+            ["-C", scope.project.path, "diff", "--cached", "--name-only"],
+            { timeout: 1000, windowsHide: true },
+          );
+          const stagedPaths = String(stagedOut ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          const risk = assessCommitRisk({ stagedPaths });
+          if (risk.highRisk) entry.pendingRiskReminder = risk.reminder;
+        } catch {
+          // 风险评估失败不阻断提交流程
+        }
+      }
       return { decision: "allow" };
     }
 
@@ -1827,13 +1999,17 @@ export function createHookEngine(options = {}) {
       return {};
     }
 
-    if (rawName === "read_file" || rawName === "write_file" || rawName === "edit_file") {
-      const targetPath = args.Path ?? args.path;
+    if (rawName === "read_file" || WRITE_FILE_TOOLS.has(rawName)) {
+      const targetPath = extractWriteToolPath(rawName, args);
+      const snippets = WRITE_FILE_TOOLS.has(rawName) ? extractWriteToolSnippets(rawName, args) : [];
       if (typeof targetPath === "string" && targetPath.trim().length > 0) {
-        if (rawName === "write_file" || rawName === "edit_file") {
+        if (WRITE_FILE_TOOLS.has(rawName)) {
           entry.editedFiles.add(normalizePathKey(targetPath, cwd));
           if (entry.errorSignals > 0) {
             entry.hadFailureThenEdit = true;
+          }
+          if (snippets.length > 0) {
+            entry.pendingSnippets = [...(entry.pendingSnippets ?? []), ...snippets].slice(-6);
           }
         }
         try {
@@ -1860,10 +2036,12 @@ export function createHookEngine(options = {}) {
               await withFileLock(pathFile, async () => {
                 const disk = await readTurnPathState(pathFile);
                 const merged = [...new Set([...(disk?.pendingPaths ?? []), relSource])].slice(-12);
+                const mergedSnippets = [...new Set([...(disk?.pendingSnippets ?? []), ...snippets])].slice(-6);
                 await writeFileAtomic(pathFile, `${JSON.stringify({
                   at: Date.now(),
                   readOnlyTurn: disk?.readOnlyTurn ?? entry.readOnlyTurn === true,
                   pendingPaths: merged,
+                  pendingSnippets: mergedSnippets,
                   notifiedUids: disk?.notifiedUids ?? [...entry.notifiedUids],
                 }, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
               }, { timeoutMs: 2000, staleMs: 5000 });
@@ -1877,11 +2055,14 @@ export function createHookEngine(options = {}) {
     }
 
     if (rawName === "invoke_subagent") {
-      const subagentType = String(args.TypeName ?? args.typeName ?? args.type ?? "");
+      const pendingSpawn = state.pendingSubagentSpawns.get(conversationId);
+      const afterStepIndex = typeof pendingSpawn === "number" ? pendingSpawn : (pendingSpawn?.afterStepIndex ?? null);
+      const subagentType = String(args.TypeName ?? args.typeName ?? args.type ?? pendingSpawn?.agentType ?? args.Role ?? args.role ?? "");
       if (subagentType === "ldvh-experience-recorder") {
         entry.calledExperienceAction = true;
+      } else if (subagentType === "ldvh-reviewer") {
+        entry.calledReviewerAction = true;
       }
-      const afterStepIndex = state.pendingSubagentSpawns.get(conversationId) ?? null;
       state.pendingSubagentSpawns.delete(conversationId);
       let childId = typeof args.conversationId === "string" && args.conversationId.length > 0
         ? args.conversationId
@@ -1897,11 +2078,12 @@ export function createHookEngine(options = {}) {
         const scope = await resolveGovernanceScope(dataPath, cwd);
         await registerSubagentSession(childId, {
           parentId: conversationId,
+          agentType: subagentType,
           startedAt: new Date().toISOString(),
           scopeState: scope.state,
           conclusion: null,
         });
-        if (scope.state === "governed" && scope.project?.path) {
+        if (subagentType !== "ldvh-reviewer" && scope.state === "governed" && scope.project?.path) {
           await experienceArming.load({ reload: true });
           experienceArming.bindForChild({
             parentSessionId: conversationId,
@@ -1923,7 +2105,7 @@ export function createHookEngine(options = {}) {
         if (!fp) {
           try {
             const scope = await resolveGovernanceScope(dataPath, cwd);
-            const gate = await resolveHumanGateSpec(unwrapped.ldvhName, unwrapped.toolArgs, { scope, cwd, conversationId });
+            const gate = await resolveHumanGateSpec(unwrapped.ldvhName, unwrapped.toolArgs, { scope, cwd, conversationId, dataPath });
             fp = gate?.fingerprint ?? null;
           } catch {
             // 忽略解析异常

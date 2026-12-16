@@ -368,9 +368,8 @@ test("MCP Server + Hook 端到端：Human 同意后若写入校验失败保留�
 
     const writeArgsBad = {
       action: "create",
-      frontmatter_draft: baseDraft,
-      body_markdown: "## 缺少必须段落\n故意不按要求结构填写以触发校验失败。",
-      dedup_result: "无同题 Intent",
+      frontmatter_draft: { ...baseDraft, status: "done" },
+      body_markdown: bodyMarkdown,
     };
 
     // 1) 首次触发 PreToolUse 被拦截，走 ask_question 确认执行获得 grant
@@ -416,9 +415,10 @@ test("MCP Server + Hook 端到端：Human 同意后若写入校验失败保留�
     assert.match(mcpText1, /rejected/);
     assert.match(mcpText1, /Human Gate 授权已保留/);
 
-    // 3) 未再次 ask_question，修正 body_markdown 后直接通过 PreToolUse + MCP Server 成功落盘
+    // 3) 未再次 ask_question，修正 frontmatter_draft 后直接通过 PreToolUse + MCP Server 成功落盘
     const writeArgsGood = {
-      ...writeArgsBad,
+      action: "create",
+      frontmatter_draft: baseDraft,
       body_markdown: bodyMarkdown,
     };
     const pre2 = await hookEngine.handlePreToolUse({

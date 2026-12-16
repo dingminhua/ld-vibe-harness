@@ -1,35 +1,15 @@
-
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildNormDirectory, NORM_DIRECTORY_SECTION_NAME } from "../lib/norm-directory.js";
+import { buildNormDirectory, NORM_DIRECTORY_SECTION_NAME, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
 
-async function writeNorm(dir, uid, { title, directionKey, governs, whenToRead, positioning = null }) {
-  const body = positioning === null
-    ? [
-      "## 方向定位与适用范围",
-      "",
-      `**管什么**：${governs}`,
-      "",
-      `**何时查阅**：${whenToRead}`,
-      "",
-      "## 核心规则体系",
-      "",
-      "规则一。",
-      "",
-      "## 约束与反模式",
-      "",
-      "禁止项。",
-      "",
-      "## 验证与遵从性检查",
-      "",
-      "核对方式。",
-      "",
-    ].join("\n")
-    : positioning;
+async function writeNorm(dir, uid, { title, directionKey, paths = [], bodyText = "规则正文。" }) {
+  const pathsYaml = paths.length > 0
+    ? ["paths:", ...paths.map((p) => `  - ${p}`)].join("\n")
+    : null;
   await writeFile(
     join(dir, `norm-${uid}.md`),
     [
@@ -39,125 +19,72 @@ async function writeNorm(dir, uid, { title, directionKey, governs, whenToRead, p
       `direction_key: ${directionKey}`,
       `object_uid: ${uid}`,
       "fact_type_key: norm",
+      ...(pathsYaml ? [pathsYaml] : []),
       "created_at: 2026-11-15T00:00:00.000Z",
       "---",
       "",
       `# ${title}`,
       "",
-      body,
+      bodyText,
+      "",
     ].join("\n"),
     "utf8",
   );
 }
 
-test("目录：全部 active Norm 的标题与两句定位逐条 inline，尾注承接查阅时机", async () => {
+test("目录：渲染极简全局单行目录（含 paths 摘要或全仓标记与文件定位）", async () => {
   const project = await mkdtemp(join(tmpdir(), "ldvh-normdir-"));
   try {
     const dir = join(project, "ldvh-base", "norms");
     await mkdir(dir, { recursive: true });
     await writeNorm(dir, "aaaaaaaa-0000-4000-8000-000000000001", {
-      title: "合成方向甲",
+      title: "全局红线规范",
       directionKey: "fixture-direction-alpha",
-      governs: "本方向管合成语料甲方向的准入边界。",
-      whenToRead: "改动合成语料甲方向前查阅本规范。",
     });
     await writeNorm(dir, "bbbbbbbb-0000-4000-8000-000000000002", {
-      title: "合成方向乙",
+      title: "钩子边界规范",
       directionKey: "fixture-direction-beta",
-      governs: "本方向管合成语料乙方向的发布门禁。",
-      whenToRead: "执行合成语料乙方向的发布动作前查阅本规范。",
+      paths: ["hooks/*.js", "lib/hook-engine.js", "adapters/dsh/index.js"],
     });
     const { loadFacts } = await import("../lib/source-recall.js");
     const facts = await loadFacts(join(project, "ldvh-base"));
-    const directory = buildNormDirectory(facts, { budgetChars: 4096 });
-    assert.equal(directory.total, 2, "两份 active Norm 都要列入");
-    assert.equal(directory.shown, 2, "预算充足时不得截断");
+    const directory = buildNormDirectory(facts);
+    assert.equal(NORM_DIRECTORY_BUDGET_CHARS, 1500);
+    assert.equal(directory.total, 2);
+    assert.equal(directory.shown, 2);
     assert.equal(directory.truncated, false);
-    for (const [title, governs, when] of [
-      ["合成方向甲", "本方向管合成语料甲方向的准入边界。", "改动合成语料甲方向前查阅本规范。"],
-      ["合成方向乙", "本方向管合成语料乙方向的发布门禁。", "执行合成语料乙方向的发布动作前查阅本规范。"],
-    ]) {
-      assert.ok(directory.text.includes(title), `标题「${title}」须在场`);
-      assert.ok(directory.text.includes(governs), `「管什么」须 inline：${governs}`);
-      assert.ok(directory.text.includes(when), `「何时查阅」须 inline：${when}`);
-    }
-    assert.match(directory.text, /按路径精读全文/, "尾注须写明按路径精读全文");
-    assert.match(directory.text, /ldvh_norm_list/, "须给出全量入口");
-    assert.ok(directory.text.startsWith("【项目规范目录】"), "目录须有段头");
+    assert.ok(directory.text.startsWith("【项目规范目录】"));
+    assert.match(directory.text, /· 全局红线规范 \[全仓\]（ldvh-base\/norms\/norm-aaaaaaaa-0000-4000-8000-000000000001\.md）/);
+    assert.match(directory.text, /· 钩子边界规范 \[hooks\/\*\.js, lib\/hook-engine\.js 等3项\]（ldvh-base\/norms\/norm-bbbbbbbb-0000-4000-8000-000000000002\.md）/);
     assert.equal(NORM_DIRECTORY_SECTION_NAME, "事实规范目录");
   } finally {
     await rm(project, { recursive: true, force: true });
   }
 });
 
-test("目录：预算不足时整份成对截断并披露条数与全量入口，不得静默", async () => {
+test("目录：预算不足时按行截断并披露剩余条数与 ldvh_norm_list 入口", async () => {
   const project = await mkdtemp(join(tmpdir(), "ldvh-normdir-budget-"));
   try {
     const dir = join(project, "ldvh-base", "norms");
     await mkdir(dir, { recursive: true });
-    for (let i = 1; i <= 5; i += 1) {
+    for (let i = 1; i <= 6; i += 1) {
       await writeNorm(dir, `cccccccc-0000-4000-8000-00000000000${i}`, {
-        title: `合成方向${String(i).padStart(2, "0")}`,
+        title: `合成方向规范第${i}号`,
         directionKey: `fixture-direction-${String(i).padStart(2, "0")}`,
-        governs: `本方向管合成语料第${i}号方向的准入边界与例外处理口径。`,
-        whenToRead: `改动合成语料第${i}号方向前查阅本规范。`,
       });
     }
     const { loadFacts } = await import("../lib/source-recall.js");
     const facts = await loadFacts(join(project, "ldvh-base"));
-    const directory = buildNormDirectory(facts, { budgetChars: 400 });
-    assert.equal(directory.total, 5, "总数须如实报告");
-    assert.ok(directory.shown < 5, "额度不足时须截断");
-    assert.equal(directory.truncated, true, "截断须被标记");
-    assert.match(directory.text, /另有 \d+ 条未列出/, "须披露未列出的条数");
-    assert.match(directory.text, /ldvh_norm_list/, "须给出全量入口");
-    const titleLines = directory.text.split("\n").filter((l) => l.startsWith("· "));
-    const excerptLines = directory.text.split("\n").filter((l) => l.startsWith("  ↳ "));
-    assert.equal(titleLines.length, excerptLines.length, "标题与定位须成对出现，不得留半截");
-    const none = buildNormDirectory(facts, { budgetChars: 0 });
-    assert.equal(none.text, "", "额度为零时不得注入目录");
-  } finally {
-    await rm(project, { recursive: true, force: true });
-  }
-});
+    const directory = buildNormDirectory(facts, { budgetChars: 240 });
+    assert.equal(directory.total, 6);
+    assert.ok(directory.shown > 0 && directory.shown < 6);
+    assert.equal(directory.truncated, true);
+    assert.match(directory.text, /另有 \d+ 条（ldvh_norm_list）/);
+    assert.ok(directory.text.length <= 240, `超出预算：${directory.text.length}`);
 
-test("目录：定位不合 23 §8 契约者显式标注「定位不可机械导出」，不得静默省略", async () => {
-  const project = await mkdtemp(join(tmpdir(), "ldvh-normdir-unavail-"));
-  try {
-    const dir = join(project, "ldvh-base", "norms");
-    await mkdir(dir, { recursive: true });
-    await writeNorm(dir, "dddddddd-0000-4000-8000-000000000001", {
-      title: "旧形态方向规范",
-      directionKey: "legacy-shape-direction",
-      positioning: [
-        "## 方向定位与适用范围",
-        "",
-        "**管什么**：本方向管旧形态事项。",
-        "",
-        "**不管什么**：其它事项归别处。",
-        "",
-        "## 核心规则体系",
-        "",
-        "1. 规则。",
-        "",
-        "## 约束与反模式",
-        "",
-        "1. 禁止项。",
-        "",
-        "## 验证与遵从性检查",
-        "",
-        "核对方式。",
-        "",
-      ].join("\n"),
-    });
-    const { loadFacts } = await import("../lib/source-recall.js");
-    const facts = await loadFacts(join(project, "ldvh-base"));
-    const directory = buildNormDirectory(facts, { budgetChars: 4096 });
-    assert.equal(directory.total, 1, "旧形态规范仍须在目录里（不得省略）");
-    assert.equal(directory.unavailable, 1, "须计数");
-    assert.match(directory.text, /旧形态方向规范/, "标题须在场");
-    assert.match(directory.text, /请直接读取该文件查看详情/, "不合两句契约时须给出直接读取指引");
-    assert.doesNotMatch(directory.text, /23 §8/, "不再注入内部条款编号");
+    const none = buildNormDirectory(facts, { budgetChars: 0 });
+    assert.equal(none.text, "");
+    assert.equal(none.shown, 0);
   } finally {
     await rm(project, { recursive: true, force: true });
   }

@@ -16,6 +16,20 @@ function context(hookEventName, additionalContext) {
   return additionalContext ? { hookSpecificOutput: { hookEventName, additionalContext } } : {};
 }
 
+const EXTENSIONLESS_FILENAMES = new Set([
+  "Dockerfile", "Makefile", "Jenkinsfile", "Procfile", "Rakefile",
+  "Gemfile", "BUILD", "WORKSPACE", "Caddyfile", "Vagrantfile", "Containerfile",
+]);
+
+function isCandidateFilePath(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.startsWith("-") || /^https?:\/\//i.test(trimmed)) return false;
+  if (/\.[a-z0-9]{1,12}$/i.test(trimmed)) return true;
+  if (/[\\/]/.test(trimmed) && !/^\s*$/.test(trimmed)) return true;
+  return EXTENSIONLESS_FILENAMES.has(trimmed);
+}
+
 function toolPaths(payload) {
   const command = payload.tool_input?.command ?? payload.tool_input?.patch ?? "";
   if (typeof command !== "string") return [];
@@ -23,14 +37,27 @@ function toolPaths(payload) {
     return [...command.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)]
       .map((match) => match[1].trim()).slice(0, 20);
   }
-  const tokens = command.matchAll(/"([^"\r\n]+)"|'([^'\r\n]+)'|([\p{L}\p{N}_./\\:-]+)/gu);
+  const tokens = command.matchAll(/"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"';|&<>()]+)/gu);
   const paths = [];
   for (const match of tokens) {
     const value = match[1] ?? match[2] ?? match[3];
-    if (/\.[a-z\d]{1,12}$/i.test(value)) paths.push(value);
+    if (isCandidateFilePath(value)) paths.push(value.trim());
     if (paths.length >= 20) break;
   }
   return paths;
+}
+
+function toolSnippets(payload) {
+  if (payload.tool_name !== "apply_patch") return [];
+  const patch = payload.tool_input?.patch;
+  if (typeof patch !== "string" || patch.trim().length === 0) return [];
+  const added = patch
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+    .map((line) => line.slice(1))
+    .join("\n")
+    .trim();
+  return added ? [added.slice(0, 4000)] : [];
 }
 
 export async function handleCodexHook(payload, { dataPath = createDataPathResolver() } = {}) {
@@ -45,7 +72,12 @@ export async function handleCodexHook(payload, { dataPath = createDataPathResolv
   if (event === "PostToolUse") {
     if (payload.agent_id || !["apply_patch", "Bash"].includes(payload.tool_name)) return {};
     return context(event, await createHookEngine({ dataPath }).handlePathRecall({
-      cwd, conversationId, turnId, paths: toolPaths(payload), includeGitChanges: payload.tool_name === "Bash",
+      cwd,
+      conversationId,
+      turnId,
+      paths: toolPaths(payload),
+      contentSnippets: toolSnippets(payload),
+      includeGitChanges: payload.tool_name === "Bash",
     }));
   }
   if (event === "PreToolUse") {

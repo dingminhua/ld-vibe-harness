@@ -1,1679 +1,273 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { parse as parseYaml } from "yaml";
 import { testSignature, withTemp } from "./helpers.mjs";
-
-const TEST_SIGNATURE = testSignature();
 import {
   createIntentObject,
   readIntentObject,
   updateIntentObject,
-  isSingleSentence,
-  intentFileName,
-  validateCarrierCoherence,
-  INTENT_DIRECTORY,
-  validateIntentBodyStructure,
-  resolveRefsTargets,
   listIntentObjects,
-  precheckIntentCreate,
-  computeIntentCreateCandidateFingerprint,
+  listOtherBranchIntents,
+  intentFileName,
+  INTENT_DIRECTORY,
+  normalizeIntentStatus,
+  isTerminalIntentStatus,
+  isNonTerminalIntentStatus,
+  validateIntentFrontmatter,
+  validateIntentBodyStructure,
 } from "../lib/intent-writer.js";
 import { authoritativeSignature } from "../lib/signature-channel.js";
 
+const execFileAsync = promisify(execFile);
+const TEST_SIGNATURE = testSignature();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-async function createIntentObjectWithCandidate(args) {
-  const { computeIntentCreateCandidateFingerprint } = await import("../lib/intent-writer.js");
-  return createIntentObject({
-    ...args,
-    expectedCandidateFingerprint: computeIntentCreateCandidateFingerprint(args.frontmatterDraft, args.bodyMarkdown),
-  });
-}
+test("Intent 2.0 状态兼容映射与终态判定", () => {
+  assert.equal(normalizeIntentStatus("active"), "active");
+  assert.equal(normalizeIntentStatus("parked"), "parked");
+  assert.equal(normalizeIntentStatus("idea"), "idea");
+  assert.equal(normalizeIntentStatus("open"), "active");
+  assert.equal(normalizeIntentStatus("implemented"), "done");
+  assert.equal(normalizeIntentStatus("discarded"), "dropped");
+  assert.equal(normalizeIntentStatus("done"), "done");
+  assert.equal(normalizeIntentStatus("dropped"), "dropped");
+  assert.equal(normalizeIntentStatus("bogus"), null);
 
-
-const GOAL_MD_FIXTURE = `---
-goal_key: project-goal
-title: 测试目标
-status: active
-created_at: 2026-09-09T12:00:00+08:00
----
-
-# 项目目标
-
-## 目标陈述
-
-测试。
-`;
-
-function validFrontmatterDraft(overrides = {}) {
-  return {
-    title: "悬置问题的机械层验证",
-    question: "如何在不引入额外状态的前提下验证 Intent 机械层？",
-    scope_boundary: "仅以本仓库规范与单元测试为证据，不运行外部系统，不扩大调研范围。",
-    purpose: "验证机械层正确性，为后续自动化覆盖保留事实依据。",
-    summary: "Intent 机械层已实现基本验证；未决事项是边界用例的自动化覆盖。",
-    priority: "P2",
-    change_summary: "受控创建（测试）",
-    ...overrides,
-  };
-}
-
-function terminalAfter(frontmatter, status, disposition, extra = {}) {
-  const { priority: _priority, ...rest } = frontmatter;
-  return { ...rest, status, disposition, ...extra };
-}
-
-const REMOVE_PRIORITY = ["priority"];
-
-function validBodyMarkdown(draft = validFrontmatterDraft()) {
-  const sections = [
-    `## 当前理解\n${draft.summary}\n扩展说明：当前实现经往返读写验证。`,
-    `## 调查问题\n${draft.question}\n扩展背景：问题聚焦机械层的可验证性。`,
-    `## 调查边界\n${draft.scope_boundary}\n扩展：超出上述范围的话题不属于本 Intent。`,
-  ];
-  if (Array.isArray(draft.evolution) && draft.evolution.length > 0) {
-    sections.push(`## 演变\n${draft.evolution.map((e) => `${e.at} ${e.summary}`).join("\n")}`);
-  }
-  return sections.join("\n\n");
-}
-
-
-test("isSingleSentence accepts a single terminal-ending sentence or a terminal-free string", () => {
-  assert.equal(isSingleSentence("如何验证机械层？"), true);
-  assert.equal(isSingleSentence("如何验证机械层。"), true);
-  assert.equal(isSingleSentence("如何验证机械层"), true);
+  assert.equal(isNonTerminalIntentStatus("active"), true);
+  assert.equal(isNonTerminalIntentStatus("parked"), true);
+  assert.equal(isNonTerminalIntentStatus("open"), true);
+  assert.equal(isTerminalIntentStatus("done"), true);
+  assert.equal(isTerminalIntentStatus("dropped"), true);
+  assert.equal(isTerminalIntentStatus("implemented"), true);
+  assert.equal(isTerminalIntentStatus("discarded"), true);
+  assert.equal(isTerminalIntentStatus("parked"), false);
 });
 
-test("isSingleSentence rejects two terminals, terminal-not-at-end and empty input", () => {
-  assert.equal(isSingleSentence("如何验证？如何验证？"), false);
-  assert.equal(isSingleSentence("如何验证？还有后续"), false);
-  assert.equal(isSingleSentence(""), false);
-});
-
-
-test("create: valid draft lands at intents/intent-<uid>.md with Code identity and precise read-back", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const result = await createIntentObjectWithCandidate({
+test("create/read: 5 要素极简落盘（title ≤ 50、status=active|parked|idea、paths、自由正文、签名追踪）", async () => {
+  await withTemp("intent-v2-create.", async (root) => {
+    const draft = {
+      title: "重构重预扣单号轮换逻辑",
+      status: "parked",
+      priority: "P1",
+      paths: ["gateway/retry.py", "tests/test_retry.py"],
+      change_summary: "暂搁置等待下个迭代",
+    };
+    const created = await createIntentObject({
       factSourceRoot: root,
       frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
+      bodyMarkdown: "自由人话便签：需要把旧 reservation_id 换成每次新生成的 UUID。",
       sessionSignature: authoritativeSignature({ provider: "test-provider", model: "test-model" }),
     });
-    assert.ok(result.ok, JSON.stringify(result.error));
-    const uid = result.value.object_uid;
+    assert.ok(created.ok, JSON.stringify(created.error));
+    const uid = created.value.object_uid;
     assert.match(uid, UUID_PATTERN);
 
     const filePath = join(root, INTENT_DIRECTORY, intentFileName(uid));
-    assert.equal(result.value.file, filePath);
     const raw = await readFile(filePath, "utf8");
-    assert.ok(raw.startsWith("---\n"));
-
-    const fmEnd = raw.indexOf("\n---\n", 5);
-    const fm = parseYaml(raw.slice(4, fmEnd));
-    assert.equal(fm.object_uid, uid);
-    assert.equal(fm.fact_type_key, "intent");
-    assert.equal(fm.status, "open");
-    assert.ok(typeof fm.created_at === "string" && fm.created_at.length > 0);
-    assert.equal(fm.change_log.length, 1);
-    assert.equal(fm.change_log[0].summary, "受控创建（测试）");
-    assert.ok(fm.change_log[0].at);
-
-    assert.ok(raw.includes(`# ${draft.title}`));
+    const fm = parseYaml(raw.slice(4, raw.indexOf("\n---\n", 5)));
+    assert.equal(fm.status, "parked");
+    assert.deepEqual(fm.paths, ["gateway/retry.py", "tests/test_retry.py"]);
+    assert.equal(fm.change_log[0].provider, "test-provider");
 
     const read = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(read.ok, JSON.stringify(read.error));
-    assert.equal(read.value.frontmatter.question, draft.question);
-    assert.equal(read.value.frontmatter.summary, draft.summary);
+    assert.ok(read.ok);
+    assert.equal(read.value.frontmatter.title, draft.title);
     assert.equal(read.value.body_valid, true);
-    assert.equal(read.value.fingerprint, result.value.fingerprint);
+    assert.equal(read.value.fingerprint, created.value.fingerprint);
   });
 });
 
-
-test("create: a forged plain sessionSignature is REFUSED — no unsigned change_log entry (specs/09)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({
+test("create: 禁止伪造签名、禁止非初态、禁止超过 50 字标题", async () => {
+  await withTemp("intent-v2-guard.", async (root) => {
+    const forged = await createIntentObject({
       factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: { provider: "forged", model: "self-filled" },
+      frontmatterDraft: { title: "测试伪造签名", status: "active" },
+      bodyMarkdown: "正文内容。",
+      sessionSignature: { provider: "forged", model: "bad" },
     });
-    assert.equal(created.ok, false, "a forged carrier must not produce a write");
-    assert.equal(created.error.code, "signature_unavailable");
-    assert.match(created.error.message, /REPORT TO HUMAN/);
-  });
-});
+    assert.equal(forged.ok, false);
+    assert.equal(forged.error.code, "signature_unavailable");
 
-
-test("create: non-open initial status is rejected (20 §9 initial state)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    for (const status of ["implemented", "discarded"]) {
-      const result = await createIntentObjectWithCandidate({
-        factSourceRoot: root,
-        frontmatterDraft: { ...validFrontmatterDraft(), status },
-        bodyMarkdown: validBodyMarkdown(),
-        sessionSignature: TEST_SIGNATURE,
-      });
-      assert.ok(!result.ok, `${status} should be rejected`);
-      assert.equal(result.error.code, "intent/initial_state_violation");
-    }
-  });
-});
-
-test("create: disposition at creation is rejected (20 §8: disposition ⇔ terminal)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const result = await createIntentObjectWithCandidate({
+    const terminalCreate = await createIntentObject({
       factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), disposition: "已落实" },
-      bodyMarkdown: validBodyMarkdown(),
+      frontmatterDraft: { title: "直接终态", status: "done" },
+      bodyMarkdown: "正文。",
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-  });
-});
+    assert.equal(terminalCreate.ok, false);
+    assert.equal(terminalCreate.error.code, "intent/status_terminal");
 
-test("create: relations at creation are rejected (20 §11: merge/split relations only on discarded transitions)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const result = await createIntentObjectWithCandidate({
+    const longTitle = await createIntentObject({
       factSourceRoot: root,
-      frontmatterDraft: {
-        ...validFrontmatterDraft(),
-        relations: [{ relation_key: "merged-into", target: { object_uid: "11111111-1111-4111-8111-111111111111" } }],
-      },
-      bodyMarkdown: validBodyMarkdown(),
+      frontmatterDraft: { title: "超".repeat(51), status: "active" },
+      bodyMarkdown: "正文。",
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
+    assert.equal(longTitle.ok, false);
+    assert.equal(longTitle.error.code, "intent/frontmatter_invalid");
   });
 });
 
-test("create: unknown frontmatter field rejected (20 §8 closed set)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), custom_field: "x" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("unexpected field")), JSON.stringify(result.error.details.issues));
-  });
-});
-
-test("create: title longer than 30 chars rejected (20 §8 ≤ 30 字)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), title: "长".repeat(31) },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-  });
-});
-
-test("create: question with two sentence terminals rejected (20 §8 single sentence)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), question: "如何验证机械层？如何验证边界？" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-  });
-});
-
-test("create: question whose terminal is not at the end rejected (20 §8 single sentence)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), question: "如何验证机械层？后续说明" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-  });
-});
-
-test("create: missing or empty question/scope_boundary/purpose/summary rejected (20 §8 required)", async () => {
-  for (const field of ["question", "scope_boundary", "purpose", "summary"]) {
-    await withTemp("intent-writer.", async (root) => {
-      const missing = { ...validFrontmatterDraft() };
-      delete missing[field];
-      const r1 = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: missing, bodyMarkdown: validBodyMarkdown() , sessionSignature: TEST_SIGNATURE});
-      assert.ok(!r1.ok, `${field} missing should reject`);
-      assert.equal(r1.error.code, "intent/frontmatter_invalid");
-
-      const r2 = await createIntentObjectWithCandidate({
-        factSourceRoot: root,
-        frontmatterDraft: { ...validFrontmatterDraft(), [field]: "" },
-        bodyMarkdown: validBodyMarkdown(),
-        sessionSignature: TEST_SIGNATURE,
-      });
-      assert.ok(!r2.ok, `${field} empty should reject`);
-      assert.equal(r2.error.code, "intent/frontmatter_invalid");
-    });
-  }
-});
-
-test("create: open Intent without priority rejected (20 §8 open 必填)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    delete draft.priority;
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok, "status=open 缺 priority 必须拒绝");
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(
-      result.error.details.issues.some((i) => i.includes("priority") && i.includes("status=open")),
-      JSON.stringify(result.error.details.issues),
+test("update & list: CAS 校验、非终态互转、终态锁定、兼容读取旧 Intent 1.0 open/implemented/discarded", async () => {
+  await withTemp("intent-v2-update.", async (root) => {
+    // 写入一个历史 Intent 1.0 open 状态文件验证向后兼容
+    const legacyUid = "11111111-1111-4111-8111-111111111111";
+    await mkdir(join(root, INTENT_DIRECTORY), { recursive: true });
+    await writeFile(
+      join(root, INTENT_DIRECTORY, intentFileName(legacyUid)),
+      [
+        "---",
+        `object_uid: ${legacyUid}`,
+        "fact_type_key: intent",
+        "title: 历史旧格式意图",
+        "status: open",
+        "question: 如何兼容历史文件？",
+        "scope_boundary: 仅单测。",
+        "purpose: 兼容测试。",
+        "summary: 旧版摘要。",
+        "priority: P2",
+        "created_at: 2026-09-10T00:00:00.000Z",
+        "---",
+        "",
+        "# 历史旧格式意图",
+        "",
+        "旧版正文。",
+        "",
+      ].join("\n"),
+      "utf8",
     );
-  });
-});
 
-test("create: invalid priority value rejected (20 §8 闭集 P0–P3)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const result = await createIntentObjectWithCandidate({
+    const created = await createIntentObject({
       factSourceRoot: root,
-      frontmatterDraft: validFrontmatterDraft({ priority: "P9" }),
-      bodyMarkdown: validBodyMarkdown(),
+      frontmatterDraft: { title: "偶发好点子", status: "idea", paths: ["lib/source-recall.js"] },
+      bodyMarkdown: "后续加缓存。",
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.ok(!result.ok, "闭集外档位必须拒绝");
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(
-      result.error.details.issues.some((i) => i.includes("priority") && i.includes("P0")),
-      JSON.stringify(result.error.details.issues),
-    );
-  });
-});
-
-test("create: 不传 serves 可正常 precheck 与 create，主动传 serves 被闭集校验拒绝", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const precheckOk = await precheckIntentCreate({
-      factSourceRoot: root,
-      frontmatterDraft: validFrontmatterDraft(),
-      bodyMarkdown: validBodyMarkdown(),
-      dedupResult: "查重结论：无同题重叠。",
-    });
-    assert.equal(precheckOk.ok, true, JSON.stringify(precheckOk.error));
-
-    const createdOk = await createIntentObject({
-      factSourceRoot: root,
-      frontmatterDraft: validFrontmatterDraft(),
-      bodyMarkdown: validBodyMarkdown(),
-      expectedCandidateFingerprint: precheckOk.value.candidate_fingerprint,
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.equal(createdOk.ok, true, JSON.stringify(createdOk.error));
-
-    const rejected = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), serves: "11111111-1111-4111-8111-111111111111" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!rejected.ok);
-    assert.equal(rejected.error.code, "intent/frontmatter_invalid");
-    assert.ok(rejected.error.details.issues.some((issue) => issue.includes('unexpected field "serves"')));
-  });
-});
-
-test("create: body with wrong H2 order rejected (20 §8 fixed order)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const wrongOrder = `## 调查问题\n${draft.question}\n背景。\n\n## 当前理解\n${draft.summary}\n说明。\n\n## 调查边界\n${draft.scope_boundary}\n边界。`;
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: wrongOrder , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/body_invalid");
-  });
-});
-
-test("create: body missing 调查边界 section rejected (20 §8 required H2)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const missingBoundary = `## 当前理解\n${draft.summary}\n说明。\n\n## 调查问题\n${draft.question}\n背景。`;
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: missingBoundary , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/body_invalid");
-  });
-});
-
-test("create: empty H2 section rejected (20 §8 body must carry content)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const emptySection = `## 当前理解\n${draft.summary}\n说明。\n\n## 调查问题\n\n## 调查边界\n${draft.scope_boundary}\n边界。`;
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: emptySection , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/body_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("is empty")), JSON.stringify(result.error.details.issues));
-  });
-});
-
-test("create: evolution non-empty but body lacks 演变 section rejected (20 §8 条件出现)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = { ...validFrontmatterDraft(), evolution: [{ at: "2026-09-09T12:00:00Z", summary: "焦点转向机械层边界" }] };
-    const bodyWithoutEvolution = validBodyMarkdown(draft).split("\n\n## 演变")[0];
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: bodyWithoutEvolution , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/body_invalid");
-  });
-});
-
-test("create: evolution omitted (no pivots) but body has 演变 section rejected (20 §8 条件出现)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const bodyWithEvolution = validBodyMarkdown(draft) + "\n\n## 演变\n不应出现的演变段。";
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: bodyWithEvolution , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/body_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("演变")), JSON.stringify(result.error.details.issues));
-  });
-});
-
-test("create: empty evolution array rejected as fabricated conditional field", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = { ...validFrontmatterDraft(), evolution: [] };
-    const bodyWithEvolution = validBodyMarkdown(draft) + "\n\n## 演变\n不应出现的演变段。";
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: bodyWithEvolution , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("evolution")), JSON.stringify(result.error.details.issues));
-  });
-});
-
-test("create: carrier coherence — 已移除字面一致性警告", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const driftedQuestion = draft.question.replace("如何", "怎样");
-    const body = `## 当前理解\n${draft.summary}\n说明。\n\n## 调查问题\n${driftedQuestion}\n背景。\n\n## 调查边界\n${draft.scope_boundary}\n边界。`;
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: body, sessionSignature: TEST_SIGNATURE });
-    assert.ok(result.ok, JSON.stringify(result.error));
-    const check = validateCarrierCoherence(draft, body);
-    assert.equal(check.ok, true);
-    assert.deepEqual(check.warnings, []);
-  });
-});
-
-test("create: carrier coherence — scope_boundary 与 summary 漂移均放行且无冗余警告", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const driftedBoundary = draft.scope_boundary.replace("仅以", "只用");
-    const body = `## 当前理解\n${draft.summary}\n说明。\n\n## 调查问题\n${draft.question}\n背景。\n\n## 调查边界\n${driftedBoundary}\n边界。`;
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: body, sessionSignature: TEST_SIGNATURE });
-    assert.ok(result.ok, JSON.stringify(result.error));
-    const check = validateCarrierCoherence(draft, body);
-    assert.deepEqual(check.warnings, []);
-  });
-});
-
-
-test("update: open→open refinement appends exactly one change_log entry and preserves created_at", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
-    });
-    assert.ok(created.ok, JSON.stringify(created.error));
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(read1.ok);
-    const created_at = read1.value.frontmatter.created_at;
-
-    const refined = { ...read1.value.frontmatter, question: "如何在精化后验证机械层的边界？", summary: "精化后的总结：机械层已验证，边界用例纳入后续覆盖计划。" };
-    const fmAfter = { ...refined, change_summary: undefined };
-    delete fmAfter.change_summary;
-    const body2 = `## 当前理解\n${fmAfter.summary}\n说明。\n\n## 调查问题\n${fmAfter.question}\n背景。\n\n## 调查边界\n${fmAfter.scope_boundary}\n边界。`;
-
-    const updated = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: fmAfter,
-      bodyMarkdownAfter: body2,
-      changeSummary: "精化问题表述与总结",
-      sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
-    });
-    assert.ok(updated.ok, JSON.stringify(updated.error));
-
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(read2.ok);
-    assert.equal(read2.value.frontmatter.change_log.length, 2);
-    assert.equal(read2.value.frontmatter.change_log[1].summary, "精化问题表述与总结");
-    assert.equal(read2.value.frontmatter.created_at, created_at);
-    assert.equal(read2.value.frontmatter.question, fmAfter.question);
-    assert.equal(read2.value.frontmatter.status, "open");
-    assert.notEqual(read2.value.fingerprint, read1.value.fingerprint);
-  });
-});
-
-test("update: open→implemented requires disposition (20 §8/§14.1); succeeds with it", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
     assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(read1.ok);
 
-    const { priority: _noPriority, ...noPriority } = read1.value.frontmatter;
-    const noDisposition = { ...noPriority, status: "implemented" };
-    const r1 = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: noDisposition,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      bodyMarkdownAfter: validBodyMarkdown(draft),
-      changeSummary: "转入 implemented",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!r1.ok);
-    assert.equal(r1.error.code, "intent/frontmatter_invalid");
-    assert.ok(r1.error.details.issues.some((i) => i.includes("disposition")), JSON.stringify(r1.error.details.issues));
+    const listedOpen = await listIntentObjects({ factSourceRoot: root, status: "open" });
+    assert.equal(listedOpen.ok, true);
+    assert.equal(listedOpen.value.items.length, 2);
+    const legacyItem = listedOpen.value.items.find((i) => i.object_uid === legacyUid);
+    assert.equal(legacyItem.status, "active");
+    assert.equal(legacyItem.raw_status, "open");
 
-    const withDisposition = terminalAfter(
-      read1.value.frontmatter,
-      "implemented",
-      "已落实：该问题已由直接调研工作承接，仅结束本 Intent 入口，不代表下游完成。",
-    );
-    const r2 = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: withDisposition,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      bodyMarkdownAfter: validBodyMarkdown(draft),
-      changeSummary: "转入 implemented",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(r2.ok, JSON.stringify(r2.error));
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(read2.value.frontmatter.status, "implemented");
-    assert.ok(read2.value.frontmatter.disposition.length > 0);
-    assert.equal(read2.value.frontmatter.change_log.length, 2);
-  });
-});
-
-test("update: disposition longer than 200 characters is rejected (20 §9.1)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(read1.ok);
-
-    const overCap = terminalAfter(read1.value.frontmatter, "implemented", "x".repeat(201));
-    const r = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: overCap,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      bodyMarkdownAfter: validBodyMarkdown(draft),
-      changeSummary: "超限终态说明",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!r.ok);
-    assert.equal(r.error.code, "intent/frontmatter_invalid");
-    assert.ok(
-      r.error.details.issues.some((i) => i.includes("disposition") && i.includes("200")),
-      JSON.stringify(r.error.details.issues)
-    );
-
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(read2.value.frontmatter.status, "open");
-    assert.equal(read2.value.fingerprint, read1.value.fingerprint);
-
-    const atCap = terminalAfter(read2.value.frontmatter, "implemented", "y".repeat(200));
-    const okUpdate = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: read2.value.fingerprint,
-      frontmatterAfter: atCap,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      bodyMarkdownAfter: validBodyMarkdown(draft),
-      changeSummary: "边界内终态说明",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(okUpdate.ok, JSON.stringify(okUpdate.error));
-
-    const read3 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(read3.value.frontmatter.disposition.length, 200);
-  });
-});
-
-test("update: open→discarded plain (no relations) succeeds (20 §9.2)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(read1.ok);
-
-    const discarding = terminalAfter(
-      read1.value.frontmatter,
-      "discarded",
-      "不再跟踪：该问题已无独立承接价值，终止跟踪。",
-    );
-    const updated = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: discarding,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      bodyMarkdownAfter: validBodyMarkdown(draft),
-      changeSummary: "转入 discarded",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(updated.ok, JSON.stringify(updated.error));
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(read2.value.frontmatter.status, "discarded");
-    assert.equal(read2.value.frontmatter.relations, undefined);
-    assert.equal(read2.value.frontmatter.change_log.length, 2);
-  });
-});
-
-
-test("update: stale fingerprint rejected as CAS conflict (20 §13, 03 §9.5)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const result = await updateIntentObject({
+    // CAS 不匹配拒绝
+    const stale = await updateIntentObject({
       factSourceRoot: root,
       objectUid: created.value.object_uid,
-      expectedFingerprint: "0".repeat(64),
-      frontmatterAfter: {},
-      bodyMarkdownAfter: validBodyMarkdown(),
-      changeSummary: "x",
+      expectedFingerprint: "deadbeef",
+      frontmatterAfter: { status: "active" },
+      changeSummary: "切换活跃",
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/cas_conflict");
-  });
-});
+    assert.equal(stale.ok, false);
+    assert.equal(stale.error.code, "intent/cas_conflict");
 
-test("update: terminal implemented object allows content correction with a change_log (20 §9.2)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const toImpl = terminalAfter(read1.value.frontmatter, "implemented", "已落实。");
-    const r1 = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: toImpl, frontmatterRemovals: REMOVE_PRIORITY,
-      bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "转入 implemented",
+    // 非终态流转 idea -> active
+    const promoted = await updateIntentObject({
+      factSourceRoot: root,
+      objectUid: created.value.object_uid,
+      expectedFingerprint: created.value.fingerprint,
+      frontmatterAfter: { status: "active", priority: "P0" },
+      changeSummary: "开始推进",
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.ok(r1.ok, JSON.stringify(r1.error));
+    assert.equal(promoted.ok, true);
+    assert.equal(promoted.value.status, "active");
 
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const corrected = { ...read2.value.frontmatter, title: "更正后的标题" };
-    const r2 = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read2.value.fingerprint,
-      frontmatterAfter: corrected, bodyMarkdownAfter: validBodyMarkdown({ ...draft, title: "更正后的标题" }), changeSummary: "更正终态记录的文字",
+    // 终态 done，之后不可再转回 active
+    const finished = await updateIntentObject({
+      factSourceRoot: root,
+      objectUid: created.value.object_uid,
+      expectedFingerprint: promoted.value.fingerprint,
+      frontmatterAfter: { status: "done", disposition: "已完成上线" },
+      changeSummary: "完结",
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.ok(r2.ok, JSON.stringify(r2.error));
+    assert.equal(finished.ok, true);
 
-    const read3 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(read3.value.frontmatter.title, "更正后的标题");
-    assert.equal(read3.value.frontmatter.status, "implemented", "correction must not change status");
-    assert.equal(read3.value.frontmatter.change_log.length, 3, "every update appends exactly one change_log entry");
-
-    const read4 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
     const reopen = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read4.value.fingerprint,
-      frontmatterAfter: { ...read4.value.frontmatter, status: "open" }, bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "试图重开",
+      factSourceRoot: root,
+      objectUid: created.value.object_uid,
+      expectedFingerprint: finished.value.fingerprint,
+      frontmatterAfter: { status: "active" },
+      changeSummary: "尝试重开",
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.ok(!reopen.ok);
+    assert.equal(reopen.ok, false);
     assert.equal(reopen.error.code, "intent/status_terminal");
+
+    const afterOpen = await listIntentObjects({ factSourceRoot: root, status: "open" });
+    assert.equal(afterOpen.value.items.length, 1);
+    const afterAll = await listIntentObjects({ factSourceRoot: root, status: "all" });
+    assert.equal(afterAll.value.items.length, 2);
   });
 });
 
-test("update: terminal discarded object allows content correction but not reopening (20 §9.2)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const toDiscard = terminalAfter(read1.value.frontmatter, "discarded", "不再跟踪。");
-    const r1 = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: toDiscard, frontmatterRemovals: REMOVE_PRIORITY,
-      bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "转入 discarded",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(r1.ok, JSON.stringify(r1.error));
-
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const r2 = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read2.value.fingerprint,
-      frontmatterAfter: { ...read2.value.frontmatter, disposition: "更正后的终态理由。" }, bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "更正终态理由",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(r2.ok, JSON.stringify(r2.error));
-
-    const read3 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(read3.value.frontmatter.disposition, "更正后的终态理由。");
-    assert.equal(read3.value.frontmatter.status, "discarded");
-
-    const read4 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const r3 = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read4.value.fingerprint,
-      frontmatterAfter: { ...read4.value.frontmatter, status: "open" }, bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "试图重开",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!r3.ok);
-    assert.equal(r3.error.code, "intent/status_terminal");
+test("validateIntentBodyStructure 与 validateIntentFrontmatter 规则校验", () => {
+  assert.equal(validateIntentBodyStructure("# 标题\n\n自由内容", "标题").ok, true);
+  assert.equal(validateIntentBodyStructure("# 标题\n\n", "标题").ok, false);
+  const fmOk = validateIntentFrontmatter({
+    object_uid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    fact_type_key: "intent",
+    title: "测试",
+    created_at: "2026-12-17T00:00:00Z",
+    status: "active",
+    paths: ["src/a.js"],
   });
+  assert.equal(fmOk.ok, true);
 });
 
-test("update: status outside closed set rejected (20 §9 closed set)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const result = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: { ...read1.value.frontmatter, status: "archived" }, bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "x",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/status_transition_invalid");
-  });
-});
+test("listOtherBranchIntents：只读透视其他本地分支上未合入当前工作区的正式意图", async () => {
+  await withTemp("intent-v2-branches.", async (root) => {
+    await execFileAsync("git", ["init", "-b", "main"], { cwd: root });
+    await execFileAsync("git", ["config", "user.email", "test@example.com"], { cwd: root });
+    await execFileAsync("git", ["config", "user.name", "Test"], { cwd: root });
+    await writeFile(join(root, "README.md"), "# base\n", "utf8");
+    await execFileAsync("git", ["add", "."], { cwd: root });
+    await execFileAsync("git", ["commit", "-m", "init"], { cwd: root });
 
-test("update: open object with disposition rejected (20 §8: disposition ⇔ terminal)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const result = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: { ...read1.value.frontmatter, disposition: "不应出现" }, bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "x",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-  });
-});
-
-test("update: open object with relations rejected (20 §11 status gating)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const result = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: {
-        ...read1.value.frontmatter,
-        relations: [{ relation_key: "merged-into", target: { object_uid: "11111111-1111-4111-8111-111111111111" } }],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "x",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/relations_invalid");
-  });
-});
-
-test("update: merged-into with cardinality 2 rejected (20 §11 cardinality 1)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const result = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      frontmatterAfter: {
-        ...terminalAfter(read1.value.frontmatter, "discarded", "合并到两个目标"),
-        relations: [
-          { relation_key: "merged-into", target: { object_uid: "11111111-1111-4111-8111-111111111111" } },
-          { relation_key: "merged-into", target: { object_uid: "22222222-2222-4222-8222-222222222222" } },
-        ],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "合并",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/relations_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("cardinality 1")), JSON.stringify(result.error.details.issues));
-  });
-});
-
-test("update: merged-into and split-into mixed rejected (20 §9.3/§11 no mixing)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const result = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      frontmatterAfter: {
-        ...terminalAfter(read1.value.frontmatter, "discarded", "又合并又拆分"),
-        relations: [
-          { relation_key: "merged-into", target: { object_uid: "11111111-1111-4111-8111-111111111111" } },
-          { relation_key: "split-into", target: { object_uid: "22222222-2222-4222-8222-222222222222" } },
-        ],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "混用",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/relations_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("must not be mixed")), JSON.stringify(result.error.details.issues));
-  });
-});
-
-test("update: merge target that does not exist rejected (20 §11 目标可解析)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const result = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      frontmatterAfter: {
-        ...terminalAfter(read1.value.frontmatter, "discarded", "合并到不存在的对象"),
-        relations: [{ relation_key: "merged-into", target: { object_uid: "99999999-9999-4999-8999-999999999999" } }],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "合并",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/relation_target_unresolvable");
-  });
-});
-
-test("update: merge target exists but is not open rejected (20 §11 target must be open)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const b = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), title: "目标 Intent B" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(b.ok, JSON.stringify(b.error));
-    const bUid = b.value.object_uid;
-    const readB1 = await readIntentObject({ factSourceRoot: root, objectUid: bUid });
-    const bImpl = await updateIntentObject({
-      factSourceRoot: root, objectUid: bUid, expectedFingerprint: readB1.value.fingerprint,
-      frontmatterAfter: terminalAfter(readB1.value.frontmatter, "implemented", "已落实。"),
-      frontmatterRemovals: REMOVE_PRIORITY,
-      bodyMarkdownAfter: validBodyMarkdown(), changeSummary: "目标转入 implemented",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(bImpl.ok, JSON.stringify(bImpl.error));
-
-    const a = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: validFrontmatterDraft(), bodyMarkdown: validBodyMarkdown() , sessionSignature: TEST_SIGNATURE});
-    assert.ok(a.ok);
-    const readA = await readIntentObject({ factSourceRoot: root, objectUid: a.value.object_uid });
-    const result = await updateIntentObject({
-      factSourceRoot: root, objectUid: a.value.object_uid, expectedFingerprint: readA.value.fingerprint,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      frontmatterAfter: {
-        ...terminalAfter(readA.value.frontmatter, "discarded", "合并到已终态目标"),
-        relations: [{ relation_key: "merged-into", target: { object_uid: bUid } }],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(), changeSummary: "合并",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/relation_target_unresolvable");
-  });
-});
-
-test("update: implemented with split-into relations rejected (20 §9.1/§14.1 implemented never carries merge/split relations)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const created = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(created.ok);
-    const uid = created.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const result = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      frontmatterAfter: {
-        ...terminalAfter(read1.value.frontmatter, "implemented", "已落实。"),
-        relations: [{ relation_key: "split-into", target: { object_uid: "11111111-1111-4111-8111-111111111111" } }],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(draft), changeSummary: "拆分却写成 implemented",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/relations_invalid");
-  });
-});
-
-
-test("merge: A read-back then discarded+merged-into→B (B stays open) succeeds", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const a = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), title: "A 被合并议题" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    const b = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), title: "B 合并目标" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(a.ok && b.ok, JSON.stringify({ a: a.error, b: b.error }));
-
-    const readA = await readIntentObject({ factSourceRoot: root, objectUid: a.value.object_uid });
-    assert.ok(readA.ok);
-    assert.equal(readA.value.body_valid, true);
-
-    const updated = await updateIntentObject({
-      factSourceRoot: root, objectUid: a.value.object_uid, expectedFingerprint: readA.value.fingerprint,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      frontmatterAfter: {
-        ...terminalAfter(readA.value.frontmatter, "discarded", "合并：议题收敛进 B。"),
-        relations: [{ relation_key: "merged-into", target: { object_uid: b.value.object_uid } }],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(),
-      changeSummary: "合并进 B",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(updated.ok, JSON.stringify(updated.error));
-
-    const readA2 = await readIntentObject({ factSourceRoot: root, objectUid: a.value.object_uid });
-    assert.equal(readA2.value.frontmatter.status, "discarded");
-    assert.equal(readA2.value.frontmatter.relations.length, 1);
-    assert.equal(readA2.value.frontmatter.relations[0].relation_key, "merged-into");
-    assert.equal(readA2.value.frontmatter.relations[0].target.object_uid, b.value.object_uid);
-
-    const readB = await readIntentObject({ factSourceRoot: root, objectUid: b.value.object_uid });
-    assert.equal(readB.value.frontmatter.status, "open");
-  });
-});
-
-test("split: A discarded+split-into→B,C (both open) succeeds (20 §9.3 拆分)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const b = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), title: "B 子议题" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    const c = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), title: "C 子议题" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(b.ok && c.ok, JSON.stringify({ b: b.error, c: c.error }));
-    const a = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: { ...validFrontmatterDraft(), title: "A 原议题" },
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(a.ok, JSON.stringify(a.error));
-
-    const readA = await readIntentObject({ factSourceRoot: root, objectUid: a.value.object_uid });
-    const updated = await updateIntentObject({
-      factSourceRoot: root, objectUid: a.value.object_uid, expectedFingerprint: readA.value.fingerprint,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      frontmatterAfter: {
-        ...terminalAfter(readA.value.frontmatter, "discarded", "拆分：分化出 B、C 两个独立子议题。"),
-        relations: [
-          { relation_key: "split-into", target: { object_uid: b.value.object_uid } },
-          { relation_key: "split-into", target: { object_uid: c.value.object_uid } },
-        ],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(),
-      changeSummary: "拆分为 B、C",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(updated.ok, JSON.stringify(updated.error));
-
-    const readA2 = await readIntentObject({ factSourceRoot: root, objectUid: a.value.object_uid });
-    assert.equal(readA2.value.frontmatter.status, "discarded");
-    assert.equal(readA2.value.frontmatter.relations.length, 2);
-    assert.ok(readA2.value.frontmatter.relations.every((r) => r.relation_key === "split-into"));
-
-    const readB = await readIntentObject({ factSourceRoot: root, objectUid: b.value.object_uid });
-    const readC = await readIntentObject({ factSourceRoot: root, objectUid: c.value.object_uid });
-    assert.equal(readB.value.frontmatter.status, "open");
-    assert.equal(readC.value.frontmatter.status, "open");
-  });
-});
-
-
-test("create: evolution with 21 entries exceeds the cap (20 §8 上限 20 项)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const evolution = Array.from({ length: 21 }, (_, i) => ({ at: `2026-09-0${(i % 9) + 1}T00:00:00Z`, summary: `第 ${i} 次转折` }));
-    const draft = { ...validFrontmatterDraft(), evolution };
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("cap")), JSON.stringify(result.error.details.issues));
-  });
-});
-
-test("create: evolution entry missing at or summary rejected (20 §8 evolution shape)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const missingAt = { ...validFrontmatterDraft(), evolution: [{ summary: "无 at" }] };
-    const r1 = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: missingAt, bodyMarkdown: validBodyMarkdown(missingAt) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!r1.ok);
-    assert.equal(r1.error.code, "intent/frontmatter_invalid");
-    assert.ok(r1.error.details.issues.some((i) => i.includes("at")), JSON.stringify(r1.error.details.issues));
-
-    const missingSummary = { ...validFrontmatterDraft(), evolution: [{ at: "2026-09-09T12:00:00Z" }] };
-    const r2 = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: missingSummary, bodyMarkdown: validBodyMarkdown(missingSummary) , sessionSignature: TEST_SIGNATURE});
-    assert.ok(!r2.ok);
-    assert.equal(r2.error.code, "intent/frontmatter_invalid");
-    assert.ok(r2.error.details.issues.some((i) => i.includes("summary")), JSON.stringify(r2.error.details.issues));
-  });
-});
-
-
-test("read: invalid uid shape rejected (03 §6.1 canonical uid)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const result = await readIntentObject({ factSourceRoot: root, objectUid: "../../etc/passwd" });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/invalid_uid");
-  });
-});
-
-test("body structure: exactly one H1 — an extra title heading is rejected (20 §8)", () => {
-  const base = "## 当前理解\n\nA\n\n## 调查问题\n\nB\n\n## 调查边界\n\nC";
-
-  assert.ok(validateIntentBodyStructure(`# T\n\n${base}`, "T", 0).ok);
-
-  const dupConsecutive = validateIntentBodyStructure(`# T\n\n# T\n\n${base}`, "T", 0);
-  assert.ok(!dupConsecutive.ok, "consecutive duplicate H1 must be rejected");
-  assert.ok(dupConsecutive.issues.some((i) => i.includes("exactly 1 H1")), JSON.stringify(dupConsecutive.issues));
-
-  const dupMiddle = validateIntentBodyStructure(
-    "# T\n\n## 当前理解\n\nA\n\n# T\n\n## 调查问题\n\nB\n\n## 调查边界\n\nC", "T", 0);
-  assert.ok(!dupMiddle.ok, "H1 in the middle of the body must be rejected");
-
-  const dupLast = validateIntentBodyStructure(`# T\n\n${base}\n\n# T`, "T", 0);
-  assert.ok(!dupLast.ok, "trailing H1 must be rejected");
-
-  assert.ok(!validateIntentBodyStructure(`# X\n\n${base}`, "T", 0).ok);
-});
-
-test("body structure: H1 scan follows CommonMark ATX semantics (20 §8)", () => {
-  const base = "## 当前理解\n\nA\n\n## 调查问题\n\nB\n\n## 调查边界\n\nC";
-
-  assert.ok(!validateIntentBodyStructure(`# T\n\n   # T\n\n${base}`, "T", 0).ok, "indented duplicate H1 must be counted");
-  assert.ok(!validateIntentBodyStructure(`# T\n\n#\tT\n\n${base}`, "T", 0).ok, "tab-separated duplicate H1 must be counted");
-
-  assert.ok(validateIntentBodyStructure(`# T   \n\n${base}`, "T", 0).ok, "trailing spaces on the H1 are legal");
-  assert.ok(validateIntentBodyStructure(`# T\n\n\u0060\u0060\u0060\n# T\n\u0060\u0060\u0060\n\n${base}`, "T", 0).ok, "a `#` inside a fenced code block is not a heading");
-  assert.ok(validateIntentBodyStructure(`# T\r\n\r\n${base.replace(/\n/g, "\r\n")}`, "T", 0).ok, "CRLF body is a legal carrier");
-});
-
-
-async function seedResearch(root, uid, title = "目标调研对象") {
-  const { mkdir } = await import("node:fs/promises");
-  await mkdir(join(root, "reports"), { recursive: true });
-  await writeFile(
-    join(root, "reports", `report-${uid}.md`),
-    `---\nobject_uid: ${uid}\ntitle: ${title}\nstatus: active\n---\n\n## 研究问题\nfixture\n`,
-    "utf8",
-  );
-}
-
-const REF_UID = "0ca1ab2c-7976-431b-a3d2-2f9e346ff345";
-const OTHER_UID = "11111111-2222-4333-8444-555555555555";
-
-test("refs: create with a resolvable target lands and round-trips (20 §8, 03 §7.2)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await seedResearch(root, REF_UID);
-    const draft = { ...validFrontmatterDraft(), refs: [{ object_uid: REF_UID }] };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(result.ok, JSON.stringify(result.error));
-    const read = await readIntentObject({ factSourceRoot: root, objectUid: result.value.object_uid });
-    assert.deepEqual(read.value.frontmatter.refs, [{ object_uid: REF_UID }]);
-  });
-});
-
-test("refs: unresolvable target is a zero-write rejection (03 §7.2 mechanical boundary)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = { ...validFrontmatterDraft(), refs: [{ object_uid: REF_UID }] };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/refs_unresolvable");
-    const { readdir } = await import("node:fs/promises");
-    const entries = await readdir(join(root, INTENT_DIRECTORY)).catch(() => []);
-    assert.deepEqual(entries.filter((f) => f.endsWith(".md")), []);
-  });
-});
-
-test("refs: a target in another project's directory set is not resolvable (同项目约束)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = { ...validFrontmatterDraft(), refs: [{ object_uid: OTHER_UID }] };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/refs_unresolvable");
-  });
-});
-
-test("refs: non-canonical uid shape rejected by the field contract", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = { ...validFrontmatterDraft(), refs: [{ object_uid: "not-a-uid" }] };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("canonical UUIDv4")));
-  });
-});
-
-test("refs: empty array rejected (03 §6.1 — no fabricated conditional field)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = { ...validFrontmatterDraft(), refs: [] };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("fabricates a conditional field")));
-  });
-});
-
-test("refs: cap of 10 entries enforced (20 §8)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const refs = Array.from({ length: 11 }, (_, i) => ({
-      object_uid: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
-    }));
-    const draft = { ...validFrontmatterDraft(), refs };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("cap")));
-  });
-});
-
-test("refs: target title must NOT be copied into the carrier (03 §7.2 minimal shape)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await seedResearch(root, REF_UID);
-    const draft = { ...validFrontmatterDraft(), refs: [{ object_uid: REF_UID, title: "抄来的标题" }] };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("beyond object_uid")));
-  });
-});
-
-test("refs: duplicate targets rejected (03 §7.2 invariant 3 — no synonymous duplicates)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await seedResearch(root, REF_UID);
-    const draft = { ...validFrontmatterDraft(), refs: [{ object_uid: REF_UID }, { object_uid: REF_UID }] };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!result.ok);
-    assert.equal(result.error.code, "intent/frontmatter_invalid");
-    assert.ok(result.error.details.issues.some((i) => i.includes("duplicate target")));
-  });
-});
-
-test("refs: a closed (discarded) target stays a legal reference (20 §8 — state-neutral)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await seedResearch(root, REF_UID);
+    await execFileAsync("git", ["checkout", "-b", "feat/other-branch"], { cwd: root });
+    const otherUid = "22222222-2222-4222-8222-222222222222";
+    await mkdir(join(root, "ldvh-base", "intents"), { recursive: true });
     await writeFile(
-      join(root, "reports", `report-${REF_UID}.md`),
-      `---\nobject_uid: ${REF_UID}\ntitle: 已废弃的目标\nstatus: retired\n---\n\n## 研究问题\nfixture\n`,
+      join(root, "ldvh-base", "intents", `intent-${otherUid}.md`),
+      [
+        "---",
+        `object_uid: ${otherUid}`,
+        "fact_type_key: intent",
+        "title: 他分支实验意图",
+        "status: parked",
+        "priority: P1",
+        "paths:",
+        "  - src/experimental.py",
+        "created_at: 2026-12-17T00:00:00Z",
+        "---",
+        "",
+        "# 他分支实验意图",
+        "",
+        "仅存在于 feat/other-branch。",
+        "",
+      ].join("\n"),
       "utf8",
     );
-    const draft = { ...validFrontmatterDraft(), refs: [{ object_uid: REF_UID }] };
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(result.ok, JSON.stringify(result.error));
+    await execFileAsync("git", ["add", "."], { cwd: root });
+    await execFileAsync("git", ["commit", "-m", "feat intent"], { cwd: root });
+
+    await execFileAsync("git", ["checkout", "main"], { cwd: root });
+    const other = await listOtherBranchIntents({ projectRoot: root, currentUids: [] });
+    assert.equal(other.length, 1);
+    assert.equal(other[0].object_uid, otherUid);
+    assert.equal(other[0].branch_badge, "feat/other-branch");
+    assert.equal(other[0].status, "parked");
+
+    // 当前视图已有该 UID 时自动去重排除
+    const deduped = await listOtherBranchIntents({ projectRoot: root, currentUids: [otherUid] });
+    assert.equal(deduped.length, 0);
   });
-});
-
-test("refs: update may add and remove associations (state-neutral, no status gate)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await seedResearch(root, REF_UID);
-    const draft = { ...validFrontmatterDraft() };
-    const created = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(created.ok, JSON.stringify(created.error));
-    const uid = created.value.object_uid;
-
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const bodyAfter = read1.value.body.replace(/^#\s.*\r?\n\r?\n?/, "");
-    const upd = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: { ...read1.value.frontmatter, refs: [{ object_uid: REF_UID }] },
-      bodyMarkdownAfter: bodyAfter,
-      changeSummary: "补充关联",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(upd.ok, JSON.stringify(upd.error));
-
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.deepEqual(read2.value.frontmatter.refs, [{ object_uid: REF_UID }]);
-  });
-});
-
-test("refs: F1 list projection carries refs for the Human card (20 §12)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await seedResearch(root, REF_UID);
-    const draft = { ...validFrontmatterDraft(), refs: [{ object_uid: REF_UID }] };
-    const created = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(created.ok, JSON.stringify(created.error));
-    const listed = await listIntentObjects({ factSourceRoot: root });
-    assert.ok(listed.ok, JSON.stringify(listed.error));
-    const item = listed.value.items.find((i) => i.object_uid === created.value.object_uid);
-    assert.deepEqual(item.refs, [{ object_uid: REF_UID, fact_type_key: "report" }]);
-  });
-});
-
-test("refs: resolution reports the target type and title for projection (不做第二权威)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    await seedResearch(root, REF_UID, "蓝图业界调研");
-    const resolved = await resolveRefsTargets(root, [{ object_uid: REF_UID }]);
-    assert.ok(resolved.ok, JSON.stringify(resolved));
-    assert.equal(resolved.resolved.get(REF_UID).type, "report");
-    assert.equal(resolved.resolved.get(REF_UID).title, "蓝图业界调研");
-  });
-});
-
-test("refs: omitted stays omitted (03 §6.1 — no empty placeholder written)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const result = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(draft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(result.ok, JSON.stringify(result.error));
-    const raw = await readFile(join(root, INTENT_DIRECTORY, intentFileName(result.value.object_uid)), "utf8");
-    assert.ok(!raw.includes("refs:"), "refs must not be materialised as an empty placeholder");
-  });
-});
-
-
-async function seedDiscardedParentWithRelation(root, targetUid) {
-  const draft = validFrontmatterDraft();
-  const created = await createIntentObjectWithCandidate({
-    factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: validBodyMarkdown(draft),
-    sessionSignature: TEST_SIGNATURE,
-  });
-  assert.ok(created.ok, JSON.stringify(created.error));
-  const uid = created.value.object_uid;
-  const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-  const r = await updateIntentObject({
-    factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-    frontmatterRemovals: REMOVE_PRIORITY,
-    frontmatterAfter: {
-      ...terminalAfter(read1.value.frontmatter, "discarded", "已拆往子议题，本对象不再以原形态存在。"),
-      relations: [{ relation_key: "split-into", target: { object_uid: targetUid } }],
-    },
-    bodyMarkdownAfter: validBodyMarkdown(draft),
-    changeSummary: "终态转换 open→discarded（拆分）",
-    sessionSignature: TEST_SIGNATURE,
-  });
-  assert.ok(r.ok, JSON.stringify(r.error));
-  return { uid, draft, fingerprint: r.value.fingerprint };
-}
-
-async function terminateObject(root, uid, status, disposition, draft) {
-  const read = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-  const r = await updateIntentObject({
-    factSourceRoot: root, objectUid: uid, expectedFingerprint: read.value.fingerprint,
-    frontmatterAfter: terminalAfter(read.value.frontmatter, status, disposition),
-    frontmatterRemovals: REMOVE_PRIORITY,
-    bodyMarkdownAfter: validBodyMarkdown(draft),
-    changeSummary: `终态转换 open→${status}`,
-    sessionSignature: TEST_SIGNATURE,
-  });
-  assert.ok(r.ok, JSON.stringify(r.error));
-}
-
-test("关系目标写入时须 open（写入前置条件）：指向已终态目标的新关系被零写入拒绝 (20 §11)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const childDraft = validFrontmatterDraft({ title: "子议题（先终态）" });
-    const child = await createIntentObjectWithCandidate({
-      factSourceRoot: root, frontmatterDraft: childDraft, bodyMarkdown: validBodyMarkdown(childDraft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(child.ok);
-    const childUid = child.value.object_uid;
-    await terminateObject(root, childUid, "implemented", "直接落实完毕。", childDraft);
-
-    const parentDraft = validFrontmatterDraft({ title: "父议题" });
-    const parent = await createIntentObjectWithCandidate({
-      factSourceRoot: root, frontmatterDraft: parentDraft, bodyMarkdown: validBodyMarkdown(parentDraft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(parent.ok);
-    const uid = parent.value.object_uid;
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const bad = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read1.value.fingerprint,
-      frontmatterRemovals: REMOVE_PRIORITY,
-      frontmatterAfter: {
-        ...terminalAfter(read1.value.frontmatter, "discarded", "拆往子议题。"),
-        relations: [{ relation_key: "split-into", target: { object_uid: childUid } }],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(parentDraft),
-      changeSummary: "试图拆往已终态目标",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!bad.ok, "写入时刻非 open 的目标必须被拒绝");
-    assert.equal(bad.error.code, "intent/relation_target_unresolvable");
-
-    const after = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(after.value.frontmatter.status, "open");
-    assert.equal(after.value.frontmatter.relations, undefined);
-  });
-});
-
-test("子议题事后转终态：父对象的无关内容更正仍被放行（C 解锁死锁） (20 §11/§13/§9.2)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const childDraft = validFrontmatterDraft({ title: "子议题" });
-    const child = await createIntentObjectWithCandidate({
-      factSourceRoot: root, frontmatterDraft: childDraft, bodyMarkdown: validBodyMarkdown(childDraft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(child.ok);
-    const childUid = child.value.object_uid;
-
-    const { uid, draft, fingerprint } = await seedDiscardedParentWithRelation(root, childUid);
-
-    await terminateObject(root, childUid, "discarded", "子议题自身决定不再跟踪。", childDraft);
-    const childRead = await readIntentObject({ factSourceRoot: root, objectUid: childUid });
-    assert.equal(childRead.value.frontmatter.status, "discarded");
-
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const correction = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read2.value.fingerprint,
-      frontmatterAfter: { ...read2.value.frontmatter, disposition: "更正后的终态理由。" },
-      bodyMarkdownAfter: validBodyMarkdown(draft),
-      changeSummary: "更正终态理由（与既有关系无关）",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(correction.ok, `无关内容更正应被放行，实际被拒：${JSON.stringify(correction.error)}`);
-
-    const read3 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.equal(read3.value.frontmatter.disposition, "更正后的终态理由。");
-    assert.deepEqual(read3.value.frontmatter.relations, [
-      { relation_key: "split-into", target: { object_uid: childUid } },
-    ]);
-    assert.equal(read3.value.frontmatter.status, "discarded");
-  });
-});
-
-test("既有关系中目标已终态，但写入时若同时新增非 open 目标仍被拒（混合情形取差集） (20 §11)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const childDraft = validFrontmatterDraft({ title: "子议题" });
-    const child = await createIntentObjectWithCandidate({
-      factSourceRoot: root, frontmatterDraft: childDraft, bodyMarkdown: validBodyMarkdown(childDraft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(child.ok);
-    const childUid = child.value.object_uid;
-
-    const deadDraft = validFrontmatterDraft({ title: "先行终态对象" });
-    const dead = await createIntentObjectWithCandidate({
-      factSourceRoot: root, frontmatterDraft: deadDraft, bodyMarkdown: validBodyMarkdown(deadDraft),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(dead.ok);
-    await terminateObject(root, dead.value.object_uid, "implemented", "已落实。", deadDraft);
-
-    const { uid, draft } = await seedDiscardedParentWithRelation(root, childUid);
-    await terminateObject(root, childUid, "discarded", "放弃。", childDraft);
-
-    const read2 = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    const mixed = await updateIntentObject({
-      factSourceRoot: root, objectUid: uid, expectedFingerprint: read2.value.fingerprint,
-      frontmatterAfter: {
-        ...read2.value.frontmatter,
-        relations: [
-          { relation_key: "split-into", target: { object_uid: childUid } },
-          { relation_key: "split-into", target: { object_uid: dead.value.object_uid } },
-        ],
-      },
-      bodyMarkdownAfter: validBodyMarkdown(draft),
-      changeSummary: "在既有关系之外新增一条指向非 open 目标的关系",
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(!mixed.ok, "新增的目标仍须满足写入时的 open 前置条件");
-    assert.equal(mixed.error.code, "intent/relation_target_unresolvable");
-  });
-});
-
-
-test("存量兼容：读取含历史 serves 字段的旧 Intent 不报错，更新后自动剥离，主动传入 serves 被拒", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const created = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: validFrontmatterDraft(),
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(created.ok, JSON.stringify(created.error));
-    const uid = created.value.object_uid;
-    const filePath = join(root, INTENT_DIRECTORY, intentFileName(uid));
-    const raw = await readFile(filePath, "utf8");
-    await writeFile(
-      filePath,
-      raw.replace("priority: P2", "serves: 11111111-1111-4111-8111-111111111111\npriority: P2"),
-      "utf8",
-    );
-
-    const readLegacy = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(readLegacy.ok, `读取含历史 serves 的 Intent 不应报错：${JSON.stringify(readLegacy.error)}`);
-
-    const listed = await listIntentObjects({ factSourceRoot: root });
-    assert.ok(listed.ok);
-    assert.equal(listed.value.items.length, 1);
-    assert.equal("serves" in listed.value.items[0], false);
-
-    const rejectedUpdate = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: readLegacy.value.fingerprint,
-      frontmatterAfter: { ...readLegacy.value.frontmatter, serves: "22222222-2222-4222-8222-222222222222" },
-      bodyMarkdownAfter: readLegacy.value.body.replace(/^#[^\n]*\n/, "").trim(),
-      changeSummary: "尝试在更新时写入 serves",
-      sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
-    });
-    assert.ok(!rejectedUpdate.ok);
-    assert.equal(rejectedUpdate.error.code, "intent/frontmatter_invalid");
-
-    const { serves: _dropped, ...cleanAfter } = readLegacy.value.frontmatter;
-    cleanAfter.summary = "回归：更新旧 Intent 时自动剥离历史 serves";
-    const updated = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: uid,
-      expectedFingerprint: readLegacy.value.fingerprint,
-      frontmatterAfter: cleanAfter,
-      bodyMarkdownAfter: readLegacy.value.body.replace(/^#[^\n]*\n/, "").trim(),
-      changeSummary: "更新摘要并剥离历史 serves",
-      sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
-    });
-    assert.ok(updated.ok, `更新旧 Intent 不应因历史 serves 受阻：${JSON.stringify(updated.error)}`);
-
-    const readAfter = await readIntentObject({ factSourceRoot: root, objectUid: uid });
-    assert.ok(readAfter.ok);
-    assert.equal("serves" in readAfter.value.frontmatter, false, "更新写回后应已自动剥离历史 serves");
-  });
-});
-
-
-test("update: 字段形状错与 refs 不可解析同时成立时，一次拒绝把两层都报出来", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const created = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: validFrontmatterDraft(),
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(created.ok, JSON.stringify(created.error));
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: created.value.object_uid });
-    assert.ok(read1.ok);
-
-    const updated = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: created.value.object_uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: {
-        title: "",
-        refs: [{ object_uid: "11111111-1111-4111-8111-111111111111" }],
-      },
-      bodyMarkdownAfter: read1.value.body.replace(/^#[^\n]*\n/, "").trim(),
-      changeSummary: "两个错误同时成立",
-      sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
-    });
-
-    assert.ok(!updated.ok, "两类错误都成立时必须拒绝");
-    const failedCodes = updated.error.details?.failed_codes ?? [];
-    assert.deepEqual(
-      [...failedCodes].sort(),
-      ["intent/frontmatter_invalid", "intent/refs_unresolvable"],
-      `一次拒绝须把两层都报出来，否则调用方要再撞一轮；实际只报了 ${JSON.stringify(failedCodes)}`,
-    );
-    const issues = updated.error.details?.issues ?? [];
-    assert.ok(issues.some((i) => String(i).includes("title")), JSON.stringify(issues));
-    assert.ok(issues.some((i) => String(i).includes("refs target")), JSON.stringify(issues));
-  });
-});
-
-test("update: 只有一个错误时，报错形态与合并前一致（不引入多余的 failed_codes）", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const created = await createIntentObjectWithCandidate({
-      factSourceRoot: root,
-      frontmatterDraft: validFrontmatterDraft(),
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.ok(created.ok, JSON.stringify(created.error));
-    const read1 = await readIntentObject({ factSourceRoot: root, objectUid: created.value.object_uid });
-
-    const updated = await updateIntentObject({
-      factSourceRoot: root,
-      objectUid: created.value.object_uid,
-      expectedFingerprint: read1.value.fingerprint,
-      frontmatterAfter: { title: "" },
-      bodyMarkdownAfter: read1.value.body.replace(/^#[^\n]*\n/, "").trim(),
-      changeSummary: "只有字段错",
-      sessionSignature: authoritativeSignature({ provider: "p", model: "m" }),
-    });
-
-    assert.ok(!updated.ok);
-    assert.equal(updated.error.code, "intent/frontmatter_invalid");
-    assert.equal(updated.error.details?.failed_codes, undefined, "单错时不应出现 failed_codes");
-    assert.match(updated.error.message, /updated frontmatter failed mechanical checks/);
-  });
-});
-
-
-test("precheck: 通过时交还候选指纹，且**不落盘、不生成对象标识**（20 §13）", async () => {
-  await withTemp("intent-precheck.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const body = validBodyMarkdown();
-    const pre = await precheckIntentCreate({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: body,
-      dedupResult: "查重结论（夹具）：无同题重叠。",
-    });
-    assert.equal(pre.ok, true, JSON.stringify(pre.error));
-    assert.equal(pre.value.mechanical_outcome, "passed", JSON.stringify(pre.value));
-    assert.match(pre.value.candidate_fingerprint, /^[0-9a-f]{64}$/);
-    assert.equal(pre.value.object_uid, null, "预检不得交还对象标识");
-    assert.equal(pre.value.object_uid === undefined, false);
-    const { readdir } = await import("node:fs/promises");
-    const files = await readdir(join(root, INTENT_DIRECTORY)).catch(() => []);
-    assert.deepEqual(files.filter((f) => f.endsWith(".md")), [], "预检必须零写入");
-  });
-});
-
-test("precheck: 缺 dedup_result 判为 unverifiable（20 §13 要求预检含该入口检查）", async () => {
-  await withTemp("intent-precheck.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const body = validBodyMarkdown();
-    const pre = await precheckIntentCreate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: body });
-    assert.equal(pre.value.mechanical_outcome, "unverifiable", JSON.stringify(pre.value));
-    assert.equal(pre.value.error_code, "intent/dedup_result_required");
-  });
-});
-
-test("precheck: 与 create 对同一候选判同一结论（20 §13 双入口一致性）", async () => {
-  await withTemp("intent-precheck.", async (root) => {
-    const bad = { ...validFrontmatterDraft(), title: "长".repeat(41) };
-    const body = validBodyMarkdown();
-    const pre = await precheckIntentCreate({ factSourceRoot: root, frontmatterDraft: bad, bodyMarkdown: body, dedupResult: "d" });
-    assert.equal(pre.value.mechanical_outcome, "failed", JSON.stringify(pre.value));
-    const write = await createIntentObject({
-      factSourceRoot: root,
-      frontmatterDraft: bad,
-      bodyMarkdown: body,
-      sessionSignature: TEST_SIGNATURE,
-      expectedCandidateFingerprint: computeIntentCreateCandidateFingerprint(bad, body),
-    });
-    assert.equal(write.ok, false);
-    assert.equal(pre.value.error_code, write.error.code, "两个入口必须判同一个结论");
-  });
-});
-
-test("create: 不再强要求携带候选指纹；不传可创建，传错指纹仍拒", async () => {
-  await withTemp("intent-precheck.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const body = validBodyMarkdown();
-    const created = await createIntentObject({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: body,
-      sessionSignature: TEST_SIGNATURE,
-    });
-    assert.equal(created.ok, true, JSON.stringify(created.error));
-  });
-});
-
-test("create: 候选在预检后发生变化即被拒（20 §13 指纹只属于它跑过的内容）", async () => {
-  await withTemp("intent-precheck.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const body = validBodyMarkdown();
-    const stale = computeIntentCreateCandidateFingerprint(draft, body);
-    const changed = { ...draft, summary: `${draft.summary}（改过）` };
-    const created = await createIntentObject({
-      factSourceRoot: root,
-      frontmatterDraft: changed,
-      bodyMarkdown: body,
-      sessionSignature: TEST_SIGNATURE,
-      expectedCandidateFingerprint: stale,
-    });
-    assert.equal(created.ok, false);
-    assert.equal(created.error.code, "intent/candidate_changed");
-  });
-});
-
-test("dryRun: 结果里不得出现任何 uuid 形态标识，也不落盘（20 §13「dry run 路径生成后丢弃，须随本批修正」）", async () => {
-  await withTemp("intent-precheck.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const dry = await createIntentObject({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-      dryRun: true,
-    });
-    assert.equal(dry.ok, true, JSON.stringify(dry.error));
-    assert.equal(dry.value.dry_run, true);
-    const UUID_ANYWHERE = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i;
-    const serialized = JSON.stringify(dry.value);
-    assert.doesNotMatch(serialized, UUID_ANYWHERE, "干跑结果里不得出现任何 uuid 形态的对象标识");
-    const dry2 = await createIntentObject({
-      factSourceRoot: root,
-      frontmatterDraft: draft,
-      bodyMarkdown: validBodyMarkdown(),
-      sessionSignature: TEST_SIGNATURE,
-      dryRun: true,
-    });
-    assert.deepEqual(dry.value, dry2.value, "两次干跑的结果必须一致（铸真 uid 会破坏这一点）");
-    const { readdir } = await import("node:fs/promises");
-    const files = await readdir(join(root, INTENT_DIRECTORY)).catch(() => []);
-    assert.deepEqual(files.filter((f) => f.endsWith(".md")), [], "dry run 必须零写入");
-  });
-});
-
-test("候选指纹: 剥离 status、保留 change_summary（20 §13 逐字登记）", () => {
-  const base = { title: "T", question: "q?", scope_boundary: "s", purpose: "i", summary: "sm" };
-  const body = "## 当前理解\n\n## 调查问题\n\n## 调查边界\n";
-  const a = computeIntentCreateCandidateFingerprint(base, body);
-  assert.equal(computeIntentCreateCandidateFingerprint({ ...base, status: "open" }, body), a);
-  assert.notEqual(computeIntentCreateCandidateFingerprint({ ...base, change_summary: "另一个理由" }, body), a);
-  assert.notEqual(computeIntentCreateCandidateFingerprint(base, body + "补一句。"), a);
 });

@@ -596,11 +596,12 @@ export async function createLdvhMcpServer(options = {}) {
     let value;
     try {
       const writes = HUMAN_GATE_TOOLS.has(toolName) || toolName.endsWith("_write") || toolName === "ldvh_pitfall_arm_delegate";
-      const recorderCreate = header.codexSession?.value?.agentRole === CODEX_EXPERIENCE_AGENT
-        && toolName === "ldvh_pitfall_write" && cleanArgs.action === "create";
+      const recorderWrite = header.codexSession?.value?.agentRole === CODEX_EXPERIENCE_AGENT
+        && toolName === "ldvh_pitfall_write"
+        && (cleanArgs.action === "create" || cleanArgs.action === "update");
       let blocked;
-      if (codex && header.origin === "subagent" && writes && !recorderCreate) {
-        blocked = "Codex 子代理只能在获得授权后通过 LDVH 经验记录代理创建 Pitfall。";
+      if (codex && header.origin === "subagent" && writes && !recorderWrite) {
+        blocked = "Codex 子代理只能在获得授权后通过 ldvh-experience-recorder 写入或软退役 Pitfall。";
       } else if (codex && toolName === "ldvh_goal_write" && !header.explicitHumanConfirmed) {
         blocked = "修改 Goal 之前需要 Human 明确确认。呈报内容并取得确认后，传入 human_confirmed=true。";
       }

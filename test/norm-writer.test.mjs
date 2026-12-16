@@ -77,7 +77,7 @@ test("frontmatter: closed set rejects unknown fields; direction_key uses the 01.
 	assert.ok(bad.issues.some((issue) => issue.includes("direction_key")));
 });
 
-test("frontmatter: title cap is 40 characters (23 §8)", () => {
+test("frontmatter: title cap is 50 characters", () => {
 	const base = {
 		object_uid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 		fact_type_key: "norm",
@@ -85,10 +85,10 @@ test("frontmatter: title cap is 40 characters (23 §8)", () => {
 		status: "active",
 		direction_key: "code-style",
 	};
-	assert.equal(validateNormFrontmatter({ ...base, title: "x".repeat(40) }).ok, true);
-	const over = validateNormFrontmatter({ ...base, title: "x".repeat(41) });
+	assert.equal(validateNormFrontmatter({ ...base, title: "x".repeat(50) }).ok, true);
+	const over = validateNormFrontmatter({ ...base, title: "x".repeat(51) });
 	assert.equal(over.ok, false);
-	assert.ok(over.issues.some((issue) => issue.includes("≤ 40")));
+	assert.ok(over.issues.some((issue) => issue.includes("≤ 50")));
 });
 
 test("frontmatter: status ⇔ terminal-field invariants (23 §8/§13.1)", () => {
@@ -107,18 +107,16 @@ test("frontmatter: status ⇔ terminal-field invariants (23 §8/§13.1)", () => 
 	assert.equal(validateNormFrontmatter({ ...base, status: "active", relations: [] }).ok, false);
 });
 
-test("body: all four fixed H2 sections must exist and be non-empty (23 §8)", () => {
+test("body: free-form markdown with single matching H1 and non-empty body succeeds", () => {
 	const title = "代码风格";
 	const full = `# ${title}\n\n${BODY_H2}`;
 	assert.equal(validateNormBodyStructure(full, title).ok, true);
 
-	const missing = `# ${title}\n\n## 方向定位与适用范围\n\n内容\n`;
-	const missingCheck = validateNormBodyStructure(missing, title);
-	assert.equal(missingCheck.ok, false);
-	assert.equal(missingCheck.issues.filter((issue) => issue.includes("missing required H2")).length, 3);
+	const freeform = `# ${title}\n\n任意清晰规则描述，无需强制 4 段 H2。\n`;
+	assert.equal(validateNormBodyStructure(freeform, title).ok, true);
 
-	const empty = `# ${title}\n\n## 方向定位与适用范围\n\n\n## 核心规则体系\n\nx\n## 约束与反模式\n\nx\n## 验证与遵从性检查\n\nx\n`;
-	const emptyCheck = validateNormBodyStructure(empty, title);
+	const emptyAfterH1 = `# ${title}\n\n   \n`;
+	const emptyCheck = validateNormBodyStructure(emptyAfterH1, title);
 	assert.equal(emptyCheck.ok, false);
 	assert.ok(emptyCheck.issues.some((issue) => issue.includes("non-empty")));
 });
@@ -838,19 +836,14 @@ test("23 §15.2：create 缺查重结论即硬拒，且根本不发出提问", a
 	});
 });
 
-test("23 §15.2：create 的 body 缺「方向定位与适用范围」段 ⇒ 清晰拒绝，不是内部 TypeError", async () => {
+test("自由正文支持：缺少旧版四段 H2 也可正常走完建前预检并创建", async () => {
 	await withTemp("ldvh-norm-gate.", async (base) => {
 		const f = await governedFixture(base);
 		const seams = fakeSeams("确认");
-		const noPositioning = BODY_H2.replace(/## 方向定位与适用范围\n\n[^#]*/, "");
-		assert.ok(!noPositioning.includes("## 方向定位与适用范围"), "夹具须真的缺该段");
-		const env = await runWrite({ ...CREATE_ARGS, body_markdown: noPositioning }, seams, f);
-		assert.equal(env.outcome, "invalid_request", `缺段须为 invalid_request，实际 ${env.outcome}: ${JSON.stringify(env.gaps)}`);
-		assert.ok(!String(env.gaps).includes("Cannot read properties of null"), `不得把缺段报成内部错误：${JSON.stringify(env.gaps)}`);
-		assert.ok(String(env.gaps).includes("方向定位与适用范围"), `须点名缺的是哪一段：${JSON.stringify(env.gaps)}`);
-		assert.equal(seams.calls.length, 0, "缺段时不得提问");
-		const { readdir } = await import("node:fs/promises");
-		assert.deepEqual(await readdir(join(f.root, "norms")).catch(() => []), [], "零写入");
+		const freeformBody = "只需写明清晰规则边界即可，不再强制四段式 H2 骨架。";
+		const env = await runWrite({ ...CREATE_ARGS, body_markdown: freeformBody }, seams, f);
+		assert.equal(env.outcome, "completed", `自由正文须可正常创建，实际 ${env.outcome}: ${JSON.stringify(env.gaps)}`);
+		assert.equal(seams.calls.length, 1);
 	});
 });
 
@@ -861,10 +854,10 @@ test("23 §15.2：注定失败的 create 一律不先惊动 Human（建前只读
 		const cases = [
 			["direction_key 格式非法", { ...CREATE_ARGS, frontmatter_draft: { title: "坏键", direction_key: "BAD KEY!!", status: "active" } },
 				"rejected", "norm/frontmatter_invalid", "direction_key"],
-			["title 超 40 字", { ...CREATE_ARGS, frontmatter_draft: { title: "超长标题".repeat(12), direction_key: "long-title", status: "active" } },
+			["title 超 50 字", { ...CREATE_ARGS, frontmatter_draft: { title: "超长标题".repeat(13), direction_key: "long-title", status: "active" } },
 				"rejected", "norm/frontmatter_invalid", "title"],
-			["正文骨架残缺", { ...CREATE_ARGS, body_markdown: "## 方向定位与适用范围\n\n**管什么**：只有一段。" },
-				"rejected", "norm/body_invalid", "H2"],
+			["正文中缺少实际内容", { ...CREATE_ARGS, body_markdown: "   " },
+				"invalid_request", "body_markdown", "正文内容"],
 		];
 		for (const [name, args, wantOutcome, wantCode, wantReason] of cases) {
 			const seams = fakeSeams("确认");
@@ -1003,7 +996,7 @@ test("23 §15.2：宿主 schema 已挡住「呈报为空」这条路——故真
 	});
 });
 
-test("23 §15.2：active → active 更新不问；active → retired 必须问且拒绝时不改状态", async () => {
+test("Norm 门禁边界：纯增补 paths 免问；改正文/title 与 active→retired 必过 Human Gate", async () => {
 	await withTemp("ldvh-norm-gate.", async (base) => {
 		const f = await governedFixture(base);
 		const created = await createNormObject({
@@ -1016,18 +1009,34 @@ test("23 §15.2：active → active 更新不问；active → retired 必须问�
 		const uid = created.value.object_uid;
 		const read = await readNormObject({ factSourceRoot: f.root, objectUid: uid });
 
-		const seamsA = fakeSeams("确认");
-		const envA = await runWrite({
+		// 1) 纯改 paths: 元数据免 Human Gate
+		const seamsPaths = fakeSeams("确认");
+		const envPaths = await runWrite({
 			action: "update",
 			object_uid: uid,
 			expected_fingerprint: read.value.fingerprint,
-			frontmatter_after: {},
+			frontmatter_after: { paths: ["lib/*.js", "hooks/*.js"] },
 			body_markdown_after: read.value.body,
-			change_summary: "勘误级更新",
-		}, seamsA, f);
-		assert.equal(envA.outcome, "completed", `勘误级更新须照常完成，实际 ${envA.outcome}`);
-		assert.equal(seamsA.calls.length, 0, "同状态更新不得提问——问了就是把 Gate 扩大到不该管的范围");
+			change_summary: "补充触发路径列表",
+		}, seamsPaths, f);
+		assert.equal(envPaths.outcome, "completed", `纯改 paths 须直通成功，实际 ${envPaths.outcome}: ${JSON.stringify(envPaths.gaps)}`);
+		assert.equal(seamsPaths.calls.length, 0, "仅调整 paths 元数据时不得惊动 Human");
 
+		// 2) 改动 Norm 正文实质内容必过 Human Gate（被拒则零写入）
+		const readAfterPaths = await readNormObject({ factSourceRoot: f.root, objectUid: uid });
+		const seamsBodyDeny = fakeSeams(null);
+		const envBodyDeny = await runWrite({
+			action: "update",
+			object_uid: uid,
+			expected_fingerprint: readAfterPaths.value.fingerprint,
+			frontmatter_after: {},
+			body_markdown_after: "# 代码风格\n\n私自放宽正文规则。",
+			change_summary: "放宽核心规范正文",
+		}, seamsBodyDeny, f);
+		assert.equal(envBodyDeny.outcome, "rejected", "改动 Norm 正文未获同意必须拒绝");
+		assert.equal(seamsBodyDeny.calls.length, 1, "改动 Norm 正文必须经 Human Gate");
+
+		// 3) active -> retired 必须过 Human Gate 且被拒时不改状态
 		const read2 = await readNormObject({ factSourceRoot: f.root, objectUid: uid });
 		const seamsB = fakeSeams(null);
 		const envB = await runWrite({
