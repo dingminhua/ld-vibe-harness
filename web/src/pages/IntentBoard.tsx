@@ -177,7 +177,7 @@ export default function IntentBoard() {
     return (
       <div className="ldvh-section-grid">
         {sectionItems.map((item) => {
-          const shortRef = `intent-${item.object_uid.slice(0, 8)}`;
+          const fullObjectId = `intent-${item.object_uid}`;
           const isBusy = busyKey === `intent:${item.object_uid}`;
           const isCopied = copiedUid === item.object_uid;
           const isTerminal = item.status === 'done' || item.status === 'dropped';
@@ -185,7 +185,7 @@ export default function IntentBoard() {
             type: 'object',
             title: item.title,
             objectType: 'intent',
-            objectId: shortRef,
+            objectId: fullObjectId,
           });
           return (
             <article key={item.object_uid} className="ldvh-object-card-frame">
@@ -212,7 +212,7 @@ export default function IntentBoard() {
                   />
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <ObjectReferenceCopyButton projectId={selectedProjectId} objectId={shortRef} />
+                  <ObjectReferenceCopyButton projectId={selectedProjectId} objectId={fullObjectId} />
                   <button
                     type="button"
                     onClick={() => void handleCopyStartup(item)}
@@ -247,7 +247,7 @@ export default function IntentBoard() {
                   </h2>
                 </div>
                 <Link
-                  to={`/objects/intent/${shortRef}`}
+                  to={`/objects/intent/${fullObjectId}`}
                   title={t('intentBoard.openDetail')}
                   aria-label={t('intentBoard.openDetail')}
                   className="inline-flex shrink-0 items-center justify-center rounded-md border border-ldvh-border/60 bg-ldvh-bg/40 px-2 text-ldvh-text-secondary transition-colors hover:border-ldvh-accent/40 hover:text-ldvh-accent"

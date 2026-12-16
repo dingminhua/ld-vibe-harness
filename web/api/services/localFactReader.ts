@@ -409,10 +409,29 @@ export async function listLocalFacts(type: LocalFactType, scope: LocalFactScope)
 }
 
 const FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|norm)-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|[0-7][0-9A-HJKMNP-TV-Z]{25})$/
+const SHORT_FACT_OBJECT_ID_PATTERN = /^(pitfall|intent|norm)-([0-9a-f]{8})$/i
+
+async function resolveShortFactFile(type: LocalFactType, shortHex: string, scope: LocalFactScope): Promise<string | null> {
+  const dir = baseDirOf(scope, type)
+  if (!existsSync(dir)) return null
+  const prefix = `${type}-${shortHex.toLowerCase()}-`
+  const entries = await readdir(dir, { withFileTypes: true })
+  const matches = entries
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().startsWith(prefix) && isExpectedCarrierName(type, entry.name))
+    .map((entry) => entry.name)
+  return matches.length === 1 ? matches[0] : null
+}
 
 export async function readLocalFact(type: LocalFactType, objectId: string, scope: LocalFactScope): Promise<{ status: 'ok'; item: LocalFactItem } | { status: 'not_found'; metadata: LocalFactMetadata; issues: LocalFactIssue[] }> {
   const metadata = metadataFor(scope, type, objectId)
   if (!FACT_OBJECT_ID_PATTERN.test(objectId)) {
+    const shortMatch = SHORT_FACT_OBJECT_ID_PATTERN.exec(objectId)
+    if (shortMatch && shortMatch[1].toLowerCase() === type) {
+      const matchedFile = await resolveShortFactFile(type, shortMatch[2], scope)
+      if (matchedFile) {
+        return { status: 'ok', item: await readItemFile(scope, type, matchedFile) }
+      }
+    }
     return { status: 'not_found', metadata, issues: [{ code: 'read_failed', message: `未找到预期事实对象 ${objectId}`, path: metadata.canonical_path }] }
   }
   const expectedName = expectedFileName(type, objectId)
