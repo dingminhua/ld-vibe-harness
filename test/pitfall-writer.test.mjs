@@ -887,23 +887,9 @@ test("list: statusFilter rejects values outside the closed set (25 §9)", async 
   });
 });
 
-test("carrier coherence: the rejection names BOTH the scope and the section text, so the divergence is visible (25 §8)", () => {
-  const scope = "LDVH 辅助任务登记链路中所有对 appendPendingEntry 的调用点及 pending-queue.js 契约适用场景。";
-  const section = "LDVH 辅助任务登记链路中所有对 appendPendingEntry 的调用点及 pending-queue.js 契约适用场景；影响所有依赖辅助任务登记队列的空闲辅助执行流程。";
-  const result = validateCarrierCoherence({ scope }, ["## 症状", "x", "## 影响与适用范围", section].join("\n"));
-  assert.equal(result.ok, true, "差异不再阻断写入");
-  const issue = result.warnings[0];
-  assert.ok(issue.includes(scope), `the scope text must be quoted in full; got: ${issue}`);
-  assert.ok(issue.includes(section), `the section text must be quoted in full; got: ${issue}`);
-  assert.ok(!issue.includes("…"), "a short scope/section must not be clipped");
-});
-
-test("carrier coherence: a section longer than the print budget is clipped WITH its true length (25 §8)", () => {
-  const scope = "适用于 X 场景。";
-  const filler = "这是一段用于撑长正文的填充文字。".repeat(60);
-  const result = validateCarrierCoherence({ scope }, ["## 影响与适用范围", `${filler}${scope}`].join("\n"));
-  assert.equal(result.ok, true, "containment (not equality) is the judgement; a long section that contains the scope passes");
-  const drifted = validateCarrierCoherence({ scope: "适用于 Y 场景。" }, ["## 影响与适用范围", `${filler}适用于 Z 场景。`].join("\n"));
-  assert.equal(drifted.ok, true, "差异不再阻断写入");
-  assert.match(drifted.warnings[0], /共 \d+ 字/, "a clipped section must disclose its full length instead of silently truncating");
+test("carrier coherence: 已移除字面一致性警告并返回空 warnings", () => {
+  const result = validateCarrierCoherence({ scope: "x" }, "## 影响与适用范围\ny");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.warnings, []);
 });

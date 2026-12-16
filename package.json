@@ -69,7 +69,6 @@
     "skills",
     "agents",
     "rules",
-    "plugin-specs",
     "assets/ldvh-plugin-icon-128.png",
     "web/dist",
     "web/api-js",
@@ -127,10 +126,9 @@
     "test": "node --test test/*.test.mjs",
     "lint": "eslint .",
     "mcp": "node server/mcp-server.js",
-    "build:bundles": "node scripts/specs-bundle.mjs generate",
     "build:web": "pnpm --dir web run build:dsh",
     "check:pii": "node scripts/check-pii.mjs",
-    "prepack": "npm run build:bundles && npm run build:web && node scripts/check-pii.mjs",
-    "check": "npm run build:bundles && npm run lint && npm run build:web && npm run check:pii && npm test"
+    "prepack": "npm run build:web && node scripts/check-pii.mjs",
+    "check": "npm run lint && npm run build:web && npm run check:pii && npm test"
   }
 }

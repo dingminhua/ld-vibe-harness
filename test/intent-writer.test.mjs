@@ -395,39 +395,28 @@ test("create: empty evolution array rejected as fabricated conditional field", a
   });
 });
 
-test("create: carrier coherence — drifted question is accepted (warning only, Human 2026-11-10)", async () => {
+test("create: carrier coherence — 已移除字面一致性警告", async () => {
   await withTemp("intent-writer.", async (root) => {
     const draft = validFrontmatterDraft();
     const driftedQuestion = draft.question.replace("如何", "怎样");
     const body = `## 当前理解\n${draft.summary}\n说明。\n\n## 调查问题\n${driftedQuestion}\n背景。\n\n## 调查边界\n${draft.scope_boundary}\n边界。`;
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: body , sessionSignature: TEST_SIGNATURE});
+    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: body, sessionSignature: TEST_SIGNATURE });
     assert.ok(result.ok, JSON.stringify(result.error));
     const check = validateCarrierCoherence(draft, body);
-    assert.ok(check.warnings.some((i) => i.includes("question verbatim")), JSON.stringify(check.warnings));
+    assert.equal(check.ok, true);
+    assert.deepEqual(check.warnings, []);
   });
 });
 
-test("create: carrier coherence — drifted scope_boundary is accepted (warning only)", async () => {
+test("create: carrier coherence — scope_boundary 与 summary 漂移均放行且无冗余警告", async () => {
   await withTemp("intent-writer.", async (root) => {
     const draft = validFrontmatterDraft();
     const driftedBoundary = draft.scope_boundary.replace("仅以", "只用");
     const body = `## 当前理解\n${draft.summary}\n说明。\n\n## 调查问题\n${draft.question}\n背景。\n\n## 调查边界\n${driftedBoundary}\n边界。`;
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: body , sessionSignature: TEST_SIGNATURE});
+    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: body, sessionSignature: TEST_SIGNATURE });
     assert.ok(result.ok, JSON.stringify(result.error));
     const check = validateCarrierCoherence(draft, body);
-    assert.ok(check.warnings.some((i) => i.includes("scope_boundary verbatim")), JSON.stringify(check.warnings));
-  });
-});
-
-test("create: carrier coherence — drifted summary is accepted (warning only)", async () => {
-  await withTemp("intent-writer.", async (root) => {
-    const draft = validFrontmatterDraft();
-    const driftedSummary = draft.summary.replace("已实现", "已完成");
-    const body = `## 当前理解\n${driftedSummary}\n说明。\n\n## 调查问题\n${draft.question}\n背景。\n\n## 调查边界\n${draft.scope_boundary}\n边界。`;
-    const result = await createIntentObjectWithCandidate({ factSourceRoot: root, frontmatterDraft: draft, bodyMarkdown: body , sessionSignature: TEST_SIGNATURE});
-    assert.ok(result.ok, JSON.stringify(result.error));
-    const check = validateCarrierCoherence(draft, body);
-    assert.ok(check.warnings.some((i) => i.includes("summary verbatim")), JSON.stringify(check.warnings));
+    assert.deepEqual(check.warnings, []);
   });
 });
 
@@ -1619,7 +1608,7 @@ test("precheck: 与 create 对同一候选判同一结论（20 §13 双入口一
   });
 });
 
-test("create: 未携带候选指纹即零写入（20 §13「同一性未确认」）", async () => {
+test("create: 不再强要求携带候选指纹；不传可创建，传错指纹仍拒", async () => {
   await withTemp("intent-precheck.", async (root) => {
     const draft = validFrontmatterDraft();
     const body = validBodyMarkdown();
@@ -1629,11 +1618,7 @@ test("create: 未携带候选指纹即零写入（20 §13「同一性未确认�
       bodyMarkdown: body,
       sessionSignature: TEST_SIGNATURE,
     });
-    assert.equal(created.ok, false, "未携带指纹的 create 必须被拒");
-    assert.equal(created.error.code, "intent/candidate_fingerprint_required");
-    const { readdir } = await import("node:fs/promises");
-    const files = await readdir(join(root, INTENT_DIRECTORY)).catch(() => []);
-    assert.deepEqual(files.filter((f) => f.endsWith(".md")), [], "零写入");
+    assert.equal(created.ok, true, JSON.stringify(created.error));
   });
 });
 

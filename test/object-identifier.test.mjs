@@ -183,11 +183,10 @@ test("目录缺失不算错误（该类型尚无对象）", async () => {
 });
 
 
-test("FACT_TYPE_DIRECTORIES 与四个 writer 的 *_DIRECTORY 常量一致", async () => {
+test("FACT_TYPE_DIRECTORIES 与三个保留 writer 的 *_DIRECTORY 常量一致", async () => {
   const writers = {
     norm: ["norm-writer.js", "NORM_DIRECTORY"],
     pitfall: ["pitfall-writer.js", "PITFALL_DIRECTORY"],
-    report: ["report-writer.js", "REPORT_DIRECTORY"],
     intent: ["intent-writer.js", "INTENT_DIRECTORY"],
   };
   for (const [type, [file, constant]] of Object.entries(writers)) {
@@ -259,12 +258,11 @@ test("读取入口：类型前缀与实际类型不符时给出 type_prefix_mism
 });
 
 
-test("四个 writer 的 update 入口复用统一 uid 解析，不再各自持有 canonical-only 门", () => {
-  const writers = ["norm", "pitfall", "report", "intent"];
+test("三个保留 writer 的 update 入口复用统一 uid 解析，不再各自持有 canonical-only 门", () => {
+  const writers = ["norm", "pitfall", "intent"];
   const exportedResolver = {
     norm: "resolveNormObjectUid",
     pitfall: "resolvePitfallObjectUid",
-    report: "resolveResearchObjectUid",
     intent: "resolveIntentObjectUid",
   };
   for (const type of writers) {
@@ -276,7 +274,6 @@ test("四个 writer 的 update 入口复用统一 uid 解析，不再各自持�
     const updateStart = source.indexOf("export async function update");
     const updateBody = source.slice(updateStart);
     assert.equal(updateBody.includes("assertValidUid(objectUid)"), false, `${type}-writer 的 update 入口不应再有 canonical-only 门`);
-    const codePrefix = type === "report" ? "research" : type;
-    assert.match(source, new RegExp(`"${codePrefix}/invalid_uid"`), `${type}-writer 应保持 ${codePrefix}/invalid_uid 错误码形态`);
+    assert.match(source, new RegExp(`"${type}/invalid_uid"`), `${type}-writer 应保持 ${type}/invalid_uid 错误码形态`);
   }
 });

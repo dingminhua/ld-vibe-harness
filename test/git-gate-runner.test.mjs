@@ -4,11 +4,16 @@ import { cp, mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gateEnv, gitOk, initRepo, pluginRoot, runNode, runnerPath, signatureEnv, VALID_COMMIT_MESSAGE, withTemp } from "./helpers.mjs";
 
-const GOVERNED_FIXTURE = "specs/99-fixture.md";
+const NORM_UID = "11111111-1111-4111-8111-111111111111";
+const GOVERNED_FIXTURE = `ldvh-base/norms/norm-${NORM_UID}.md`;
 async function initGovernedRepo(base) {
 	const root = await initRepo(base, { stage: false });
-	await mkdir(join(root, "specs"), { recursive: true });
-	await writeFile(join(root, GOVERNED_FIXTURE), "# fixture\n");
+	await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
+	await writeFile(
+		join(root, GOVERNED_FIXTURE),
+		`---\nobject_uid: ${NORM_UID}\nfact_type_key: norm\ntitle: 测试规范\nstatus: active\ndirection_key: ggr-test-norm\n---\n\n# 测试规范\n`,
+		"utf8",
+	);
 	await gitOk(root, ["add", GOVERNED_FIXTURE]);
 	return root;
 }
@@ -80,54 +85,38 @@ test("accepts a workspace-root inside or equal to the governed Git root", async 
 	});
 });
 
-test("blocks an illegal message and reports every failing rule", async () => {
+test("极简 commit-msg：不强制常规标题或关键变更，但校验 ldvh-base/ 载体完整性与 direction_key", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
-		const root = await initGovernedRepo(base);
+		const root = await initRepo(base, { stage: false });
+		await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
+		await writeFile(join(root, "ldvh-base", "norms", `norm-${NORM_UID}.md`), "# 缺少 frontmatter\n");
+		await gitOk(root, ["add", `ldvh-base/norms/norm-${NORM_UID}.md`]);
 		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, "not a conventional header\n");
+		await writeFile(messageFile, "随便写一段人类提交说明\n");
 
 		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(result.code, 1);
 		assert.match(result.stderr, /LDVH Git Gate \(commit-msg\) failed/);
-		assert.match(result.stderr, /validation\/header_invalid/);
-		assert.match(result.stderr, /validation\/key_changes_required/);
-		assert.match(result.stderr, /validation\/signature_trailer_missing/);
+		assert.match(result.stderr, /facts\/norm_carrier_unparseable/);
+		assert.match(result.stderr, /facts\/carrier_uid_unverifiable/);
 	});
 });
 
-test("blocks a message that misses or duplicates a signature trailer", async () => {
+test("存在活跃 AI 会话时，commit-msg 校验 LDVH-Provider / LDVH-Model 一致性", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
 		const root = await initGovernedRepo(base);
 		const messageFile = join(root, "msg.txt");
 
-		const missing = [
-			"chore(x): 合规标题",
-			"",
-			"关键变更:",
-			"- specs/99-fixture.md item",
-			"",
-			"LDVH-Provider: deepseek-harness",
-		].join("\n");
-		await writeFile(messageFile, missing);
+		await writeFile(messageFile, "feat: 缺失模型 trailer\n\nLDVH-Provider: deepseek-harness\n");
 		let result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(result.code, 1);
-		assert.match(result.stderr, /validation\/signature_trailer_missing/);
-		assert.doesNotMatch(result.stderr, /header_invalid/);
+		assert.match(result.stderr, /validation\/signature_model_mismatch/);
 
-		const duplicated = [
-			"chore(x): 合规标题",
-			"",
-			"关键变更:",
-			"- specs/99-fixture.md item",
-			"",
-			"LDVH-Provider: a",
-			"LDVH-Provider: b",
-			"LDVH-Model: c",
-		].join("\n");
-		await writeFile(messageFile, duplicated);
+		await writeFile(messageFile, "feat: 重复或不匹配\n\nLDVH-Provider: wrong\nLDVH-Model: wrong\n");
 		result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(result.code, 1);
-		assert.match(result.stderr, /validation\/signature_trailer_missing/);
+		assert.match(result.stderr, /validation\/signature_provider_mismatch/);
+		assert.match(result.stderr, /validation\/signature_model_mismatch/);
 	});
 });
 
@@ -144,11 +133,11 @@ test("blocks a valid message when the candidate Index is empty", async () => {
 	});
 });
 
-test("passes a legal message against a non-empty Index", async () => {
+test("passes a legal message against a non-empty Index without key-changes boilerplate", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
 		const root = await initGovernedRepo(base);
 		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, VALID_COMMIT_MESSAGE.replace("seed README.md test carrier", `seed ${GOVERNED_FIXTURE} test carrier`));
+		await writeFile(messageFile, "任意说明文字\n\nLDVH-Provider: deepseek-harness\nLDVH-Model: test\n");
 
 		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(result.code, 0, result.stderr);
@@ -167,50 +156,25 @@ test("fails cleanly when the message file cannot be read", async () => {
 	});
 });
 
-test("rejects legacy Product-Name/Model-Name trailers and accepts only LDVH-Provider/LDVH-Model", async () => {
+test("rejects legacy Product-Name/Model-Name trailers when AI session is active", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
 		const root = await initGovernedRepo(base);
 		const messageFile = join(root, "msg.txt");
 
-		const legacy = [
-			"chore(x): 合规标题",
-			"",
-			"关键变更:",
-			"- specs/99-fixture.md item",
-			"",
-			"LDVH-Product-Name: x",
-			"LDVH-Model-Name: y",
-		].join("\n");
+		const legacy = "chore: 遗留格式\n\nLDVH-Product-Name: x\nLDVH-Model-Name: y\n";
 		await writeFile(messageFile, legacy);
 		const rejected = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(rejected.code, 1);
-		assert.match(rejected.stderr, /validation\/signature_trailer_missing/);
-		assert.doesNotMatch(rejected.stderr, /header_invalid|key_changes_required/);
+		assert.match(rejected.stderr, /validation\/signature_provider_mismatch/);
 
-		const forged = [
-			"chore(x): 合规标题",
-			"",
-			"关键变更:",
-			"- specs/99-fixture.md item",
-			"",
-			"LDVH-Provider: x",
-			"LDVH-Model: y",
-		].join("\n");
+		const forged = "chore: 伪造格式\n\nLDVH-Provider: x\nLDVH-Model: y\n";
 		await writeFile(messageFile, forged);
 		const rejectedForged = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(rejectedForged.code, 1, rejectedForged.stderr);
 		assert.match(rejectedForged.stderr, /validation\/signature_provider_mismatch/);
 		assert.match(rejectedForged.stderr, /validation\/signature_model_mismatch/);
 
-		const current = [
-			"chore(x): 合规标题",
-			"",
-			"关键变更:",
-			"- specs/99-fixture.md item",
-			"",
-			"LDVH-Provider: deepseek-harness",
-			"LDVH-Model: test",
-		].join("\n");
+		const current = "chore: 正确签名\n\nLDVH-Provider: deepseek-harness\nLDVH-Model: test\n";
 		await writeFile(messageFile, current);
 		const accepted = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(accepted.code, 0, accepted.stderr);
@@ -232,21 +196,21 @@ test("passes an ordinary commit without running the controlled-commit checks", a
 	});
 });
 
-test("a staged ldvh-base carrier triggers the controlled-commit checks", async () => {
+test("a staged ldvh-base carrier triggers the controlled-commit integrity checks", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
 		const root = await initRepo(base, { stage: false });
-		await mkdir(join(root, "ldvh-base"), { recursive: true });
-		await writeFile(join(root, "ldvh-base", "notes.md"), "notes\n");
-		await gitOk(root, ["add", "ldvh-base/notes.md"]);
+		await mkdir(join(root, "ldvh-base", "intents"), { recursive: true });
+		await writeFile(join(root, "ldvh-base", "intents", "intent-11111111-1111-4111-8111-111111111111.md"), "no frontmatter\n");
+		await gitOk(root, ["add", "ldvh-base/intents/intent-11111111-1111-4111-8111-111111111111.md"]);
 		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, "not a conventional header\n");
-		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
+		await writeFile(messageFile, "人类测试提交\n");
+		const result = await runNode(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }), { env: gateEnv() });
 		assert.equal(result.code, 1, result.stderr);
-		assert.match(result.stderr, /validation\/header_invalid/);
+		assert.match(result.stderr, /facts\/carrier_uid_unverifiable/);
 	});
 });
 
-test("a staged repository-root README.md is passed by the Gate (declared divergence, 09 §5.5)", async () => {
+test("a staged repository-root README.md is passed by the Gate (declared divergence)", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
 		const root = await initRepo(base);
 		const messageFile = join(root, "msg.txt");
@@ -258,14 +222,50 @@ test("a staged repository-root README.md is passed by the Gate (declared diverge
 });
 
 
-test("blocks a governed commit when the authoritative route is unavailable", async () => {
+test("human commit without active AI session passes valid ldvh-base/ changes directly", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
 		const root = await initGovernedRepo(base);
 		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, VALID_COMMIT_MESSAGE.replace("seed README.md test carrier", `seed ${GOVERNED_FIXTURE} test carrier`));
+		await writeFile(messageFile, "人类手工修订规范\n");
 		const result = await runNode(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }), { env: gateEnv() });
-		assert.equal(result.code, 1, result.stderr);
-		assert.match(result.stderr, /validation\/signature_source_unverifiable/);
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stderr, /LDVH Git Gate \(commit-msg\) passed/);
+	});
+});
+
+test("git-prepare-commit-msg: 幂等注入署名且消费后即原子删除仓储分片", async () => {
+	const { readFile: rf, access } = await import("node:fs/promises");
+	const { gitSessionShardPath, resolveGitCommonDirSafe } = await import("../lib/session-signature.js");
+	await withTemp("ldvh-ggr-prepare.", async (base) => {
+		const root = await initRepo(base);
+		const dataDir = join(base, "data");
+		const commonDir = await resolveGitCommonDirSafe(root);
+		const shard = gitSessionShardPath({ gitCommonDir: commonDir, dataRoot: dataDir });
+		const { createHash } = await import("node:crypto");
+		const repoHash = createHash("sha256").update((process.platform === "win32" ? commonDir.toLowerCase() : commonDir).replace(/[\\/]+$/, ""), "utf8").digest("hex").slice(0, 16);
+		await mkdir(join(dataDir, "ldvh", "git-sessions"), { recursive: true });
+		await writeFile(shard, JSON.stringify({
+			provider: "antigravity",
+			modelName: "gemini-4-hydrogen",
+			repoHash,
+			at: Date.now(),
+		}), "utf8");
+
+		const messageFile = join(root, "COMMIT_EDITMSG");
+		await writeFile(messageFile, "feat: 自动注入署名测试\n", "utf8");
+		const env = { ...gateEnv(), LDVH_DATA_DIR: dataDir };
+		const res = await runNode([
+			runnerPath, "git-prepare-commit-msg",
+			"--workspace-root", base,
+			"--worktree", root,
+			"--message-file", messageFile,
+			"--commit-source", "message",
+		], { env });
+		assert.equal(res.code, 0, res.stderr);
+		const updated = await rf(messageFile, "utf8");
+		assert.match(updated, /LDVH-Provider: antigravity/);
+		assert.match(updated, /LDVH-Model: gemini-4-hydrogen/);
+		await assert.rejects(access(shard), "分片文件在消费后必须立即被原子删除");
 	});
 });
 
@@ -417,13 +417,10 @@ test("Git Gate 写入 git-gate 事件账（含拦截与放行），预检索引�
 		const dataDir = join(base, "data");
 		const root = await initGovernedRepo(base);
 		const badMsg = join(root, "bad-msg.txt");
-		await writeFile(badMsg, "bad header\n");
+		await writeFile(badMsg, "bad sig\n\nLDVH-Provider: wrong\nLDVH-Model: wrong\n");
 		const goodMsg = join(root, "good-msg.txt");
 		await writeFile(goodMsg, [
 			"feat: 合法提交",
-			"",
-			"关键变更:",
-			`- ${GOVERNED_FIXTURE}: 测试载体`,
 			"",
 			"LDVH-Provider: deepseek-harness",
 			"LDVH-Model: test",
@@ -453,7 +450,7 @@ test("Git Gate 写入 git-gate 事件账（含拦截与放行），预检索引�
 		const events = await readGateEvents(createDataPathResolver(dataDir));
 		assert.equal(events.length, 3, `应仅记录 3 条非 preflight 事件，实际 ${events.length}`);
 		assert.ok(events.every((e) => e.source === "git-gate"));
-		assert.ok(events.some((e) => e.tool === "git-gate:commit-msg" && e.status === "rejected" && e.codes.includes("validation/header_invalid")));
+		assert.ok(events.some((e) => e.tool === "git-gate:commit-msg" && e.status === "rejected" && e.codes.includes("validation/signature_provider_mismatch")));
 		assert.ok(events.some((e) => e.tool === "git-gate:commit-msg" && e.status === "completed"));
 		assert.ok(events.some((e) => e.tool === "git-gate:pre-commit" && e.status === "completed"));
 	});

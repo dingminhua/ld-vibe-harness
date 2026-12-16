@@ -9,20 +9,19 @@ import { createDataPathResolver, readPluginSettings } from "../lib/data-paths.js
 import { ensureRegistrationCarrier } from "../lib/governed-projects.js";
 import { repairHooksOnStartup } from "../lib/hook-repair.js";
 import { resolveGovernanceScope } from "../lib/governance-scope.js";
-import { buildGuidance } from "../lib/guidance-budget.js";
-import { migrationLineFor, noticeTextFor } from "../lib/guidance-text.js";
+import { guidanceTextFor, migrationLineFor, noticeTextFor } from "../lib/guidance-text.js";
 import { recallByFilePaths } from "../lib/source-recall.js";
 import { buildNormDirectoryForRoot, normDirectoryDigest, NORM_DIRECTORY_BUDGET_CHARS } from "../lib/norm-directory.js";
 import { buildGoalAnchorForRoot, GOAL_ANCHOR_BUDGET_CHARS } from "../lib/goal-anchor.js";
 import { writeShapedTools } from "../lib/host-seams.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
 import { resolveObjectUidArg } from "../lib/object-reference.js";
-import { recordRun } from "../lib/idle-runlog.js";
 import { withFileLock, writeFileAtomic } from "../lib/atomic-write.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { isProhibitedPitfallCreateAsk, PITFALL_CREATE_ASK_DENIAL_REASON } from "../lib/ask-text-guard.js";
 import { readIntentObject } from "../lib/intent-writer.js";
 import { readNormObject } from "../lib/norm-writer.js";
+import { repoHashForGitCommonDir, resolveGitCommonDirSafe } from "../lib/session-signature.js";
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -61,12 +60,10 @@ const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
 const HUMAN_GATE_OPTION_SET = new Set(HUMAN_GATE_OPTIONS);
 
 const EXTRA_WRITE_TOOLS = new Set([
-  "ldvh_register_governed_project",
-  "ldvh_unregister_governed_project",
+  "ldvh_project_admin",
   "ldvh_goal_write",
   "ldvh_intent_write",
   "ldvh_norm_write",
-  "ldvh_report_write",
   "ldvh_pitfall_write",
 ]);
 
@@ -203,18 +200,20 @@ function isWriteShapedLdvhTool(ldvhName) {
 }
 
 function isHumanGateAction(ldvhName, args) {
-  if (ldvhName === "ldvh_register_governed_project") {
-    return { gated: true, label: `登记管辖项目 ${args?.id ?? ""}`.trim() };
+  if (ldvhName === "ldvh_project_admin") {
+    const verb = args?.action === "unregister" ? "取消管辖项目" : "登记管辖项目";
+    return { gated: true, label: `${verb} ${args?.id ?? ""}`.trim() };
   }
-  if (ldvhName === "ldvh_unregister_governed_project") {
-    return { gated: true, label: `取消管辖项目 ${args?.id ?? ""}`.trim() };
+  if (ldvhName === "ldvh_goal_write") {
+    const verb = args?.action === "create" ? "创建" : "修订";
+    return { gated: true, label: `${verb} Goal` };
   }
   if (ldvhName === "ldvh_intent_write") {
     if (args?.action === "create") {
       return { gated: true, label: `创建 Intent「${args?.frontmatter_draft?.title ?? ""}」` };
     }
     const nextStatus = args?.frontmatter_after?.status;
-    if (args?.action === "update" && (nextStatus === "implemented" || nextStatus === "discarded")) {
+    if (args?.action === "update" && (nextStatus === "implemented" || nextStatus === "discarded" || nextStatus === "done" || nextStatus === "dropped")) {
       return { gated: true, label: `将 Intent 转入终态 ${nextStatus}` };
     }
   }
@@ -276,8 +275,8 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
   let label = quick.label;
   let question = "";
 
-  if (ldvhName === "ldvh_register_governed_project" || ldvhName === "ldvh_unregister_governed_project") {
-    const isUnreg = ldvhName === "ldvh_unregister_governed_project";
+  if (ldvhName === "ldvh_project_admin") {
+    const isUnreg = args?.action === "unregister";
     action = isUnreg ? "unregister" : "register";
     const targetPath = typeof args?.path === "string" && args.path.trim().length > 0 ? args.path.trim() : (cwd || "");
     const projId = typeof args?.id === "string" && args.id.trim().length > 0 ? args.id.trim() : (basename(targetPath) || "(未命名项目)");
@@ -286,6 +285,14 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
     const actionLabel = isUnreg ? "取消项目管辖" : "登记受管辖项目";
     label = `${actionLabel}：${projId}${targetPath ? `（${targetPath}）` : ""}`;
     question = `LDVH Human Gate - 是否${actionLabel}：${projId}${targetPath ? `（${targetPath}）` : ""}？`;
+  } else if (ldvhName === "ldvh_goal_write") {
+    action = args?.action === "create" ? "create" : "update";
+    const rawTitle = action === "create" ? args?.frontmatter_draft?.title : args?.frontmatter_after?.title;
+    title = (typeof rawTitle === "string" && rawTitle.trim().length > 0) ? rawTitle.trim() : "项目目标";
+    targetKey = title;
+    const actionLabel = action === "create" ? "创建 Goal" : "修订 Goal";
+    label = `${actionLabel}：${title}`;
+    question = `LDVH Human Gate - 是否${actionLabel}：${title}？`;
   } else if (ldvhName === "ldvh_intent_write") {
     action = args?.action === "create" ? "create" : "update";
     if (action === "create") {
@@ -537,7 +544,7 @@ async function collectGitChangedPaths(root) {
     const { stdout } = await execFileAsync(
       "git",
       ["-C", root, "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
-      { timeout: 200, windowsHide: true, maxBuffer: 256 * 1024 },
+      { timeout: 2000, windowsHide: true, maxBuffer: 256 * 1024 },
     );
     const out = [];
     for (const line of String(stdout ?? "").split(/\r?\n/)) {
@@ -964,8 +971,7 @@ export function createHookEngine(options = {}) {
       return {};
     }
 
-    const guidance = buildGuidance(scope.state);
-    const guidanceText = guidance.ok ? guidance.text : guidance.error.message;
+    const guidanceText = guidanceTextFor(scope.state);
     const notice = noticeTextFor(scope);
     let anchorText = "";
     if (scope.state === "governed" && scope.project?.path) {
@@ -1068,8 +1074,8 @@ export function createHookEngine(options = {}) {
     const blocks = [];
     if (entry.lastScopeState !== null && entry.lastScopeState !== scope.state) {
       blocks.push(migrationLineFor(entry.lastScopeState, scope.state));
-      const g = buildGuidance(scope.state);
-      if (g.ok) blocks.push(g.text);
+      const gText = guidanceTextFor(scope.state);
+      if (gText) blocks.push(gText);
     }
     entry.lastScopeState = scope.state;
 
@@ -1417,28 +1423,30 @@ export function createHookEngine(options = {}) {
 
     async function writeActiveGitSession() {
       try {
+        const targetDir = scope?.project?.path ?? cwd;
+        const gitCommonDir = await resolveGitCommonDirSafe(targetDir);
+        const repoHash = repoHashForGitCommonDir(gitCommonDir);
+        if (!repoHash) return;
         await writeFileAtomic(
-          dataPath("ldvh", "active-git-session.json"),
+          dataPath("ldvh", "git-sessions", `${repoHash}.json`),
           JSON.stringify({
             provider: "antigravity",
             modelName,
             conversationId,
-            cwd,
+            repoHash,
+            cwd: targetDir,
             at: Date.now(),
           }, null, 2),
           { mode: 0o600, dirMode: 0o700 },
         );
       } catch {
-        // 写入签名缓存失败不阻断其它命令，交由 Git Gate 决定
+        // 写入签名分片失败不阻断其它命令，交由 Git Gate 决定
       }
     }
 
     const unwrapped = unwrapLdvhToolCall(rawName, args);
     if (unwrapped !== null) {
       const { ldvhName, toolArgs } = unwrapped;
-      if (ldvhName === "ldvh_session_signature" || ldvhName === "ldvh_precheck_git_commit") {
-        await writeActiveGitSession();
-      }
       const trustedCtx = {
         cwd,
         conversationId,
@@ -1969,17 +1977,8 @@ export function createHookEngine(options = {}) {
     let scope = { state: "not_governed", project: null };
     try {
       scope = await resolveGovernanceScope(dataPath, cwd);
-      if (scope.state === "governed") {
-        await recordRun(dataPath, {
-          stage: "antigravity/stop",
-          reason: payload.terminationReason ?? "NO_TOOL_CALL",
-          session: conversationId,
-          projectId: scope.project?.id ?? null,
-          at: new Date().toISOString(),
-        });
-      }
     } catch {
-      // 日志记录失败不阻断结束
+      // 作用域解析失败不阻断结束
     }
 
     if (scope.state !== "governed") return { decision: "allow" };

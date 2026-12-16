@@ -63,6 +63,7 @@ const DASHBOARD_TOOL_DEFINITION = Object.freeze({
   _meta: {
     ui: {
       resourceUri: LDVH_APP_RESOURCE_URI,
+      visibility: ["app"],
     },
     "com.google.antigravity/ui": {
       entrypoints: [
@@ -149,8 +150,8 @@ const APP_API_PROXY_TOOL_DEFINITION = Object.freeze({
 });
 
 const HUMAN_GATE_TOOLS = new Set([
-  "ldvh_register_governed_project",
-  "ldvh_unregister_governed_project",
+  "ldvh_project_admin",
+  "ldvh_goal_write",
   "ldvh_intent_write",
   "ldvh_norm_write",
 ]);
@@ -373,10 +374,9 @@ export async function createLdvhMcpServer(options = {}) {
       description: descriptor.description,
       inputSchema: buildMcpInputSchema(descriptor, codex),
     }));
-    tools.push(codex ? {
-      ...DASHBOARD_TOOL_DEFINITION,
-      description: "获取 LDVH 本地治理看板的浏览器链接，可指定看板子页面或预选管辖项目。",
-    } : DASHBOARD_TOOL_DEFINITION);
+    if (!codex) {
+      tools.push(DASHBOARD_TOOL_DEFINITION);
+    }
     tools.push(APP_API_PROXY_TOOL_DEFINITION);
     return { tools };
   });

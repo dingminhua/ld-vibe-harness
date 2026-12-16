@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,7 @@ async function initTempGitRepo(rootDir) {
   await execFileAsync("git", ["commit", "-m", "chore: init"], { cwd: rootDir });
 }
 
-test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安装、Goal 读写与双模式 Human Gate", async () => {
+test("MCP Server 端到端闭环：11 核心工具收敛、app-only 隐藏、Git 只读差异、Goal/Intent 双模式 Human Gate", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-mcp-e2e-"));
   const dataDir = join(sandbox, "plugin-data");
   const projectDir = join(sandbox, "demo-repo");
@@ -49,34 +49,46 @@ test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安�
     const listRes = await client.listTools();
     const modelTools = listRes.tools.filter((t) => !(t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app"));
     const appOnlyTools = listRes.tools.filter((t) => t._meta?.ui?.visibility?.length === 1 && t._meta.ui.visibility[0] === "app");
-    assert.equal(modelTools.length, 25, `预期恰好 25 个模型可见工具，实际 ${modelTools.length}`);
+    assert.equal(modelTools.length, 11, `预期恰好 11 个模型可见工具，实际 ${modelTools.length}: ${modelTools.map((t) => t.name).join(", ")}`);
     assert.deepEqual(
       appOnlyTools.map((t) => t.name).sort(),
-      ["ldvh_app_api_proxy"],
+      ["ldvh_app_api_proxy", "ldvh_open_dashboard"],
     );
     const names = new Set(modelTools.map((tool) => tool.name));
-    for (const removed of ["ldvh_probe_host_automation", "ldvh_inspect_loaded_modules", "ldvh_collect_subagent_results", "ldvh_read_specification_candidates", "ldvh_read_specification_content", "ldvh_friction_list", "ldvh_friction_read", "ldvh_friction_write", "ldvh_friction_record_observation", "ldvh_research_consult", "ldvh_review_ask", "ldvh_review_ask_card", "ldvh_review_ask_state", "ldvh_review_ask_action", "ldvh_review_receipt"]) {
+    for (const removed of [
+      "ldvh_session_signature",
+      "ldvh_discover_capabilities",
+      "ldvh_precheck_git_commit",
+      "ldvh_goal_read",
+      "ldvh_intent_precheck_create",
+      "ldvh_intent_read",
+      "ldvh_norm_read",
+      "ldvh_pitfall_read",
+      "ldvh_trace_intent",
+      "ldvh_report_read",
+      "ldvh_report_list",
+      "ldvh_report_write",
+      "ldvh_review_ask",
+      "ldvh_review_receipt",
+      "ldvh_register_governed_project",
+      "ldvh_unregister_governed_project",
+    ]) {
       assert.equal(names.has(removed), false, `${removed} 已被清理，不应再出现`);
     }
-    assert.ok(names.has("ldvh_open_dashboard"), "缺少 ldvh_open_dashboard");
-    assert.ok(names.has("ldvh_session_signature"), "缺少 ldvh_session_signature");
-    assert.ok(names.has("ldvh_trace_intent"), "缺少 ldvh_trace_intent");
-
-    const sigRes = await client.callTool({
-      name: "ldvh_session_signature",
-      arguments: {
-        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro", providerName: "google" },
-      },
-    });
-    assert.ok(!sigRes.isError, "ldvh_session_signature 不应报错");
-    const sigText = sigRes.content?.map((c) => c.text).join("\n") ?? "";
-    assert.match(sigText, /provider:/);
-    assert.match(sigText, /model:/);
-    for (const op of ["read", "list", "precheck_create", "write"]) {
-      assert.ok(names.has(`ldvh_intent_${op}`), `缺少 ldvh_intent_${op}`);
-      assert.equal(names.has(`ldvh_milestone_${op}`), false, `ldvh_milestone_${op} 已被移除`);
-      assert.equal(names.has(`ldvh_spark_${op}`), false, `ldvh_spark_${op} 已更名为 ldvh_intent_${op}`);
-      assert.equal(names.has(`ldvh_subgoal_${op}`), false, `ldvh_subgoal_${op} 已被移除`);
+    for (const kept of [
+      "ldvh_resolve_governance_scope",
+      "ldvh_project_admin",
+      "ldvh_goal_write",
+      "ldvh_norm_list",
+      "ldvh_norm_write",
+      "ldvh_pitfall_list",
+      "ldvh_pitfall_write",
+      "ldvh_pitfall_arm_delegate",
+      "ldvh_intent_list",
+      "ldvh_intent_write",
+      "ldvh_git_diff_read",
+    ]) {
+      assert.ok(names.has(kept), `缺少核心工具 ${kept}`);
     }
     for (const tool of modelTools) {
       assert.equal(tool.inputSchema?.type, "object", `${tool.name} 缺少 object inputSchema`);
@@ -90,10 +102,20 @@ test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安�
         _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
       },
     });
-    const beforeText = beforeScope.content.map((c) => c.text).join("\n");
-    assert.match(beforeText, /not_governed/);
+    assert.match(beforeScope.content.map((c) => c.text).join("\n"), /not_governed/);
 
-    // 2. 通过 CLI 安装管辖项目（含 --human-confirmed）
+    // 2. ldvh_project_admin 的 Human Gate 拦截；再通过 CLI 安装管辖项目
+    const adminDenied = await client.callTool({
+      name: "ldvh_project_admin",
+      arguments: {
+        action: "register",
+        id: "demo",
+        path: projectDir,
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro", humanApprovedViaHook: false },
+      },
+    });
+    assert.match(adminDenied.content.map((c) => c.text).join("\n"), /rejected/);
+
     const cliResult = await execFileAsync(
       process.execPath,
       [
@@ -108,8 +130,7 @@ test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安�
       ],
       { env: { ...process.env, LDVH_DATA_DIR: dataDir } },
     );
-    const parsedCli = JSON.parse(cliResult.stdout);
-    assert.equal(parsedCli.ok, true);
+    assert.equal(JSON.parse(cliResult.stdout).ok, true);
 
     // 3. 登记后应返回 governed
     const afterScope = await client.callTool({
@@ -120,18 +141,48 @@ test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安�
     });
     assert.match(afterScope.content.map((c) => c.text).join("\n"), /governed/);
 
-    // 4. 能力发现正常（且已移除废弃的规范工具）
-    const caps = await client.callTool({
-      name: "ldvh_discover_capabilities",
+    // 4. ldvh_git_diff_read：合法查询正常返回，- 开头参数必须拦截拒绝
+    const gitStatus = await client.callTool({
+      name: "ldvh_git_diff_read",
       arguments: {
+        mode: "status",
         _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
       },
     });
-    const capsText = caps.content.map((c) => c.text).join("\n");
-    assert.match(capsText, /completed/);
-    assert.doesNotMatch(capsText, /ldvh_read_specification_candidates/);
+    assert.match(gitStatus.content.map((c) => c.text).join("\n"), /completed/);
 
-    // 5. Goal 创建与回读闭环
+    const gitLog = await client.callTool({
+      name: "ldvh_git_diff_read",
+      arguments: {
+        mode: "log",
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    assert.match(gitLog.content.map((c) => c.text).join("\n"), /chore: init/);
+
+    const gitFlagInject = await client.callTool({
+      name: "ldvh_git_diff_read",
+      arguments: {
+        mode: "diff",
+        base_ref: "--output=/tmp/evil",
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+      },
+    });
+    assert.match(gitFlagInject.content.map((c) => c.text).join("\n"), /invalid_request/);
+
+    // 5. Goal 写入须走 Human Gate；落盘后直接读文件验证内容
+    const goalDenied = await client.callTool({
+      name: "ldvh_goal_write",
+      arguments: {
+        action: "create",
+        frontmatter_draft: { title: "Stage 1 MCP 闭环目标", status: "active" },
+        body_markdown: "## 目标陈述\n验证 Antigravity LDVH MCP 工具闭环。",
+        human_confirmed: true,
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro", humanApprovedViaHook: false },
+      },
+    });
+    assert.match(goalDenied.content.map((c) => c.text).join("\n"), /rejected/);
+
     const goalCreate = await client.callTool({
       name: "ldvh_goal_write",
       arguments: {
@@ -141,22 +192,16 @@ test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安�
           status: "active",
         },
         body_markdown: "## 目标陈述\n验证 Antigravity LDVH MCP 工具闭环。",
-        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
+        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro", humanApprovedViaHook: true },
       },
     });
     assert.match(goalCreate.content.map((c) => c.text).join("\n"), /completed/);
 
-    const goalRead = await client.callTool({
-      name: "ldvh_goal_read",
-      arguments: {
-        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
-      },
-    });
-    const goalReadText = goalRead.content.map((c) => c.text).join("\n");
-    assert.match(goalReadText, /Stage 1 MCP 闭环目标/);
-    assert.match(goalReadText, /"goal_key": "project-goal"/);
+    const goalFileRaw = await readFile(join(projectDir, "ldvh-base", "goal.md"), "utf8");
+    assert.match(goalFileRaw, /Stage 1 MCP 闭环目标/);
+    assert.match(goalFileRaw, /goal_key:\s*project-goal/);
 
-    // 6. Human Gate fail-closed：Intent 先过 precheck 拿到 candidate_fingerprint，再验证 write 无审批必拒、有审批放行
+    // 6. Intent 免 precheck 直接创建 + 双模式 Human Gate（Hook fail-closed / 非 Hook human_confirmed）
     const intentDraft = {
       title: "验证 Intent Human Gate",
       summary: "验证 Intent 创建与 PreToolUse force_ask 门禁闭环。",
@@ -182,24 +227,9 @@ test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安�
     ].join("\n");
     const dedupResult = "已执行 ldvh_intent_list，当前无同类 Intent。";
 
-    const intentPrecheck = await client.callTool({
-      name: "ldvh_intent_precheck_create",
-      arguments: {
-        frontmatter_draft: intentDraft,
-        body_markdown: intentBody,
-        dedup_result: dedupResult,
-        _ldvh_context: { cwd: projectDir, conversationId: "conv-1", modelName: "gemini-2.5-pro" },
-      },
-    });
-    const precheckText = intentPrecheck.content.map((c) => c.text).join("\n");
-    const fpMatch = /candidate_fingerprint:\s*([0-9a-f]+)/i.exec(precheckText)
-      ?? /"candidate_fingerprint"\s*:\s*"([0-9a-f]+)"/i.exec(precheckText);
-    assert.ok(fpMatch !== null, `未从 precheck 结果取得 candidate_fingerprint:\n${precheckText}`);
-
     const intentArgs = {
       action: "create",
       dedup_result: dedupResult,
-      expected_candidate_fingerprint: fpMatch[1],
       frontmatter_draft: intentDraft,
       body_markdown: intentBody,
     };
@@ -233,24 +263,10 @@ test("MCP Server 端到端闭环：共享工具列表、管辖判定、CLI 安�
     });
     assert.match(intentBypassBlocked.content.map((c) => c.text).join("\n"), /rejected/, "Antigravity Hook 环境下不得以 human_confirmed 绕过 force_ask");
 
-    const nonHookDraft = { ...intentDraft, title: "无Hook宿主显式确认测试" };
-    const nonHookPrecheck = await client.callTool({
-      name: "ldvh_intent_precheck_create",
-      arguments: {
-        dedup_result: dedupResult,
-        frontmatter_draft: nonHookDraft,
-        body_markdown: intentBody,
-      },
-    });
-    const nonHookPrecheckText = nonHookPrecheck.content.map((c) => c.text).join("\n");
-    const nonHookFpMatch = /candidate_fingerprint:\s*([0-9a-f]+)/i.exec(nonHookPrecheckText)
-      ?? /"candidate_fingerprint"\s*:\s*"([0-9a-f]+)"/i.exec(nonHookPrecheckText);
-    assert.ok(nonHookFpMatch !== null, `未从 nonHook precheck 结果取得 candidate_fingerprint:\n${nonHookPrecheckText}`);
     const nonHookArgs = {
       action: "create",
       dedup_result: dedupResult,
-      expected_candidate_fingerprint: nonHookFpMatch[1],
-      frontmatter_draft: nonHookDraft,
+      frontmatter_draft: { ...intentDraft, title: "无Hook宿主显式确认测试" },
       body_markdown: intentBody,
     };
 
@@ -350,25 +366,11 @@ test("MCP Server + Hook 端到端：Human 同意后若写入校验失败保留�
       "仅验证 Hook + MCP 授权消费时机。",
     ].join("\n\n");
 
-    const precheck = await client.callTool({
-      name: "ldvh_intent_precheck_create",
-      arguments: {
-        frontmatter_draft: baseDraft,
-        body_markdown: bodyMarkdown,
-        _ldvh_context: { cwd: projectDir, conversationId: convId, modelName: "gemini-2.5-pro" },
-      },
-    });
-    const precheckText = precheck.content.map((c) => c.text).join("\n");
-    const fpMatch = precheckText.match(/candidate_fingerprint:\s*([a-f0-9]+)/i);
-    assert.ok(fpMatch, `缺少 candidate_fingerprint: ${precheckText}`);
-    const validCandidateFp = fpMatch[1];
-
     const writeArgsBad = {
       action: "create",
       frontmatter_draft: baseDraft,
-      body_markdown: bodyMarkdown,
+      body_markdown: "## 缺少必须段落\n故意不按要求结构填写以触发校验失败。",
       dedup_result: "无同题 Intent",
-      expected_candidate_fingerprint: "0".repeat(64),
     };
 
     // 1) 首次触发 PreToolUse 被拦截，走 ask_question 确认执行获得 grant
@@ -392,7 +394,7 @@ test("MCP Server + Hook 端到端：Human 同意后若写入校验失败保留�
       toolResult: "A1: 确认执行",
     });
 
-    // 2) 第 1 次放行并调用 MCP Server，故意触发 candidate_changed 校验失败（rejected）
+    // 2) 第 1 次放行并调用 MCP Server，故意传非法 priority 触发校验失败（rejected）
     const pre1 = await hookEngine.handlePreToolUse({
       conversationId: convId,
       cwd: projectDir,
@@ -414,10 +416,10 @@ test("MCP Server + Hook 端到端：Human 同意后若写入校验失败保留�
     assert.match(mcpText1, /rejected/);
     assert.match(mcpText1, /Human Gate 授权已保留/);
 
-    // 3) 未再次 ask_question，修正 candidate_fingerprint 后直接通过 PreToolUse + MCP Server 成功落盘
+    // 3) 未再次 ask_question，修正 body_markdown 后直接通过 PreToolUse + MCP Server 成功落盘
     const writeArgsGood = {
       ...writeArgsBad,
-      expected_candidate_fingerprint: validCandidateFp,
+      body_markdown: bodyMarkdown,
     };
     const pre2 = await hookEngine.handlePreToolUse({
       conversationId: convId,

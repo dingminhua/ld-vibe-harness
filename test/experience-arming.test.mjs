@@ -69,6 +69,7 @@ test("授权账以 0600 落盘：含会话标识与项目路径，世界可读�
 test("既有 0644 载体在下次写入时被收紧为 0600（存量不靠人工补救）", async (t) => {
   if (process.platform === "win32") {
     t.skip("Windows 无 POSIX mode，无法构造 0644 前置条件；0600 收紧按红线4 登记为未覆盖");
+    return;
   }
   await withTemp("arm.", async (base) => {
     const home = join(base, "home");

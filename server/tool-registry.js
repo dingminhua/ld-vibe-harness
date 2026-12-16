@@ -6,7 +6,6 @@ import { registerLdvhTools } from "../lib/ldvh-tools.js";
 import { createDataPathResolver, DEFAULT_PLUGIN_SETTINGS } from "../lib/data-paths.js";
 import { createAntigravityHostSeams } from "../lib/host-seams.js";
 import { createExperienceArming } from "../lib/experience-arming.js";
-import { resolveIdleSettings } from "../lib/idle-settings.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -55,14 +54,10 @@ export function collectLdvhTools(options = {}) {
     ? options.getSettings
     : () => readSettingsSync(dataPath);
 
-  const getIdleSettings = typeof options.getIdleSettings === "function"
-    ? options.getIdleSettings
-    : () => resolveIdleSettings(getSettings());
-
   const disposeMain = registerLdvhTools(ctx, {
     dshHomePath: dataPath,
     workspaceRoot,
-    getIdleSettings,
+    getSettings,
     hostSeams,
     experienceArming,
     children,

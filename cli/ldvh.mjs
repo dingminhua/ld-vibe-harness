@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { readFile } from "node:fs/promises";
 import {
   inspectCandidate,
   installProject,
@@ -15,7 +14,6 @@ import { ensureSharedGitGateRuntime, resolveSharedGitGateRuntimePaths } from "..
 import { createDataPathResolver } from "../lib/data-paths.js";
 import { appendGateEvent } from "../lib/gate-events.js";
 import { runHostDoctor } from "../lib/host-doctor.js";
-import { renderRecallEvaluation, runRecallEvaluation } from "../lib/recall-evaluation.js";
 import { SUPPORTED_HOSTS, getHostAdapter, listHostAdapters } from "../adapters/_contract.js";
 
 const packageRoot = resolve(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -64,7 +62,6 @@ function usage() {
       "  ldvh host inspect --host <antigravity|codex|dsh> [--target PATH]",
       "  ldvh host doctor --host <antigravity|codex|dsh> [--project GIT_WORKTREE] [--target PATH]",
       "  ldvh host setup --host <antigravity|codex|dsh> [--apply] [--target PATH] [--plugin（Codex）]",
-      "  ldvh recall evaluate [--cases FILE --project GIT_WORKTREE] [--json]",
       "",
     ].join("\n"),
   );
@@ -126,23 +123,6 @@ async function runHostCommand(argv) {
 
 async function main(argv) {
   const startedAt = Date.now();
-  if (argv[0] === "recall" && argv[1] === "evaluate") {
-    const casesFile = valueAfter(argv, "--cases");
-    const cwd = valueAfter(argv, "--project");
-    try {
-      if (argv.includes("--cases") && (!casesFile || casesFile.startsWith("--"))) throw new Error("--cases 需要一个 JSON 文件");
-      if (argv.includes("--project") && (!cwd || cwd.startsWith("--"))) throw new Error("--project 需要一个路径");
-      if (cwd && !casesFile) throw new Error("--project 需与 --cases 一起提供");
-      const result = await runRecallEvaluation(casesFile
-        ? { projectRoot: resolve(cwd ?? "."), samples: JSON.parse((await readFile(casesFile, "utf8")).replace(/^\uFEFF/, "")) }
-        : undefined);
-      process.stdout.write(`${argv.includes("--json") ? JSON.stringify(result, null, 2) : renderRecallEvaluation(result)}\n`);
-      return 0;
-    } catch (error) {
-      process.stderr.write(`LDVH 召回评测失败 ${String(error?.message ?? error)}\n`);
-      return 1;
-    }
-  }
   if (argv[0] === "host") {
     const subcmd = argv[1];
     const result = await runHostCommand(argv);

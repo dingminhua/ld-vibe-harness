@@ -156,7 +156,7 @@ test("webEnabled=false 时不注册任何 Web 路由", () => {
 	harness.disposeAll();
 });
 
-test("DSH 适配层把 sessionPersistence 宿主接缝交给工具注册（签名 host 通道）", async () => {
+test("DSH 适配层注册收敛后的 11 个核心工具并声明 DSH 宿主路由", async () => {
 	const { getActiveHost } = await import("../lib/session-signature.js");
 	const persistence = { open: async () => ({ read: async () => ({ events: [] }), close: async () => {} }) };
 	const registeredTools = [];
@@ -171,17 +171,12 @@ test("DSH 适配层把 sessionPersistence 宿主接缝交给工具注册（签�
 	apply(ctx, { webEnabled: false });
 	assert.equal(getActiveHost(), "dsh", "apply() 必须声明宿主为 dsh，触发 DSH 专属签名通道");
 
-	const signatureTool = registeredTools.find((tool) => tool.name === "ldvh_session_signature");
-	assert.ok(signatureTool, "ldvh_session_signature 必须已注册");
-	const envResult = await signatureTool.execute({}, { agent: { session: { header: { id: "s1" } } } });
-	const envelope = envResult.envelope ?? envResult;
-	// host 通道取到持久化的（空）事件集，shell 通道在本测试环境不可用；
-	// 关键断言是 host 通道不再是 "sessionPersistence service is unavailable"。
-	assert.doesNotMatch(
-		JSON.stringify(envelope),
-		/host_channel unavailable: sessionPersistence service is unavailable/,
-		"host 通道必须接到 ctx.get('sessionPersistence')，不得再报服务不可用",
-	);
+	const names = new Set(registeredTools.map((tool) => tool.name));
+	assert.equal(names.size, 11, `DSH 应精确注册 11 个工具，实际: ${[...names].join(", ")}`);
+	assert.ok(names.has("ldvh_project_admin"), "应包含合并后的 ldvh_project_admin");
+	assert.ok(names.has("ldvh_git_diff_read"), "应包含只读工具 ldvh_git_diff_read");
+	assert.equal(names.has("ldvh_session_signature"), false, "已移除 ldvh_session_signature");
+	assert.equal(names.has("ldvh_report_write"), false, "已移除 ldvh_report_write");
 	for (const dispose of disposers.splice(0).reverse()) {
 		try { dispose(); } catch { /* ignore */ }
 	}

@@ -29,7 +29,6 @@ import {
 	STRUCTURAL_DEFERRED_TIER,
 	compareFactHits,
 } from "../lib/source-recall.js";
-import { RECALL_RENDER_CHAR_LIMIT, renderCharLimitFor } from "../lib/recall-injection.js";
 import { skipWithoutCorpus, seedFactCorpus } from "./helpers.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -310,30 +309,9 @@ test("受辖但无语料的项目不得抛 ENOENT（新建项目/语料未建立
 			assert.equal(r.ok, true, `${name}：不应失败（不得抛 ENOENT）`);
 			assert.equal(r.facts.length, 0, `${name}：无 ldvh-base/ 时事实必为空`);
 			assert.equal(r.provesApplicability, false);
-			if (r.specs.length > 0) {
-				assert.equal(r.sourceView.specsAreProjectAuthored, false, `${name}：回退语料须标明非项目自著`);
-			}
 		} finally {
 			await rm(project, { recursive: true, force: true });
 		}
-	}
-});
-
-test("受辖但无语料：注入层报 no-hits 而非报错", async () => {
-	const { mkdtemp, rm } = await import("node:fs/promises");
-	const { tmpdir } = await import("node:os");
-	const { join: joinPath } = await import("node:path");
-	const { buildRecallInjection } = await import("../lib/recall-injection.js");
-	const project = await mkdtemp(joinPath(tmpdir(), "ldvh-deg2-"));
-	try {
-		const r = await buildRecallInjection({ userText: "把 34 号规范改名", projectRoot: project });
-		if (r.inject === false) {
-			assert.equal(r.reason, "no-hits", "应报零命中，不是抛错");
-		} else {
-			assert.match(r.text, /运行期规则载体|包内|plugin-specs/, "回退语料须如实标注来源");
-		}
-	} finally {
-		await rm(project, { recursive: true, force: true });
 	}
 });
 
@@ -398,15 +376,6 @@ test("靠单字命中时须标注「仅单字…相关性弱」，不得让读�
 	const singleHits = r.specs.filter((s) => /仅单字|仅通用词/.test(s.hitReason));
 	for (const s of singleHits) {
 		assert.match(s.hitReason, /相关性弱，须自行核实/, "标注须说明相关性弱");
-	}
-});
-
-test("单字兜底不得被削弱：短指令仍须能召回（第 16 轮路径）", async (t) => {
-  if (await skipWithoutCorpus(t)) return;
-	const { buildRecallInjection } = await import("../lib/recall-injection.js");
-	for (const q of ["改一下", "删了", "加个", "建个"]) {
-		const r = await buildRecallInjection({ userText: q, projectRoot: ROOT });
-		assert.equal(r.inject, true, `「${q}」必须仍能召回——单字是它唯一的词`);
 	}
 });
 
@@ -498,31 +467,6 @@ test("通用词不得单独构成命中依据（通用词只降级、不丢弃�
 	}
 });
 
-test("通用词降级不得削弱短指令路径", async (t) => {
-  if (await skipWithoutCorpus(t)) return;
-	const { buildRecallInjection } = await import("../lib/recall-injection.js");
-	for (const q of ["改一下", "删了", "加个"]) {
-		const r = await buildRecallInjection({ userText: q, projectRoot: ROOT });
-		assert.equal(r.inject, true, `「${q}」必须仍能召回`);
-	}
-});
-
-
-test("三级回退：空目录不得冒充语料来源（以根规范载体的实际存在辨认）", async () => {
-	const { mkdtemp, mkdir, rm } = await import("node:fs/promises");
-	const { tmpdir } = await import("node:os");
-	const { join: joinPath } = await import("node:path");
-	const project = await mkdtemp(joinPath(tmpdir(), "ldvh-empty-"));
-	try {
-		await mkdir(joinPath(project, "specs"), { recursive: true });
-		const resolved = await resolveSpecsRoot(project);
-		assert.notEqual(resolved?.tier, "project", "空的 specs/ 不得被当作项目语料来源");
-		assert.equal(resolved?.tier, "package", "应回退到随包运行期规则载体");
-	} finally {
-		await rm(project, { recursive: true, force: true });
-	}
-});
-
 test("02 §9.1：limit 造成的丢弃须标 partial/truncated（不只预算）", async (t) => {
   if (await skipWithoutCorpus(t)) return;
 	const small = await recallForAction({ action: "把 34 号规范改名成双源召回", root: ROOT, limit: 2 });
@@ -551,38 +495,6 @@ test("02 §9.1：unchecked 须列出**具体被丢弃的候选**，不只是一�
 		assert.equal(typeof item.title, "string");
 		assert.equal(typeof item.path, "string");
 	}
-});
-
-test("02 §9.1：unchecked 与已返回的交集须为空（切片冒充差集即红）", async () => {
-	const { buildRecallInjection } = await import("../lib/recall-injection.js");
-	const r = await buildRecallInjection({
-		userText: "当前ldvh在召回上做的如何？",
-		projectRoot: ROOT,
-		budgetBytes: 10240,
-		limit: 12,
-	});
-	assert.equal(r.inject, true, "前提：该查询须能进入词法候选召回");
-	const res = r.result;
-	assert.ok(res.sectioning !== null && res.sectioning !== undefined, "前提：须走分节路径");
-	const returned = [...(res.specs ?? []), ...(res.facts ?? [])].map((x) => x.path);
-	const unchecked = [...(res.unchecked?.specs ?? []), ...(res.unchecked?.facts ?? [])].map((x) => x.path);
-	const overlap = unchecked.filter((p) => returned.includes(p));
-	assert.deepEqual(
-		overlap,
-		[],
-		`「未列出」不得包含已返回的对象（实测重叠 ${overlap.length} 条）——`
-		+ "分节后 kept 不是命中列表的前缀，须按 path 求差集",
-	);
-	assert.equal(
-		(res.specs ?? []).length + (res.unchecked?.specs ?? []).length,
-		res.counts.specHits,
-		"规范侧：已返回 + 未列出 须等于命中总数",
-	);
-	assert.equal(
-		(res.facts ?? []).length + (res.unchecked?.facts ?? []).length,
-		res.counts.factHits,
-		"事实侧：已返回 + 未列出 须等于命中总数",
-	);
 });
 
 test("02 §9：排序不得用相似度/embedding/AI 裁决相关性（红线）", async () => {
@@ -624,18 +536,6 @@ test("limitations 须如实披露词法匹配的固有边界", async () => {
 		r.limitations.insufficientForConsumptionPoints.some((p) => p.includes("故障调查")),
 		"须点名哪些消费点不能只靠本函数",
 	);
-});
-
-test("能力边界须在渲染行里让读者看见（未命中不代表没有同类教训）", async (t) => {
-	if (await skipWithoutCorpus(t)) return;
-	const { renderRecallRow } = await import("../lib/recall-injection.js");
-	const r = await recallForAction({ action: "页面白屏了", root: ROOT, limit: 2 });
-	const row = renderRecallRow(r);
-	assert.match(row, /能力边界/, "含事实候选时须提示能力边界");
-	assert.match(row, /未命中不代表没有同类教训/, "须明确未命中的含义");
-	const specOnly = await recallForAction({ action: "把 34 号规范改名成双源召回", root: ROOT, limit: 3, types: [] });
-	const specRow = renderRecallRow(specOnly);
-	assert.equal(specRow.includes("能力边界") && specOnly.facts.length === 0, false, "无事实候选时不加该提示");
 });
 
 test("弱命中仍是候选，不得因排序改动而被丢弃", async (t) => {
@@ -833,14 +733,6 @@ test("10 §5.3：未实现的「既有行动结构路由」须如实登记，不
 	assert.equal(actionRoute.status, "unavailable-until-carrier-exists");
 });
 
-test("10 §5.3：注入不得复制规则正文（不成为第二规则源）", async () => {
-	const { renderRecallRow } = await import("../lib/recall-injection.js");
-	const r = await recallForAction({ action: "受控提交 git commit 署名规范", root: ROOT, limit: 2 });
-	const row = renderRecallRow(r);
-	assert.ok(!/召回的命中不等于适用（02 §9\.1|识别不到的来源不因未被指向而不存在/.test(row), "不得复制规范正文");
-	assert.match(row, /plugin-specs\/|ldvh-base\//, "须给出可回指路径");
-});
-
 test("中间产物不得进入召回（02 §9.2）", async () => {
 	const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
 	const { tmpdir } = await import("node:os");
@@ -874,26 +766,6 @@ test("中间产物不得进入召回（02 §9.2）", async () => {
 	} finally {
 		await rm(project, { recursive: true, force: true });
 	}
-});
-
-test("REGISTERED_FACT_TYPES 须与 specs/20–26 段一致（防漂移）", async () => {
-	const { readdir } = await import("node:fs/promises");
-	const { join: joinPath } = await import("node:path");
-	const specsDir = joinPath(ROOT, "specs");
-	const files = (await readdir(specsDir)).filter((f) => /^2[0-6]-.*\.md$/.test(f));
-	const fromSpecs = files
-		.map((f) => {
-			const name = f.replace(/\.md$/, "").replace(/^2[0-6]-/, "");
-			const m = name.match(/[A-Za-z][A-Za-z0-9_]*/);
-			return m === null ? null : m[0].toLowerCase();
-		})
-		.filter((x) => x !== null)
-		.sort();
-	assert.deepEqual(
-		[...REGISTERED_FACT_TYPES].sort(),
-		fromSpecs,
-		`白名单与 specs/20–26 不一致：白名单=${[...REGISTERED_FACT_TYPES].sort().join(",")}，规范目录=${fromSpecs.join(",")}`,
-	);
 });
 
 test("02 §9.2：每张候选卡须带来源与内容指纹", async () => {
@@ -1300,16 +1172,6 @@ test("条数上限须由预算动态导出，不得固定成常量（设置项�
 	assert.ok(recallLimitForBudget(10 ** 9) <= RECALL_LIMIT_MAX);
 });
 
-test("渲染字符上限须由字节预算导出，不得固定成 1600（档位调高不得被卡住）", () => {
-	for (const b of [10240, 20480, 30720]) {
-		assert.ok(renderCharLimitFor(b) > RECALL_RENDER_CHAR_LIMIT,
-			`预算 ${b} 的字符上限应大于旧单值 ${RECALL_RENDER_CHAR_LIMIT}`);
-	}
-	assert.ok(renderCharLimitFor(30720) > renderCharLimitFor(10240));
-	assert.equal(renderCharLimitFor(null), RECALL_RENDER_CHAR_LIMIT, "无预算时退回旧单值");
-	assert.equal(renderCharLimitFor(0), RECALL_RENDER_CHAR_LIMIT);
-});
-
 
 
 async function withSparkFixture(fn) {
@@ -1391,71 +1253,6 @@ test("31 §10：声明范围常量的成员须各有规范依据，且只会变�
 		Object.keys(BASIS).sort(),
 		"排除名单与登记过的规范依据必须一一对应：新增类型须先有写明「不进自动注入」的条文",
 	);
-});
-
-test("召回路径的用例须与它们所测的路径同参（`excludeTypes` 不得漏传）", async () => {
-	const { buildRecallInjection } = await import("../lib/recall-injection.js");
-	await withSparkFixture(async (project) => {
-		const r = await buildRecallInjection({
-			userText: "召回范围测试 测试范围 范围测试",
-			projectRoot: project,
-		});
-		assert.equal(r.inject, true, "前提：夹具须能产出注入行");
-		const injectedFacts = r.result?.facts ?? [];
-		assert.ok(
-			!injectedFacts.some((f) => f.type === "intent"),
-			`注入路径不得让 intent 占掉候选名额（31 §10）——实际：${injectedFacts.map((f) => f.type).join(",")}`,
-		);
-	});
-});
-
-test("已撤除类型：盘上残留 devlog 载体须如实披露为未登记类型被排除", async () => {
-	const { buildRecallInjection } = await import("../lib/recall-injection.js");
-	const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
-	const { tmpdir } = await import("node:os");
-	const { join: joinPath } = await import("node:path");
-	const project = await mkdtemp(joinPath(tmpdir(), "ldvh-injdevlog-"));
-	try {
-		await mkdir(joinPath(project, "ldvh-base", "devlogs"), { recursive: true });
-		await mkdir(joinPath(project, "ldvh-base", "pitfalls"), { recursive: true });
-		await writeFile(
-			joinPath(project, "ldvh-base", "pitfalls", "55555555-5555-4555-8555-555555555555.md"),
-			"---\ntitle: 召回范围测试正常经验\nstatus: active\n"
-			+ "summary: 用于让本夹具产生注入行，以便核对未登记类型的披露。\n"
-			+ "object_uid: 55555555-5555-4555-8555-555555555555\nfact_type_key: pitfall\n---\n\n"
-			+ "# 召回范围测试正常经验\n\n## 症状\n\n召回范围测试。\n",
-			"utf8",
-		);
-		await writeFile(
-			joinPath(project, "ldvh-base", "devlogs", "44444444-4444-4444-8444-444444444444.md"),
-			"---\ntitle: 召回范围测试 devlog 条目\nstatus: active\noccurred_at: 2026-11-01T00:00:00Z\n"
-			+ "summary: 召回范围测试载体，用于验证 devlog 不进注入候选。\n"
-			+ "object_uid: 44444444-4444-4444-8444-444444444444\nfact_type_key: devlog\n---\n\n"
-			+ "# 召回范围测试 devlog 条目\n\n## 背景\n\n召回范围测试载体。\n",
-			"utf8",
-		);
-		const r = await buildRecallInjection({
-			userText: "召回范围测试 测试范围 范围测试",
-			projectRoot: project,
-		});
-		assert.equal(r.inject, true, "前提：夹具须能产出注入行");
-		const injectedFacts = r.result?.facts ?? [];
-		assert.ok(
-			!injectedFacts.some((f) => f.type === "devlog"),
-			`注入路径不得让 devlog 占候选（未登记类型不参与：02 §7.1 值域）——实际：${injectedFacts.map((f) => f.type).join(",")}`,
-		);
-		assert.ok(
-			!(r.result?.unchecked?.facts ?? []).some((f) => /devlogs\//.test(f.path)),
-			"devlog 不得出现在「未列出」清单里——它不属本路径的声明范围，不是本次漏掉的",
-		);
-		assert.match(
-			r.text ?? "",
-			/未登记类型不参与/,
-			"盘上残留的已撤除类型须如实披露为「未登记类型不参与」",
-		);
-	} finally {
-		await rm(project, { recursive: true, force: true });
-	}
 });
 
 
@@ -2050,78 +1847,6 @@ test("结构命中：声明与「命中理由被截断」解耦（展示位不�
 	});
 });
 
-test("确定性同义词补漏：守门隔离泛词、覆盖单字弱命中截胡、直命中永远排在前面", async () => {
-	const { RECALL_SYNONYM_GROUPS, expandQuerySynonyms } = await import("../lib/recall-synonyms.js");
-	const blocked = new Set([
-		"系统", "机制", "规范", "目标", "问题", "处理", "建议", "推进", "方法", "内容",
-		"结果", "情况", "工作", "任务", "规则", "记录", "项目", "事实", "载体", "条目",
-		"文件", "代码", "报错", "错误", "检查", "验证", "测试", "修改", "更新", "实现",
-	]);
-	const allSyn = expandQuerySynonyms(["commit", "hook", "recall", "pitfall", "signature"], "受控提交 方向规范 短路径 文件锁", { blockedTokens: blocked });
-	for (const s of allSyn.synonyms) {
-		assert.equal(blocked.has(s), false, `同义词表不得产出泛词：${s}`);
-	}
-	assert.ok(RECALL_SYNONYM_GROUPS.length >= 15);
-	const genericOnly = expandQuerySynonyms(["系统", "机制", "问题", "修改"], "系统机制问题怎么修改", { blockedTokens: blocked });
-	assert.deepEqual(genericOnly.synonyms, [], "全泛词不得扩展出任何同义词");
-
-	const root = await mkdtemp(join(tmpdir(), "ldvh-syn-recall-"));
-	try {
-		await mkdir(join(root, "ldvh-base", "pitfalls"), { recursive: true });
-		await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
-		const uidDirect = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-		const uidSyn = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-
-		await writeFile(join(root, "ldvh-base", "pitfalls", `pitfall-${uidDirect}.md`), [
-			"---",
-			`object_uid: ${uidDirect}`,
-			"fact_type_key: pitfall",
-			"title: 签名校验在回调时直接匹配成功",
-			"status: active",
-			"scope: 回调签名校验",
-			"created_at: 2026-11-30T00:00:00.000Z",
-			"---",
-			"## 症状",
-			"签名校验直接命中。",
-		].join("\n"), "utf8");
-
-		await writeFile(join(root, "ldvh-base", "pitfalls", `pitfall-${uidSyn}.md`), [
-			"---",
-			`object_uid: ${uidSyn}`,
-			"fact_type_key: pitfall",
-			"title: payment signature verify failure",
-			"status: active",
-			"scope: payment signature",
-			"created_at: 2026-11-30T00:00:00.000Z",
-			"---",
-			"## 症状",
-			"signature mismatch.",
-		].join("\n"), "utf8");
-
-		// 含单字动作词“修”，测试不会截胡同义词补漏，且直命中排在前面
-		const res = await recallForAction({
-			action: "修一下这个签名校验",
-			root,
-			includeCarriers: false,
-			limit: 10,
-		});
-		assert.equal(res.ok, true);
-		const directHit = res.facts.find((f) => f.objectUid === uidDirect);
-		const synHit = res.facts.find((f) => f.objectUid === uidSyn);
-		assert.ok(directHit, "直接字面命中须存在");
-		assert.ok(synHit, "同义词补漏须命中 signature 英文条目（不被单字‘修’弱命中截胡）");
-		assert.equal(synHit.synonymHit, true);
-		assert.match(synHit.hitReason, /同义扩展命中.*→signature/);
-		assert.ok(synHit.hits > 0, "同义词命中 BM25 分数须 > 0");
-		assert.ok(
-			res.facts.indexOf(directHit) < res.facts.indexOf(synHit),
-			"直接字面命中必须排在同义词扩展命中之前",
-		);
-	} finally {
-		await rm(root, { recursive: true, force: true });
-	}
-});
-
 test("recallByFilePaths：合规无 scope 字段 Norm 正文可命中、通用文件名不误伤、满足 4 条必保项", async () => {
 	const root = await mkdtemp(join(tmpdir(), "ldvh-path-recall-"));
 	try {
@@ -2233,7 +1958,7 @@ test("旧仓兼容：磁盘残留 ldvh-base/frictions/*.md 时静默忽略不报
 	}
 });
 
-test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范定位与五类事实读写全兼容", async () => {
+test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范定位与四类事实读写全兼容", async () => {
 	const { parseObjectFrontmatter } = await import("../lib/source-recall.js");
 	const { declaredObjectUid } = await import("../lib/carrier-scan.js");
 	const { checkFactCarrierIdentity } = await import("../lib/commit-validation.js");
@@ -2242,9 +1967,6 @@ test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范�
 	const { readIntentObject, listIntentObjects } = await import("../lib/intent-writer.js");
 	const { readNormObject, listNormObjects } = await import("../lib/norm-writer.js");
 	const { readPitfallObject, listPitfallObjects } = await import("../lib/pitfall-writer.js");
-	const { readResearchObject, listResearchObjects } = await import("../lib/report-writer.js");
-	const readReport = readResearchObject;
-	const listReports = listResearchObjects;
 
 	const root = await mkdtemp(joinPath(tmpdir(), "ldvh-crlf-facts-"));
 	const baseDir = joinPath(root, "ldvh-base");
@@ -2255,14 +1977,12 @@ test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范�
 			mkdir(joinPath(baseDir, "intents"), { recursive: true }),
 			mkdir(joinPath(baseDir, "norms"), { recursive: true }),
 			mkdir(joinPath(baseDir, "pitfalls"), { recursive: true }),
-			mkdir(joinPath(baseDir, "reports"), { recursive: true }),
 		]);
 
 		const goalUid = "11111111-1111-4111-8111-111111111101";
 		const intentUid = "11111111-1111-4111-8111-111111111102";
 		const normUid = "11111111-1111-4111-8111-111111111103";
 		const pitfallUid = "11111111-1111-4111-8111-111111111104";
-		const reportUid = "11111111-1111-4111-8111-111111111105";
 
 		const goalContent = crlf([
 			"---",
@@ -2382,47 +2102,7 @@ test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范�
 			"",
 			"## 影响与适用范围",
 			"",
-			"全部五类事实解析路径。",
-		]);
-
-		const reportContent = crlf([
-			"---",
-			"title: CRLF 排查总结",
-			"status: active",
-			"report_form: reference",
-			"research_purpose: 验证 CRLF 下参考报告读取",
-			"uncertain:",
-			"  - 第三方插件是否受影响待确认",
-			"gaps:",
-			"  - 暂未涵盖外部工具",
-			"implications: 解析层须统一规范化换行",
-			`object_uid: ${reportUid}`,
-			"fact_type_key: report",
-			"created_at: 2026-12-03T00:00:00Z",
-			"change_log: []",
-			"---",
-			"",
-			"# CRLF 排查总结",
-			"",
-			"## 参考内容",
-			"",
-			"9 个解析模块存在硬编码 LF 正则。",
-			"",
-			"## 出处与来源",
-			"",
-			"本地与 GitHub Actions Windows 运行对比。",
-			"",
-			"## 记录理由",
-			"",
-			"验证 reference 形态在 CRLF 换行下可读可用。",
-			"",
-			"## 未验证与疑点",
-			"",
-			"第三方插件兼容性待查。",
-			"",
-			"## 后续核验方向",
-			"",
-			"全部补齐 CRLF 兼容并验证。",
+			"全部四类事实解析路径。",
 		]);
 
 		await Promise.all([
@@ -2430,12 +2110,11 @@ test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范�
 			writeFile(joinPath(baseDir, "intents", `intent-${intentUid}.md`), intentContent, "utf8"),
 			writeFile(joinPath(baseDir, "norms", `norm-${normUid}.md`), normContent, "utf8"),
 			writeFile(joinPath(baseDir, "pitfalls", `pitfall-${pitfallUid}.md`), pitfallContent, "utf8"),
-			writeFile(joinPath(baseDir, "reports", `report-${reportUid}.md`), reportContent, "utf8"),
 		]);
 
 		// 1. 召回加载与前言解析
 		const facts = await loadFacts(baseDir);
-		assert.equal(facts.length, 4);
+		assert.equal(facts.length, 3);
 		for (const f of facts) {
 			assert.ok(typeof f.status === "string" && f.status !== "", `${f.path} 缺 status`);
 			assert.ok(typeof f.title === "string" && f.title !== "", `${f.path} 缺 title`);
@@ -2452,7 +2131,6 @@ test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范�
 			{ path: `ldvh-base/intents/intent-${intentUid}.md`, content: intentContent },
 			{ path: `ldvh-base/norms/norm-${normUid}.md`, content: normContent },
 			{ path: `ldvh-base/pitfalls/pitfall-${pitfallUid}.md`, content: pitfallContent },
-			{ path: `ldvh-base/reports/report-${reportUid}.md`, content: reportContent },
 		]);
 		assert.equal(identityIssues.ok, true, JSON.stringify(identityIssues));
 		assert.deepEqual(identityIssues.issues, []);
@@ -2463,7 +2141,7 @@ test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范�
 		assert.equal(pos.governs, "规范跨平台文本换行兼容检查。");
 		assert.equal(pos.whenToRead, "处理事实载体或文档解析器前查阅本规范。");
 
-		// 4. 五类事实精确读写与列表
+		// 4. 四类事实精确读写与列表
 		const goal = await readGoalObject({ factSourceRoot: baseDir });
 		assert.equal(goal.ok, true, JSON.stringify(goal));
 		assert.equal(goal.value.body_valid, true, JSON.stringify(goal.value.body_issues));
@@ -2482,11 +2160,6 @@ test("Windows CRLF 换行回归：召回、载体扫描、提交校验、规范�
 		assert.equal(pitfallRead.ok, true, JSON.stringify(pitfallRead));
 		assert.equal(pitfallRead.value.body_valid, true, JSON.stringify(pitfallRead.value.body_issues));
 		assert.equal((await listPitfallObjects({ factSourceRoot: baseDir })).value.items.length, 1);
-
-		const reportRead = await readReport({ factSourceRoot: baseDir, objectUid: reportUid });
-		assert.equal(reportRead.ok, true, JSON.stringify(reportRead));
-		assert.equal(reportRead.value.body_valid, true, JSON.stringify(reportRead.value.body_issues));
-		assert.equal((await listReports({ factSourceRoot: baseDir })).value.items.length, 1);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

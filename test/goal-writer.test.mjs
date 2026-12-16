@@ -439,7 +439,7 @@ test("splitBodySections returns the H2 sections in order", () => {
 	assert.equal(s[0].text, "aaa");
 });
 
-test("goal tools: read/write lifecycle through the real tool handlers", async () => {
+test("goal tools: write lifecycle through the real tool handlers", async () => {
 	const { mkdir } = await import("node:fs/promises");
 	const { makeExecute } = await import("../lib/goal-tools.js");
 	const { initRepo, git } = await import("./helpers.mjs");
@@ -456,9 +456,9 @@ test("goal tools: read/write lifecycle through the real tool handlers", async ()
 		const { handlers } = makeExecute({ dshHomePath: (...p) => join(home, ...p) });
 		const ctx = { agent: { session: { header: { cwd: repo } } } };
 
-		const absent = await handlers["goal-read-object"]({}, ctx);
-		assert.equal(absent.outcome, "unavailable");
-		assert.match(absent.gaps[0], /goal\/not_initialised/);
+		const absent = await readGoalObject({ factSourceRoot: join(repo, "ldvh-base") });
+		assert.equal(absent.ok, false);
+		assert.equal(absent.error.code, "goal/not_initialised");
 
 		const unsigned = await handlers["goal-write-object"]({
 			action: "create",
@@ -469,13 +469,26 @@ test("goal tools: read/write lifecycle through the real tool handlers", async ()
 		assert.ok(unsigned.gaps.some((g) => /signature_unavailable/.test(g)), JSON.stringify(unsigned.gaps));
 		assert.ok(unsigned.gaps.some((g) => /REPORT TO HUMAN/.test(g)));
 
-		const stillAbsent = await handlers["goal-read-object"]({}, ctx);
-		assert.equal(stillAbsent.outcome, "unavailable");
+		const signedCtx = { agent: { session: { header: { cwd: repo, modelName: "gemini-2.5-pro" } } } };
+		const created = await handlers["goal-write-object"]({
+			action: "create",
+			frontmatter_draft: { title: "T", change_summary: "init" },
+			body_markdown: validBody(),
+		}, signedCtx);
+		assert.equal(created.outcome, "completed", JSON.stringify(created.gaps));
+
+		// 省略 expected_fingerprint 时自动基于当前磁盘指纹执行 CAS update
+		const updated = await handlers["goal-write-object"]({
+			action: "update",
+			frontmatter_after: { title: "T2" },
+			body_markdown_after: "## 目标陈述\n\n更新后的项目目标陈述。\n",
+			change_summary: "修订目标陈述",
+		}, signedCtx);
+		assert.equal(updated.outcome, "completed", JSON.stringify(updated.gaps));
 	});
 });
 
-test("goal tools: goal-read-object returns Goal statement without milestones", async () => {
-	const { makeExecute } = await import("../lib/goal-tools.js");
+test("goal tools: readGoalObject reads statement without milestones", async () => {
 	const { initRepo, git } = await import("./helpers.mjs");
 	await withTemp("goal-tools-statement.", async (base) => {
 		const repo = await initRepo(base, { name: "repo" });
@@ -501,19 +514,10 @@ test("goal tools: goal-read-object returns Goal statement without milestones", a
 			"",
 		].join("\n"), "utf8");
 
-		const home = join(base, "home");
-		await mkdir(join(home, "ldvh"), { recursive: true });
-		await writeFile(join(home, "ldvh", "governed-projects.yaml"), [
-			"schema_version: 1", "governance_instance_name: T", "product_description: T",
-			"projects:", "  - id: p", `    path: ${repo}`, "default_project_id: p", "",
-		].join("\n"));
-		const { handlers } = makeExecute({ dshHomePath: (...p) => join(home, ...p) });
-		const ctx = { agent: { session: { header: { cwd: repo } } } };
-
-		const read = await handlers["goal-read-object"]({}, ctx);
-		assert.equal(read.outcome, "completed", JSON.stringify(read.gaps));
-		assert.equal(read.result.title, "夹具项目目标");
-		assert.equal("milestones" in read.result, false);
+		const read = await readGoalObject({ factSourceRoot: factRoot });
+		assert.equal(read.ok, true, JSON.stringify(read.error));
+		assert.equal(read.value.frontmatter.title, "夹具项目目标");
+		assert.equal(hasLegacyMilestoneSection(read.value.body), false);
 	});
 });
 

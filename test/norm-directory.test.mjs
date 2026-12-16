@@ -6,8 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildNormDirectory, NORM_DIRECTORY_SECTION_NAME } from "../lib/norm-directory.js";
-import { buildRecallInjection } from "../lib/recall-injection.js";
-import { seedFactCorpus } from "./helpers.mjs";
 
 async function writeNorm(dir, uid, { title, directionKey, governs, whenToRead, positioning = null }) {
   const body = positioning === null
@@ -160,24 +158,6 @@ test("目录：定位不合 23 §8 契约者显式标注「定位不可机械导
     assert.match(directory.text, /旧形态方向规范/, "标题须在场");
     assert.match(directory.text, /请直接读取该文件查看详情/, "不合两句契约时须给出直接读取指引");
     assert.doesNotMatch(directory.text, /23 §8/, "不再注入内部条款编号");
-  } finally {
-    await rm(project, { recursive: true, force: true });
-  }
-});
-
-test("目录：召回注入块内不再并列规范段（单一来源），且候选名额不受目录占用", async () => {
-  const project = await mkdtemp(join(tmpdir(), "ldvh-normdir-single-"));
-  try {
-    await seedFactCorpus(project, { pitfallCount: 1 });
-    const r = await buildRecallInjection({
-      userText: "把 34 号规范改名成双源召回",
-      projectRoot: project,
-      limit: 99,
-      budgetBytes: 10240,
-    });
-    assert.doesNotMatch(r.text, /事实规范 · active Norm/, "召回块内不得再并列规范段");
-    assert.doesNotMatch(r.text, /管什么：/, "召回块内不得再出现定位摘录");
-    assert.match(r.text, /经验 · active Pitfall（25 §12 按需索引）/, "经验按需通道不受目录迁移影响");
   } finally {
     await rm(project, { recursive: true, force: true });
   }

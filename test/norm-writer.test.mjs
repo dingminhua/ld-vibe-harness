@@ -16,7 +16,7 @@ import {
 } from "../lib/norm-writer.js";
 import { OPERATIONS, toolDescriptorFor, writeRejected } from "../lib/norm-tools.js";
 import * as normToolsModule from "../lib/norm-tools.js";
-import { ID_PATTERN } from "../lib/spec-registry.js";
+const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 import { withTemp, testSignature, initRepo, sessionPersistenceWithRoutingLog } from "./helpers.mjs";
 import { registerProject } from "../lib/governed-projects.js";
 const dshHome = (home) => (...segments) => join(home, ...segments);
@@ -465,7 +465,7 @@ test("list: 方向定位不合契约时不外发摘录、显式标 unavailable",
 		assert.equal(item.positioning, "", "无「管什么」标签时不得外发摘录");
 		assert.equal(item.when_to_read, "", "第一句不合契约时两句都不得外发（不取半套）");
 		assert.match(item.positioning_status, /unavailable/, "须显式标注不可用");
-		assert.match(item.positioning_status, /ldvh_norm_read/, "须指引读正文，不静默当成没有定位");
+		assert.match(item.positioning_status, /read_file/, "须指引直接 read_file 读正文");
 	});
 });
 
@@ -671,8 +671,8 @@ test("tools: write is registered as write-shaped so the guard covers it", async 
 	registerNormTools({ tools: { register: (descriptor) => { registered.push(descriptor.name); return () => {}; } } }, {});
 	assert.deepEqual(
 		registered.sort(),
-		["ldvh_norm_list", "ldvh_norm_read", "ldvh_norm_write"],
-		"registration must expose exactly the three declared Norm tools",
+		["ldvh_norm_list", "ldvh_norm_write"],
+		"registration must expose exactly the two converged Norm tools",
 	);
 	assert.ok(
 		writeShapedTools().includes("ldvh_norm_write"),
@@ -703,8 +703,7 @@ test("tools: output.render returns an array of content blocks (never a bare stri
 	}
 });
 
-test("tools: read/list are declared read-effect; write is may_change_state", () => {
-	assert.equal(OPERATIONS["norm-read-object"].effect, "read");
+test("tools: list is declared read-effect; write is may_change_state", () => {
 	assert.equal(OPERATIONS["norm-list-objects"].effect, "read");
 	assert.equal(OPERATIONS["norm-write-object"].effect, "may_change_state");
 	assert.equal(OPERATIONS["norm-write-object"].writeShaped, true);
@@ -723,26 +722,21 @@ test("carrier: file name encodes the UID and the H1 mirrors the title (23 §7)",
 });
 
 
-test("render: norm read/list JSON output carries the typed reference, not a bare uid (02 §9.3)", () => {
+test("render: norm list output carries the typed reference, not a bare uid", () => {
 	const uid = "abf557e1-1111-2222-3333-444455556666";
-	for (const [operationKey, result] of [
-		["norm-read-object", { object_uid: uid, title: "代码风格", fact_type_key: "norm" }],
-		["norm-list-objects", { count: 1, total: 1, items: [{ object_uid: uid, title: "代码风格", status: "active" }] }],
-	]) {
-		const descriptor = toolDescriptorFor(operationKey, OPERATIONS[operationKey], () => {});
-		const blocks = descriptor.output.render({}, {
-			envelope: { operation_key: operationKey, outcome: "completed", result, gaps: [], follow_up: [] },
-		});
-		const rendered = blocks.map((block) => block.text).join("\n");
-		assert.ok(
-			rendered.includes("norm-abf557e1"),
-			`${operationKey}: the reference must carry its type (got: ${rendered})`,
-		);
-		assert.ok(
-			!rendered.includes(uid),
-			`${operationKey}: the full raw uid must not be the reference form (got: ${rendered})`,
-		);
-	}
+	const descriptor = toolDescriptorFor("norm-list-objects", OPERATIONS["norm-list-objects"], () => {});
+	const blocks = descriptor.output.render({}, {
+		envelope: {
+			operation_key: "norm-list-objects",
+			outcome: "completed",
+			result: { count: 1, total: 1, items: [{ object_uid: uid, title: "代码风格", status: "active" }] },
+			gaps: [],
+			follow_up: [],
+		},
+	});
+	const rendered = blocks.map((block) => block.text).join("\n");
+	assert.ok(rendered.includes("norm-abf557e1"), `reference must carry type: ${rendered}`);
+	assert.ok(!rendered.includes(uid), `full uid must not replace typed ref: ${rendered}`);
 });
 
 test("render: an unattributable uid is left alone rather than given a guessed type (02 §9.3)", () => {
@@ -1106,7 +1100,7 @@ test("ldvh_norm_write：awaitsHumanDecision 必须真的接线到 descriptor（�
 	const descriptor = toolDescriptorFor("norm-write-object", OPERATIONS["norm-write-object"], async () => ({}));
 	assert.equal(descriptor.timeoutMs, undefined,
 		`descriptor 不得带墙钟上限（否则 30s 会丢弃迟到的答复）；实际 ${JSON.stringify(descriptor.timeoutMs)}`);
-	const plain = toolDescriptorFor("norm-read-object", OPERATIONS["norm-read-object"], async () => ({}));
+	const plain = toolDescriptorFor("norm-list-objects", OPERATIONS["norm-list-objects"], async () => ({}));
 	assert.equal(plain.timeoutMs, 30000, "不阻塞在人身上的工具须保留 30s 上限");
 });
 
@@ -1126,7 +1120,7 @@ test("resolveObjectUidArg 与 normalizeFrontmatterAfter 兼容 uid/id 别名及�
 	assert.equal(normalizeFrontmatterAfter("bad"), null);
 });
 
-test("registerNormTools：ldvh_norm_read 兼容 uid 参数且 action=update 缺省 frontmatter_after 时默认不改字段", async () => {
+test("registerNormTools：ldvh_norm_list 返回 file/fingerprint 且 action=update 缺省 frontmatter_after 时默认不改字段", async () => {
 	await withTemp("ldvh-norm-ergonomics.", async (base) => {
 		const f = await governedFixture(base);
 		const seams = fakeSeams();
@@ -1139,14 +1133,15 @@ test("registerNormTools：ldvh_norm_read 兼容 uid 参数且 action=update 缺�
 			dshHomePath: dshHome(f.home),
 			sessionPersistence: sessionPersistenceWithRoutingLog(f.repo),
 		});
-		const readOut = await descriptors["ldvh_norm_read"].execute(
-			{ uid },
+		const listOut = await descriptors["ldvh_norm_list"].execute(
+			{},
 			{ agent: { session: { header: { cwd: f.repo } } } },
 		);
-		const readEnv = readOut.envelope ?? readOut;
-		assert.equal(readEnv.outcome, "completed");
-		assert.equal(readEnv.result.object_uid, uid);
-		const fp = readEnv.result.fingerprint;
+		const listEnv = listOut.envelope ?? listOut;
+		assert.equal(listEnv.outcome, "completed");
+		const listedItem = listEnv.result.items.find((i) => i.object_uid === uid);
+		assert.ok(listedItem?.file && listedItem?.fingerprint, "list item must expose file and fingerprint");
+		const fp = listedItem.fingerprint;
 
 		const updated = await runWrite({
 			action: "update",
@@ -1158,13 +1153,9 @@ test("registerNormTools：ldvh_norm_read 兼容 uid 参数且 action=update 缺�
 		assert.equal(updated.outcome, "completed", JSON.stringify(updated));
 		assert.equal(updated.result.object_uid, uid);
 
-		const readById = await descriptors["ldvh_norm_read"].execute(
-			{ id: uid },
-			{ agent: { session: { header: { cwd: f.repo } } } },
-		);
-		const readByIdEnv = readById.envelope ?? readById;
-		assert.equal(readByIdEnv.outcome, "completed");
-		assert.ok(readByIdEnv.result.body.includes("（已更新）"));
+		const readBack = await readNormObject({ factSourceRoot: f.root, objectUid: uid });
+		assert.equal(readBack.ok, true);
+		assert.ok(readBack.value.body.includes("（已更新）"));
 
 		await assert.rejects(
 			runWrite({
@@ -1172,15 +1163,11 @@ test("registerNormTools：ldvh_norm_read 兼容 uid 参数且 action=update 缺�
 				uid,
 				expected_fingerprint: updated.result.fingerprint,
 				frontmatter_after: [],
-				body_markdown_after: readByIdEnv.result.body,
+				body_markdown_after: readBack.value.body,
 				change_summary: "非法 frontmatter_after 测试",
 			}, seams, f),
 			/must be a object/,
 		);
-
-		const readSchema = descriptors["ldvh_norm_read"].parameters.properties ?? {};
-		assert.ok(readSchema.uid && readSchema.id, "read schema 须声明 uid/id 别名以兼容严格校验客户端");
-		assert.equal(descriptors["ldvh_norm_read"].parameters.required?.includes("object_uid") ?? false, false);
 	});
 });
 

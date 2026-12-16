@@ -81,7 +81,7 @@ test("脱离仓库且无 node_modules 下共享运行时能实际拦截与放行
     const synced = await ensureSharedGitGateRuntime({
       dataPath,
       sourceRoot: fakeSource,
-      hookBundleVersion: "2.1.0",
+      hookBundleVersion: "3.0.0",
     });
     assert.equal(synced.synced, true);
     assert.equal((await inspectSharedGitGateRuntime({ dataPath })).valid, true);
@@ -93,11 +93,7 @@ test("脱离仓库且无 node_modules 下共享运行时能实际拦截与放行
     const treeEntries = await readdir(synced.runtimeRoot, { recursive: true });
     assert.equal(treeEntries.some((entry) => entry.includes("node_modules")), false);
 
-    const repo = await initRepo(base, { name: "target-repo" });
-    await mkdir(join(repo, "specs"), { recursive: true });
-    await writeFile(join(repo, "specs", "01-test.md"), "# test\n");
-    await gitOk(repo, ["add", "specs/01-test.md"]);
-
+    const repo = await initRepo(base, { stage: false });
     const installed = await installHook({
       projectRoot: repo,
       runnerPath: synced.runnerPath,
@@ -105,24 +101,36 @@ test("脱离仓库且无 node_modules 下共享运行时能实际拦截与放行
     });
     assert.equal(installed.ok, true, installed.error?.message);
 
+    await mkdir(join(repo, "ldvh-base", "norms"), { recursive: true });
+    await writeFile(join(repo, "ldvh-base", "norms", "norm-bad.md"), "# missing frontmatter\n");
+    await gitOk(repo, ["add", "ldvh-base/norms/norm-bad.md"]);
+
     const commitEnv = { ...gateEnv(signatureEnv()), LDVH_DATA_DIR: dataDir };
     delete commitEnv.LDVH_WORKSPACE_ROOT;
 
-    const blocked = await gitOk(repo, ["commit", "-m", "bad header"], { env: commitEnv });
+    // 坏 frontmatter 的 ldvh-base carrier 必须被 pre-commit/commit-msg 拦截
+    const blocked = await gitOk(repo, ["commit", "-m", "bad carrier"], { env: commitEnv });
     assert.equal(blocked.ok, false);
-    assert.match(blocked.stderr, /LDVH Git Gate \(commit-msg\) failed/);
+    assert.match(blocked.stderr, /LDVH Git Gate \((?:pre-commit|commit-msg)\) failed/);
+    assert.match(blocked.stderr, /norm_carrier_unparseable/);
 
-    const validMsg = [
-      "feat: 验证共享运行时独立提交",
-      "",
-      "关键变更:",
-      "- add README.md and specs/01-test.md fixture files",
-      "",
-      "LDVH-Provider: deepseek-harness",
-      "LDVH-Model: test",
-    ].join("\n");
-    const passed = await gitOk(repo, ["commit", "-m", validMsg], { env: commitEnv });
+    const uid = "11111111-1111-4111-8111-111111111111";
+    await rm(join(repo, "ldvh-base", "norms", "norm-bad.md"), { force: true });
+    await gitOk(repo, ["reset", "-q", "HEAD", "--", "ldvh-base/norms/norm-bad.md"]);
+    await mkdir(join(repo, "ldvh-base", "norms"), { recursive: true });
+    await writeFile(
+      join(repo, "ldvh-base", "norms", `norm-${uid}.md`),
+      `---\nobject_uid: ${uid}\nfact_type_key: norm\ntitle: 测试规范\nstatus: active\ndirection_key: test-shared-norm\n---\n\n# 测试规范\n`,
+      "utf8",
+    );
+    await gitOk(repo, ["add", `ldvh-base/norms/norm-${uid}.md`]);
+
+    // 有活跃 AI 会话时 prepare-commit-msg 自动注入署名并通过 commit-msg（无需手填 trailers 与 关键变更:）
+    const passed = await gitOk(repo, ["commit", "-m", "feat: 验证共享运行时独立提交与自动署名"], { env: commitEnv });
     assert.equal(passed.ok, true, passed.stderr);
+    const show = await gitOk(repo, ["log", "-1", "--format=%B"], { env: commitEnv });
+    assert.match(show.out, /LDVH-Provider:\s*deepseek-harness/);
+    assert.match(show.out, /LDVH-Model:\s*test/);
   });
 });
 

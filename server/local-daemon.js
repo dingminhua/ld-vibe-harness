@@ -32,7 +32,6 @@ const FINGERPRINT_FILES = [
   "hooks/hook-engine.js",
   "hooks/_client.mjs",
   "server/local-daemon.js",
-  "lib/capture-notice.js",
   "lib/data-root.js",
   "lib/goal-anchor.js",
   "lib/governed-projects.js",
@@ -42,10 +41,6 @@ const FINGERPRINT_FILES = [
   "lib/semver-util.js",
   "lib/shared-git-gate-runtime.js",
   "lib/source-recall.js",
-  "lib/recall-synonyms.js",
-  "lib/recall-injection.js",
-  "lib/runtime-carrier-reader.js",
-  "lib/progressive-read.js",
 ];
 
 /**

@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createDataPathResolver, writePluginSettings } from "../lib/data-paths.js";
 import { installProject } from "../lib/governed-projects.js";
-import { readRuns } from "../lib/idle-runlog.js";
 import { currentRouteValuesFromShellEnvironment } from "../lib/session-signature.js";
 import { createHookEngine, normalizeLdvhToolName, unwrapLdvhToolCall } from "../hooks/hook-engine.js";
 import { startLocalDaemon } from "../server/local-daemon.js";
@@ -95,7 +94,7 @@ test("hooks.json 合法且全部脚本与子代理文件真实存在", async () 
 test("normalizeLdvhToolName 兼容裸名与 Antigravity MCP 前缀名", () => {
   assert.equal(normalizeLdvhToolName("ldvh_intent_write"), "ldvh_intent_write");
   assert.equal(normalizeLdvhToolName("mcp_ldvh_ldvh_ldvh_intent_write"), "ldvh_intent_write");
-  assert.equal(normalizeLdvhToolName("ldvh_ldvh_ldvh_goal_read"), "ldvh_goal_read");
+  assert.equal(normalizeLdvhToolName("ldvh_ldvh_ldvh_norm_list"), "ldvh_norm_list");
   assert.equal(normalizeLdvhToolName("read_file"), null);
 });
 
@@ -274,18 +273,18 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       assert.equal(preIntent.overwrite._ldvh_context.cwd, governedDir);
       assert.equal(preIntent.overwrite._ldvh_context.modelName, "gemini-2.5-pro");
 
-      const preGoalRead = await runHookScript(
+      const preNormList = await runHookScript(
         "hooks/pre-tool-use.mjs",
         {
           conversationId: "conv-hot",
           cwd: governedDir,
           modelName: "gemini-2.5-pro",
-          toolCall: { name: "ldvh_goal_read", args: {} },
+          toolCall: { name: "ldvh_norm_list", args: {} },
         },
         env,
       );
-      assert.equal(preGoalRead.decision, "allow");
-      assert.equal(preGoalRead.overwrite._ldvh_context.humanApprovedViaHook, false);
+      assert.equal(preNormList.decision, "allow");
+      assert.equal(preNormList.overwrite._ldvh_context.humanApprovedViaHook, false);
 
       // ask_question 200 字符与超过 200 字符的合法提问均放行
       const okAsk = await runHookScript(
@@ -316,7 +315,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       );
       assert.equal(longAsk.decision, "allow");
 
-      // 5) run_command 含 git commit 写入 active-git-session.json 并可被 session-signature 读出
+      // 5) run_command 含 git commit 写入按仓库隔离的分片，并可被 session-signature 读取与消费删除
       const gitCmd = await runHookScript(
         "hooks/pre-tool-use.mjs",
         {
@@ -337,7 +336,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       // 本断言在测试进程内读取，模拟 Antigravity 宿主；须显式压制继承的 DSH_* 信号。
       process.env.LDVH_HOST = "antigravity";
       try {
-        const route = await currentRouteValuesFromShellEnvironment();
+        const route = await currentRouteValuesFromShellEnvironment({ cwd: governedDir });
         assert.equal(route.ok, true);
         assert.equal(route.value.model, "gemini-2.5-pro");
       } finally {
@@ -347,8 +346,7 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
         else process.env.LDVH_HOST = origHost;
       }
 
-      // 5b) 调用 ldvh_session_signature 时也同步刷新 active-git-session.json，避免 run_command 未命中时 Commit Hook 无路由
-      await rm(join(dataDir, "ldvh", "active-git-session.json"), { force: true });
+      // 5b) 同一仓库切模型再次 run_command git commit 刷新分片；consume=true 读后原子删除分片
       const sigHookRes = await runHookScript(
         "hooks/pre-tool-use.mjs",
         {
@@ -356,8 +354,8 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
           cwd: governedDir,
           modelName: "gemini-4-hydrogen-high",
           toolCall: {
-            name: "mcp_ldvh_ldvh_session_signature",
-            args: {},
+            name: "run_command",
+            args: { CommandLine: "git commit -m 'test'" },
           },
         },
         env,
@@ -366,9 +364,11 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       process.env.LDVH_DATA_DIR = dataDir;
       process.env.LDVH_HOST = "antigravity";
       try {
-        const routeAfterSig = await currentRouteValuesFromShellEnvironment();
+        const routeAfterSig = await currentRouteValuesFromShellEnvironment({ cwd: governedDir, consume: true });
         assert.equal(routeAfterSig.ok, true);
         assert.equal(routeAfterSig.value.model, "gemini-4-hydrogen-high");
+        const afterConsume = await currentRouteValuesFromShellEnvironment({ cwd: governedDir });
+        assert.equal(afterConsume.ok, false, "消费后仓库分片必须被原子清理");
       } finally {
         if (origPluginData === undefined) delete process.env.LDVH_DATA_DIR;
         else process.env.LDVH_DATA_DIR = origPluginData;
@@ -481,16 +481,13 @@ test("冷启动回退与常驻 daemon 热路径均能驱动全部 5 个 Hook，�
       );
       assert.equal(childArmDelegate.decision, "deny");
 
-      // 8) Stop 钩子写入运行日志并放行
+      // 8) Stop 钩子正常收口放行
       const stopRes = await runHookScript(
         "hooks/stop.mjs",
         { conversationId: "conv-hot", cwd: governedDir, terminationReason: "NO_TOOL_CALL" },
         env,
       );
       assert.equal(stopRes.decision, "allow");
-      const runs = await readRuns(dataPath, { latest: true });
-      assert.equal(runs.ok, true);
-      assert.equal(runs.value.run?.stage, "antigravity/stop");
     } finally {
       await daemon.close();
     }
@@ -626,7 +623,7 @@ test("PreToolUse：deny 与 Human Gate 引导都写入事件账（source=hook）
   const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-gate-ledger-");
   try {
     const base = { conversationId: "conv-ledger", cwd: governedDir, modelName: "gemini-2.5-pro" };
-    const allow = await engine.handlePreToolUse({ ...base, toolCall: { name: "ldvh_goal_read", args: {} } });
+    const allow = await engine.handlePreToolUse({ ...base, toolCall: { name: "ldvh_norm_list", args: {} } });
     assert.equal(allow.decision, "allow");
     assert.equal((await readGateEvents(dataPath)).length, 0, "放行不应落账");
 
@@ -659,8 +656,8 @@ test("懒加载 MCP 包装（call_mcp_tool / mcp_tool）：解包校验、注入
   const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-lazy-mcp-");
   try {
     assert.equal(unwrapLdvhToolCall("call_mcp_tool", { ServerName: "other", ToolName: "search_docs", Arguments: {} }), null);
-    const wrappedDirect = unwrapLdvhToolCall("call_mcp_tool", { ServerName: "ldvh_ldvh", ToolName: "ldvh_goal_read", Arguments: {} });
-    assert.equal(wrappedDirect?.ldvhName, "ldvh_goal_read");
+    const wrappedDirect = unwrapLdvhToolCall("call_mcp_tool", { ServerName: "ldvh_ldvh", ToolName: "ldvh_norm_list", Arguments: {} });
+    assert.equal(wrappedDirect?.ldvhName, "ldvh_norm_list");
     assert.equal(wrappedDirect?.wrapped, true);
 
     const base = { conversationId: "conv-lazy", cwd: governedDir, modelName: "gemini-4-neon-high" };
@@ -833,7 +830,6 @@ test("Stop Hook 收口护栏：踩坑修复触发一次经验提醒 continue，�
 
 test("旧仓兼容：settings.yaml 含历史 frictionDiscoveryEnabled 字段时静默忽略不报错", async () => {
   const { readPluginSettings } = await import("../lib/data-paths.js");
-  const { resolveIdleSettings } = await import("../lib/idle-settings.js");
   const sandbox = await mkdtemp(join(tmpdir(), "ldvh-legacy-settings-"));
   try {
     const dataPath = createDataPathResolver(sandbox);
@@ -841,9 +837,7 @@ test("旧仓兼容：settings.yaml 含历史 frictionDiscoveryEnabled 字段时�
     await writeFile(dataPath("ldvh", "settings.yaml"), "webEnabled: true\nexperienceAccumulationEnabled: true\nfrictionDiscoveryEnabled: false\n", "utf8");
     const loaded = await readPluginSettings(dataPath);
     assert.equal(loaded.experienceAccumulationEnabled, true);
-    const idle = resolveIdleSettings(loaded);
-    assert.equal(idle.tasks["experience-accumulation"], true);
-    assert.equal(idle.tasks["friction-discovery"], undefined);
+    assert.equal(loaded.webEnabled, true);
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }
@@ -1781,7 +1775,7 @@ test("Human Gate 侧边聊天：ask_question 报错标记降级、transcript USE
     assert.equal(approvedByTranscript.decision, "allow", JSON.stringify(approvedByTranscript));
     assert.equal(approvedByTranscript.overwrite._ldvh_context.humanApprovedViaHook, true);
 
-    // 用例 E1：not_governed 仓库执行 ldvh_register_governed_project 经 PreInvocation 文字同意放行
+    // 用例 E1：not_governed 仓库执行 ldvh_project_admin register 经 PreInvocation 文字同意放行
     const ungovDir = join(sandbox, "ungov-repo");
     await mkdir(ungovDir, { recursive: true });
     await initTempRepo(ungovDir);
@@ -1789,13 +1783,13 @@ test("Human Gate 侧边聊天：ask_question 报错标记降级、transcript USE
     await engine.handlePreInvocation({ ...regBase, lastUserInput: "把当前仓库接入 LDVH" });
     const regDeny = await engine.handlePreToolUse({
       ...regBase,
-      toolCall: { name: "ldvh_register_governed_project", args: { id: "ungov-demo", path: ungovDir } },
+      toolCall: { name: "ldvh_project_admin", args: { action: "register", id: "ungov-demo", path: ungovDir } },
     });
     assert.equal(regDeny.decision, "deny");
     await engine.handlePreInvocation({ ...regBase, lastUserInput: "同意接入，继续登记" });
     const regAllow = await engine.handlePreToolUse({
       ...regBase,
-      toolCall: { name: "ldvh_register_governed_project", args: { id: "ungov-demo", path: ungovDir, human_confirmed: true } },
+      toolCall: { name: "ldvh_project_admin", args: { action: "register", id: "ungov-demo", path: ungovDir, human_confirmed: true } },
     });
     assert.equal(regAllow.decision, "allow");
     assert.equal(regAllow.overwrite._ldvh_context.humanApprovedViaHook, true);
@@ -1889,8 +1883,8 @@ test("Human Gate 回执含 Duration 元数据行时仍能准确解析放行", as
     );
 
     const unregisterCall = {
-      name: "ldvh_unregister_governed_project",
-      args: { id: "ld-ofc-apk", path: "E:\\PokerTools\\ld-ofc-apk" },
+      name: "ldvh_project_admin",
+      args: { action: "unregister", id: "ld-ofc-apk", path: "E:\\PokerTools\\ld-ofc-apk" },
     };
 
     const denied = await engine.handlePreToolUse({

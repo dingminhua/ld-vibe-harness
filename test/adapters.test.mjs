@@ -340,10 +340,10 @@ test("host doctor distinguishes native hooks from managed Git hooks without chan
   }
 });
 
-test("发布契约守卫：files 含 plugin-specs 不含 specs/ldvh-base，且根 dependencies 覆盖 web/api 运行依赖", async () => {
+test("发布契约守卫：files 不含 plugin-specs/specs/ldvh-base，且根 dependencies 覆盖 web/api 运行依赖", async () => {
   const pkg = await readJson("package.json");
   assert.ok(Array.isArray(pkg.files), "package.json 缺少 files 白名单");
-  assert.ok(pkg.files.includes("plugin-specs"), "files 白名单应包含 plugin-specs");
+  assert.equal(pkg.files.includes("plugin-specs"), false, "plugin-specs 已裁剪，不得出现在 files 白名单");
   assert.equal(pkg.files.includes("specs"), false, "specs 仅为开发需求文档，不得进入发布包");
   assert.equal(pkg.files.includes("ldvh-base"), false, "ldvh-base 不得进入发布包");
 
@@ -718,16 +718,16 @@ test("DSH 适配器：事件账写入携带非空 codes 与 detail", async () =>
     };
     apply(mockCtx, {});
     try {
-      const regTool = toolsByName.get("ldvh_register_governed_project");
-      assert.ok(regTool, "DSH 适配器应注册 ldvh_register_governed_project");
+      const regTool = toolsByName.get("ldvh_project_admin");
+      assert.ok(regTool, "DSH 适配器应注册 ldvh_project_admin");
       const res = await regTool.execute(
-        { id: "dsh-demo", path: join(sandbox, "missing-repo") },
+        { action: "register", id: "dsh-demo", path: join(sandbox, "missing-repo") },
         { agent: { session: { id: "dsh-ev-1", header: { id: "dsh-ev-1", cwd: sandbox } } } },
       );
       assert.equal(res.envelope.outcome, "rejected");
 
       const events = await readGateEvents(createDataPathResolver(sandbox));
-      const dshEvent = events.find((e) => e.source === "dsh" && e.tool === "ldvh_register_governed_project");
+      const dshEvent = events.find((e) => e.source === "dsh" && e.tool === "ldvh_project_admin");
       assert.ok(dshEvent, "应记录 source=dsh 的工具事件");
       assert.equal(dshEvent.status, "rejected");
       assert.ok(Array.isArray(dshEvent.codes) && dshEvent.codes.length > 0, `codes 不得为空: ${JSON.stringify(dshEvent)}`);

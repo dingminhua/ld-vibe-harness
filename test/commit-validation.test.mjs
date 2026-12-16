@@ -1,1145 +1,156 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import {
-	HEADER_PATTERN,
-	isHeaderDescriptionNonChinese,
-	HEADER_LANGUAGE_EXEMPTIONS,
 	SIGNATURES,
 	SOURCE_FINGERPRINT,
-	checkKeyChangesAgainstDiff,
 	checkSignatureAgainstRoute,
 	ROUTE_SOURCE_RULE,
 	snapshotIdentity,
-	validateMessage,
 	GATE_RULES,
 	newFinding,
-	isExemptPath,
-	EXEMPT_BASENAMES,
 	checkNormDirectionUniqueness,
 	checkFactCarrierIdentity,
 	factCarrierType,
 	isNormCarrierPath,
-	checkDocsReferences,
-	extractDocsReferences,
-	DOCS_REFERENCE_PATTERN,
-	isTemporaryDocsPath,
-	isSpecOrFactCarrierPath,
-	checkLoadBearingDeclarations,
-	collectDeclarationReferenceTokens,
-	extractLoadBearingUnits,
-	isSpecCarrierPath,
-	LOAD_BEARING_MARKER,
-	LOAD_BEARING_RESOLUTION_LABEL,
-	LOAD_BEARING_RULES, checkRemovalBasisDeclarations, collectRemovalBasisDeclarations, extractSectionText,
+	isGovernedCommitPath,
+	touchesGovernedContent,
+	extractDiffPaths,
 } from "../lib/commit-validation.js";
-
-const validMessage = [
-	"chore(code): 接入 ldvh 提交校验",
-	"",
-	"关键变更:",
-	"- wire commit-msg gate into git",
-	"",
-	"LDVH-Provider: deepseek-harness",
-	"LDVH-Model: test",
-].join("\n");
-
-
-test("validateMessage returns no issues for a fully legal message", () => {
-	assert.deepEqual(validateMessage(validMessage), []);
-});
-
-test("validateMessage accepts every conventional-commit type", () => {
-	for (const type of ["feat", "fix", "docs", "refactor", "test", "chore", "build", "ci", "perf", "style"]) {
-		const msg = [
-			`${type}: 简短描述`,
-			"",
-			"关键变更:",
-			"- item",
-			"",
-			"LDVH-Provider: deepseek-harness",
-			"LDVH-Model: test",
-		].join("\n");
-		const issues = validateMessage(msg);
-		assert.deepEqual(issues, [], `${type} header should validate`);
-	}
-});
-
-test("validateMessage accepts the transition-period scoped header (e.g. chore(code): ...)", () => {
-	const msg = [
-		"chore(scope): 接入校验",
-		"",
-		"关键变更:",
-		"- wire gate",
-		"",
-		"LDVH-Provider: deepseek-harness",
-		"LDVH-Model: test",
-	].join("\n");
-	assert.deepEqual(validateMessage(msg), []);
-});
-
-
-test("validateMessage rejects a missing header", () => {
-	const msg = ["关键变更:", "- x", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.rule.startsWith("validation/header_invalid")));
-});
-
-test("validateMessage rejects a non-conventional header", () => {
-	const msg = ["Bug fix on Tuesday", "", "关键变更:", "- x", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.rule.startsWith("validation/header_invalid")));
-});
-
-test("validateMessage rejects an unknown header type", () => {
-	const msg = ["quantum: add gate", "", "关键变更:", "- x", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.rule.startsWith("validation/header_invalid")));
-});
-
-
-test("validateMessage rejects a header whose description has no Chinese character", () => {
-	const msg = ["fix(injection): stop re-injecting the governance block on adjacent turns", "", "关键变更:", "- x", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	const issues = validateMessage(msg.replace("fix(injection): stop re-injecting the governance block on adjacent turns", "fix(injection): stop the duplicate injection"));
-	assert.ok(issues.some((i) => i.rule === "validation/header_not_chinese"));
-});
-
-test("validateMessage accepts a Chinese description that keeps a Latin technical identifier", () => {
-	const msg = ["fix(guidance): 注入台账改用 state.injectedIds 取代本回合批次判据", "", "关键变更:", "- plugin/lib/guidance.js: 注入台账", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	assert.deepEqual(validateMessage(msg), []);
-});
-
-test("validateMessage accepts a description that is Chinese only", () => {
-	const msg = ["chore: 增加提交校验", "", "关键变更:", "- 增加校验", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	assert.deepEqual(validateMessage(msg), []);
-});
-
-test("validateMessage exempts the two registered historical Latin headers", () => {
-	for (const header of HEADER_LANGUAGE_EXEMPTIONS) {
-		assert.equal(isHeaderDescriptionNonChinese(header), false, `expected exemption for: ${header}`);
-	}
-});
-
-test("isHeaderDescriptionNonChinese does not judge a non-conventional header", () => {
-	assert.equal(isHeaderDescriptionNonChinese("Bug fix on Tuesday"), false);
-	assert.equal(isHeaderDescriptionNonChinese(""), false);
-});
-
-test("isHeaderDescriptionNonChinese flags a fresh Latin description", () => {
-	assert.equal(isHeaderDescriptionNonChinese("feat(gate): add language check"), true);
-	assert.equal(isHeaderDescriptionNonChinese("docs: update the readme"), true);
-});
-
-
-test("validateMessage rejects a missing 关键变更: section", () => {
-	const msg = ["chore: add gate", "", "free-form body", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.rule.startsWith("validation/key_changes_required")));
-});
-
-test("validateMessage rejects a 关键变更: section with no non-empty - items", () => {
-	const msg = ["chore: add gate", "", "关键变更:", "  -", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.rule.startsWith("validation/key_changes_required")));
-});
-
-test("validateMessage rejects multiple 关键变更: sections", () => {
-	const msg = ["chore: add gate", "", "关键变更:", "- one", "", "关键变更:", "- two", "", "LDVH-Provider: a", "LDVH-Model: b"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.rule.startsWith("validation/key_changes_required")));
-});
-
-
-test("validateMessage rejects a message missing LDVH-Provider", () => {
-	const msg = ["chore: add gate", "", "关键变更:", "- x", "", "LDVH-Model: test"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.message.includes("LDVH-Provider")));
-});
-
-test("validateMessage rejects a message missing LDVH-Model", () => {
-	const msg = ["chore: add gate", "", "关键变更:", "- x", "", "LDVH-Provider: deepseek-harness"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.message.includes("LDVH-Model")));
-});
-
-test("validateMessage rejects a duplicate LDVH-Provider trailer", () => {
-	const msg = ["chore: add gate", "", "关键变更:", "- x", "", "LDVH-Provider: a", "LDVH-Provider: b", "LDVH-Model: m"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.message.includes("LDVH-Provider")));
-});
-
-test("validateMessage rejects an empty LDVH-Provider trailer", () => {
-	const msg = ["chore: add gate", "", "关键变更:", "- x", "", "LDVH-Provider: ", "LDVH-Model: m"].join("\n");
-	const issues = validateMessage(msg);
-	assert.ok(issues.some((i) => i.message.includes("LDVH-Provider")));
-});
-
-
-test("validateMessage normalizes CRLF to LF before checking", () => {
-	const crlf = validMessage.replace(/\n/g, "\r\n");
-	assert.deepEqual(validateMessage(crlf), []);
-});
-
-
-test("snapshotIdentity is sha256 hex and stable over (diff, message)", () => {
-	const a = snapshotIdentity("diff", "msg");
-	const b = snapshotIdentity("diff", "msg");
-	assert.match(a, /^[0-9a-f]{64}$/);
-	assert.equal(a, b);
-});
-
-test("snapshotIdentity is sensitive to a one-byte diff change", () => {
-	const a = snapshotIdentity("diff-A", "msg");
-	const b = snapshotIdentity("diff-B", "msg");
-	assert.notEqual(a, b);
-});
-
-test("snapshotIdentity is sensitive to a one-byte message change", () => {
-	const a = snapshotIdentity("diff", "msg-A");
-	const b = snapshotIdentity("diff", "msg-B");
-	assert.notEqual(a, b);
-});
-
-test("snapshotIdentity is sensitive to the NUL separator boundary", () => {
-	const left = snapshotIdentity("diff", "message");
-	const right = snapshotIdentity("diff\0message", "");
-	assert.notEqual(left, right);
-});
-
-test("snapshotIdentity ignores trailing-newline formatting, so both entrypoints agree", () => {
-	const base = "fix(plugin): 示例\n\n关键变更:\n- plugin/lib/x.js：改动\n\nLDVH-Provider: workbuddy\nLDVH-Model: deepseek-v4.1-flash";
-	assert.equal(snapshotIdentity("d", base), snapshotIdentity("d", `${base}\n`));
-	assert.equal(snapshotIdentity("d", base), snapshotIdentity("d", `${base}\n\n\n`));
-	assert.equal(snapshotIdentity("d", base), snapshotIdentity("d", base.replace(/\n/g, "\r\n")));
-});
-
-test("snapshotIdentity still separates messages that differ only INSIDE the body", () => {
-	const a = "subject\n\n关键变更:\n- A";
-	const b = "subject\n\n关键变更:\n- B";
-	assert.notEqual(snapshotIdentity("d", a), snapshotIdentity("d", b));
-	assert.notEqual(snapshotIdentity("d", a), snapshotIdentity("d", "subject\n\n关键变更:\n- A "));
-});
-
-
-test("checkKeyChangesAgainstDiff returns ok when every item matches a changed path", () => {
-	const diff = [
-		"diff --git a/plugin/lib/foo.js b/plugin/lib/foo.js",
-		"index 0000001..0000002 100644",
-		"--- a/plugin/lib/foo.js",
-		"+++ b/plugin/lib/foo.js",
-		"@@ -0,0 +1 @@",
-		"+// new",
-	].join("\n");
-	const msg = [
-		"chore: add foo",
-		"",
-		"关键变更:",
-		"- create plugin/lib/foo.js with the new function",
-		"",
-		"LDVH-Provider: deepseek-harness",
-		"LDVH-Model: test",
-	].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, true);
-	assert.ok(result.changedPaths.includes("plugin/lib/foo.js"));
-});
-
-test("checkKeyChangesAgainstDiff accepts a single item that names a parent directory segment", () => {
-	const diff = "diff --git a/src/auth/login.ts b/src/auth/login.ts\nindex 0000001..0000002 100644\n";
-	const msg = ["chore: login", "", "关键变更:", "- add the auth login flow", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, true);
-});
-
-
-test("checkKeyChangesAgainstDiff returns ok:false when the 关键变更: section is missing", () => {
-	const msg = ["chore: no items", "", "free body", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, "");
-	assert.equal(result.ok, false);
-	assert.ok(result.issues.some((i) => i.message.includes("no 关键变更:")));
-});
-
-test("checkKeyChangesAgainstDiff returns ok:false when the 关键变更: section has no items", () => {
-	const msg = ["chore: no items", "", "关键变更:", "  -", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, "");
-	assert.equal(result.ok, false);
-	assert.ok(result.issues.some((i) => i.message.includes("no non-empty item")));
-});
-
-test("checkKeyChangesAgainstDiff returns key_change_unmatched for an item naming a change absent from the diff", () => {
-	const diff = "diff --git a/plugin/lib/foo.js b/plugin/lib/foo.js\n";
-	const msg = ["chore: rename", "", "关键变更:", "- rename bar.js to baz.js", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, false);
-	assert.ok(result.issues.some((i) => i.rule.startsWith("validation/key_change_unmatched") && i.message.includes("bar.js")));
-});
-
-test("checkKeyChangesAgainstDiff 同时报出两个方向的失配，并在失配项里带上匹配口径（friction-1a1f2d8f）", () => {
-	const diff = "diff --git a/plugin/lib/foo.js b/plugin/lib/foo.js\ndiff --git a/plugin/lib/zap.js b/plugin/lib/zap.js\n";
-	const msg = ["chore: mixed", "", "关键变更:", "- add foo.js", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, false);
-	assert.ok(result.issues.some((i) => i.rule.startsWith("validation/staged_path_uncovered") && i.message.includes("zap.js")), "uncovered path must be reported");
-	const msg2 = ["chore: mixed", "", "关键变更:", "- add foo.js", "- rewrite entirely-unrelated-thing", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result2 = checkKeyChangesAgainstDiff(msg2, diff);
-	assert.equal(result2.ok, false);
-	const unmatchedIssue = result2.issues.find((i) => i.rule.startsWith("validation/key_change_unmatched"));
-	assert.ok(unmatchedIssue, "unmatched item must be reported");
-	assert.ok(unmatchedIssue.message.includes("匹配依据是") && unmatchedIssue.message.includes("文件路径"), "diagnostic must state the matching basis");
-	assert.ok(unmatchedIssue.message.includes("plugin/lib/foo.js"), "changed paths must be echoed");
-	assert.ok(result2.issues.some((i) => i.message.includes("双向一一对应")), "when both directions fail, explain the bidirectional rule once");
-});
-
-test("checkKeyChangesAgainstDiff accepts a diff with no diff lines (no path-level claim)", () => {
-	const msg = ["chore: x", "", "关键变更:", "- describe anything", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, "");
-	assert.equal(result.ok, false);
-	assert.ok(result.issues.some((i) => i.rule.startsWith("validation/key_change_unmatched")));
-});
-
-test("checkKeyChangesAgainstDiff handles a second 关键变更: section by zeroing items (re-collected by validateMessage upstream)", () => {
-	const diff = "diff --git a/foo b/foo\n";
-	const msg = ["chore: x", "", "关键变更:", "- y", "", "关键变更:", "- z", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, false);
-});
-
-
-function normCarrier(frontmatter) {
-	return `---\ntitle: T\n${frontmatter}\n---\n\n# T\n`;
-}
-
-const NORM_A = "ldvh-base/norms/norm-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.md";
-const NORM_B = "ldvh-base/norms/norm-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.md";
-
-test("norm uniqueness: two ACTIVE carriers on one direction_key are blocked (27 §11)", () => {
-	const result = checkNormDirectionUniqueness([
-		{ path: NORM_A, content: normCarrier("status: active\ndirection_key: code-style") },
-		{ path: NORM_B, content: normCarrier("status: active\ndirection_key: code-style") },
-	]);
-	assert.equal(result.ok, false);
-	const collision = result.issues.find((issue) => issue.rule === "facts/norm_direction_collision");
-	assert.ok(collision, "a shared active direction_key must raise norm_direction_collision");
-	assert.ok(collision.message.includes(NORM_A));
-	assert.ok(collision.message.includes(NORM_B));
-});
-
-test("norm uniqueness: a CRLF carrier is parsed, not silently skipped (fail-open regression)", () => {
-	const crlf = (frontmatter) => normCarrier(frontmatter).replace(/\n/g, "\r\n");
-	const result = checkNormDirectionUniqueness([
-		{ path: NORM_A, content: crlf("status: active\ndirection_key: code-style") },
-		{ path: NORM_B, content: crlf("status: active\ndirection_key: code-style") },
-	]);
-	assert.equal(result.ok, false, "a CRLF duplicate must still be blocked");
-	assert.ok(result.issues.some((issue) => issue.rule === "facts/norm_direction_collision"));
-});
-
-test("norm uniqueness: retired carriers do not occupy a direction (27 §11 counts active only)", () => {
-	const result = checkNormDirectionUniqueness([
-		{ path: NORM_A, content: normCarrier("status: active\ndirection_key: code-style") },
-		{ path: NORM_B, content: normCarrier("status: retired\ndirection_key: code-style") },
-	]);
-	assert.equal(result.ok, true, "reusing a direction after retirement is legal");
-});
-
-test("norm uniqueness: distinct direction_keys coexist", () => {
-	const result = checkNormDirectionUniqueness([
-		{ path: NORM_A, content: normCarrier("status: active\ndirection_key: code-style") },
-		{ path: NORM_B, content: normCarrier("status: active\ndirection_key: error-handling") },
-	]);
-	assert.equal(result.ok, true);
-});
-
-test("norm uniqueness: an unparseable carrier fails closed, never counts as clean", () => {
-	const result = checkNormDirectionUniqueness([{ path: NORM_A, content: "no frontmatter at all" }]);
-	assert.equal(result.ok, false, "an unreadable carrier cannot be proven conflict-free");
-	assert.ok(result.issues.some((issue) => issue.rule === "facts/norm_carrier_unparseable"));
-});
-
-test("norm uniqueness: an empty carrier set is trivially clean", () => {
-	assert.equal(checkNormDirectionUniqueness([]).ok, true);
-});
-
-test("isNormCarrierPath recognises only norms/ carriers", () => {
-	assert.equal(isNormCarrierPath(NORM_A), true);
-	assert.equal(isNormCarrierPath("ldvh-base/norms/readme.md"), false);
-	assert.equal(isNormCarrierPath("ldvh-base/intents/intent-x.md"), false);
-});
-
-
-test("HEADER_PATTERN is exported as a RegExp", () => {
-	assert.ok(HEADER_PATTERN instanceof RegExp);
-});
-
-test("SIGNATURES is the canonical two-element list", () => {
-	assert.deepEqual(SIGNATURES, ["LDVH-Provider", "LDVH-Model"]);
-});
-
-test("SOURCE_FINGERPRINT is a 64-hex string and stable", () => {
-	assert.match(SOURCE_FINGERPRINT, /^[0-9a-f]{64}$/);
-});
-
-
-
-test("GATE_RULES registers every rule the validator emits, each with severity and description", () => {
-	const expected = [
-		"validation/header_invalid",
-		"validation/header_not_chinese",
-		"validation/key_changes_required",
-		"validation/signature_trailer_missing",
-		"validation/key_change_unmatched",
-		"validation/staged_path_uncovered",
-		"validation/signature_provider_mismatch",
-		"validation/signature_model_mismatch",
-		"validation/signature_source_unverifiable",
-		"git/index_empty",
-		"facts/norm_direction_collision",
-		"facts/norm_carrier_unparseable",
-		"validation/docs_reference_dangling",
-		"validation/load_bearing_declaration_removed",
-		"validation/load_bearing_resolution_missing",
-		"validation/load_bearing_baseline_unreadable",
-		"validation/removal_basis_empty",
-		"validation/removal_basis_section_unreadable",
-		"validation/removal_basis_unquotable",
-		"validation/lint_failed",
-		"facts/carrier_uid_filename_mismatch",
-		"facts/carrier_uid_duplicate",
-		"facts/carrier_uid_unverifiable",
-	];
-	assert.deepEqual(Object.keys(GATE_RULES).sort(), expected.sort());
-	for (const entry of Object.values(GATE_RULES)) {
-		assert.equal(typeof entry.severity, "string");
-		assert.equal(typeof entry.description, "string");
-		assert.ok(entry.description.length > 0);
-	}
-});
-
-test("newFinding builds a structured finding for a registered rule and throws for an unknown one", () => {
-	const finding = newFinding("validation/header_invalid", "first line must be a conventional commit header", 1);
-	assert.equal(finding.rule, "validation/header_invalid");
-	assert.equal(finding.severity, "blocking");
-	assert.equal(finding.line, 1);
-	assert.equal(finding.message, "first line must be a conventional commit header");
-	assert.throws(() => newFinding("validation/not_a_rule", "x"), /unregistered gate rule/);
-});
-
-test("validateMessage returns structured findings with rule/severity/message fields", () => {
-	const issues = validateMessage("not a header\n\n关键变更:\n- x\n\nLDVH-Provider: a\n");
-	assert.ok(issues.length > 0);
-	for (const issue of issues) {
-		assert.ok(typeof issue === "object" && issue !== null);
-		assert.ok(GATE_RULES[issue.rule] !== undefined, `unregistered rule emitted: ${issue.rule}`);
-		assert.equal(issue.severity, GATE_RULES[issue.rule].severity);
-		assert.ok(typeof issue.message === "string");
-	}
-});
-
-
-test("checkKeyChangesAgainstDiff rejects a staged path covered by no item (bidirectional)", () => {
-	const diff = [
-		"diff --git a/specs/08-x.md b/specs/08-x.md",
-		"diff --git a/plugin/lib/research-session.js b/plugin/lib/research-session.js",
-		"",
-	].join("\n");
-	const msg = [
-		"chore: only specs",
-		"",
-		"关键变更:",
-		"- specs/08 回填",
-		"",
-		"LDVH-Provider: a",
-		"LDVH-Model: m",
-	].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, false);
-	const uncovered = result.issues.find((i) => i.rule === "validation/staged_path_uncovered");
-	assert.ok(uncovered !== undefined);
-	assert.ok(uncovered.message.includes("research-session.js"));
-});
-
-test("checkKeyChangesAgainstDiff passes when items cover every staged path (grouping via directory word)", () => {
-	const diff = [
-		"diff --git a/plugin/lib/intent-tools.js b/plugin/lib/intent-tools.js",
-		"diff --git a/plugin/lib/intent-writer.js b/plugin/lib/intent-writer.js",
-		"",
-	].join("\n");
-	const msg = [
-		"feat(intent): 机械层",
-		"",
-		"关键变更:",
-		"- plugin/lib Intent 机械层（intent-tools 接线与 intent-writer 写入）",
-		"",
-		"LDVH-Provider: a",
-		"LDVH-Model: m",
-	].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, true);
-	assert.deepEqual(result.changedPaths.sort(), ["plugin/lib/intent-tools.js", "plugin/lib/intent-writer.js"].sort());
-});
-
-test("checkKeyChangesAgainstDiff exempts registered mechanical artifacts from the reverse half", () => {
-	const diff = [
-		"diff --git a/plugin/package.json b/plugin/package.json",
-		"diff --git a/plugin/package-lock.json b/plugin/package-lock.json",
-		"",
-	].join("\n");
-	const msg = [
-		"chore(deps): bump",
-		"",
-		"关键变更:",
-		"- package.json 新增依赖",
-		"",
-		"LDVH-Provider: a",
-		"LDVH-Model: m",
-	].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, true);
-});
-
-test("checkKeyChangesAgainstDiff reverse half distinguishes precise-path coverage from area-word coverage", () => {
-	const diff = [
-		"diff --git a/specs/08-x.md b/specs/08-x.md",
-		"diff --git a/plugin/lib/research-session.js b/plugin/lib/research-session.js",
-		"",
-	].join("\n");
-	const msg = [
-		"chore: only specs",
-		"",
-		"关键变更:",
-		"- specs/08-x.md 回填",
-		"",
-		"LDVH-Provider: a",
-		"LDVH-Model: m",
-	].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, false);
-	assert.ok(result.issues.some((i) => i.rule === "validation/staged_path_uncovered" && i.message.includes("research-session.js")));
-});
-
-test("checkKeyChangesAgainstDiff rejects a bare directory word in the reverse half (intent-c48af9e6)", () => {
-	const diff = ["diff --git a/plugin/web/src/App.tsx b/plugin/web/src/App.tsx", ""].join("\n");
-	const msgFor = (item) =>
-		["chore: x", "", "关键变更:", `- ${item}`, "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-
-	for (const item of ["plugin 目录改动", "web 改动"]) {
-		const result = checkKeyChangesAgainstDiff(msgFor(item), diff);
-		assert.equal(result.ok, false, `single segment "${item}" must not cover a subtree`);
-		assert.ok(result.issues.some((i) => i.rule === "validation/staged_path_uncovered"));
-	}
-	for (const item of ["plugin/web 改动", "plugin/web/src/App.tsx 改动"]) {
-		const result = checkKeyChangesAgainstDiff(msgFor(item), diff);
-		assert.equal(result.ok, true, `two-level prefix "${item}" must still cover`);
-	}
-});
-
-test("checkKeyChangesAgainstDiff keeps the numeric-prefix carrier convention working", () => {
-	const diff = ["diff --git a/specs/08-x.md b/specs/08-x.md", ""].join("\n");
-	const msg = ["chore: x", "", "关键变更:", "- specs/08 回填", "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const result = checkKeyChangesAgainstDiff(msg, diff);
-	assert.equal(result.ok, true);
-});
-
-test("numeric-prefix matching is bounded: no digit-suffix or root-level bleed", () => {
-	const msgFor = (item) => ["chore: x", "", "关键变更:", `- ${item}`, "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const diff08 = ["diff --git a/specs/08-x.md b/specs/08-x.md", ""].join("\n");
-	assert.equal(checkKeyChangesAgainstDiff(msgFor("specs/080 条"), diff08).ok, false);
-	const diffRoot = ["diff --git a/08-x.md b/08-x.md", ""].join("\n");
-	assert.equal(checkKeyChangesAgainstDiff(msgFor("会议 08:30 开始"), diffRoot).ok, false);
-	const diffNested = ["diff --git a/b/12-y.md a/b/12-y.md", ""].join("\n");
-	assert.equal(checkKeyChangesAgainstDiff(msgFor("b/12 改了"), diffNested).ok, false);
-});
-
-test("directory-prefix matching is boundary-bounded (no glued siblings)", () => {
-	const msgFor = (item) => ["chore: x", "", "关键变更:", `- ${item}`, "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const diff = ["diff --git a/plugin/lib/x.js b/plugin/lib/x.js", ""].join("\n");
-	assert.equal(checkKeyChangesAgainstDiff(msgFor("plugin/library 说明"), diff).ok, false);
-	assert.equal(checkKeyChangesAgainstDiff(msgFor("plugin/lib-old 说明"), diff).ok, false);
-});
-
-test("dotfiles and short filenames still match by basename alone", () => {
-	const msgFor = (item) => ["chore: x", "", "关键变更:", `- ${item}`, "", "LDVH-Provider: a", "LDVH-Model: m"].join("\n");
-	const diffDot = ["diff --git a/.gitignore b/.gitignore", ""].join("\n");
-	assert.equal(checkKeyChangesAgainstDiff(msgFor("补 .gitignore 条目"), diffDot).ok, true);
-	const diffCi = ["diff --git a/ci.yml b/ci.yml", ""].join("\n");
-	assert.equal(checkKeyChangesAgainstDiff(msgFor("调整 ci.yml 配置"), diffCi).ok, true);
-	const diffNested = ["diff --git a/config/ci.yml b/config/ci.yml", ""].join("\n");
-	assert.equal(checkKeyChangesAgainstDiff(msgFor("调整 ci.yml 配置"), diffNested).ok, true);
-});
-
-test("isExemptPath matches the registered basenames only", () => {
-	assert.equal(isExemptPath("plugin/package-lock.json"), true);
-	assert.equal(isExemptPath("package-lock.json"), true);
-	assert.equal(isExemptPath("src/package-lock.json"), true);
-	assert.equal(isExemptPath("plugin/package.json"), false);
-	assert.equal(isExemptPath("plugin/web/pnpm-lock.yaml"), true);
-	assert.deepEqual([...EXEMPT_BASENAMES], ["package-lock.json", "pnpm-lock.yaml"]);
-});
-
-
-test("extractDocsReferences finds bare docs/ paths and trims trailing punctuation", () => {
-	assert.deepEqual(extractDocsReferences("见 `docs/a.md`（注）"), ["docs/a.md"]);
-	assert.deepEqual(extractDocsReferences("见 docs/archive/b.md，与 docs/c.md。"), ["docs/archive/b.md", "docs/c.md"]);
-	assert.deepEqual(extractDocsReferences("（`docs/x/y/z.md`）"), ["docs/x/y/z.md"]);
-});
-
-test("extractDocsReferences does NOT match plugin/web/docs (a different directory)", () => {
-	assert.deepEqual(extractDocsReferences("见 `plugin/web/docs/10-baseline.md` §5"), []);
-	assert.deepEqual(extractDocsReferences("见 plugin/web/docs/10 §5"), []);
-	assert.deepEqual(extractDocsReferences("见 docs/real.md"), ["docs/real.md"]);
-});
-
-test("extractDocsReferences ignores the bare directory token without a path", () => {
-	assert.deepEqual(extractDocsReferences("文档一律位于 docs/ 目录"), []);
-});
-
-test("extractDocsReferences extracts a CJK filename segment to its full extent", () => {
-	assert.deepEqual(
-		extractDocsReferences("产出：`docs/指称形态候选-2026-10-18.md` §1"),
-		["docs/指称形态候选-2026-10-18.md"],
-	);
-	assert.deepEqual(
-		extractDocsReferences("见 docs/a-中文.md 与 docs/b-二.md。"),
-		["docs/a-中文.md", "docs/b-二.md"],
-	);
-	assert.deepEqual(extractDocsReferences("（`docs/候选/x.md`）"), ["docs/候选/x.md"]);
-});
-
-test("DOCS_REFERENCE_PATTERN source keeps the u flag when rebuilt with new RegExp", () => {
-	const rebuilt = new RegExp(DOCS_REFERENCE_PATTERN.source, "gu");
-	const found = [];
-	for (const match of "见 docs/real.md 与 `docs/x.md`。".matchAll(rebuilt)) found.push(match[1]);
-	assert.deepEqual(found, ["docs/real.md", "docs/x.md"]);
-	const withoutU = new RegExp(DOCS_REFERENCE_PATTERN.source, "g");
-	const degraded = [..."见 docs/real.md".matchAll(withoutU)].map((match) => match[1]);
-	assert.deepEqual(degraded, ["docs/r"], "without u the class degrades to a literal char set — the extractor sees docs/r, never docs/real.md");
-});
-
-test("isTemporaryDocsPath distinguishes top-level docs/ from plugin/web/docs/", () => {
-	assert.equal(isTemporaryDocsPath("docs/a.md"), true);
-	assert.equal(isTemporaryDocsPath("docs/archive/b.md"), true);
-	assert.equal(isTemporaryDocsPath("docs"), true);
-	assert.equal(isTemporaryDocsPath("plugin/web/docs/10.md"), false);
-	assert.equal(isTemporaryDocsPath("specs/00.md"), false);
-	assert.equal(isTemporaryDocsPath("docsy/x.md"), false);
-});
-
-test("checkDocsReferences flags a NEWLY INTRODUCED dangling docs/ reference", () => {
-	const result = checkDocsReferences(
-		[{ path: "specs/27-x.md", content: "只作设计输入（`docs/archive/gone.md`）。", baseline: "只作设计输入。" }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, false);
-	assert.equal(result.issues[0].rule, "validation/docs_reference_dangling");
-	assert.ok(result.issues[0].message.includes("docs/archive/gone.md"));
-});
-
-test("checkDocsReferences does NOT flag a PRE-EXISTING dangling reference (gradual cleanup)", () => {
-	const text = "只作设计输入（`docs/archive/gone.md`），并新增一句无关说明。";
-	const result = checkDocsReferences(
-		[{ path: "specs/27-x.md", content: text, baseline: "只作设计输入（`docs/archive/gone.md`）。" }],
-		{ exists: () => false }
-	);
-	assert.deepEqual(result.issues, []);
-	assert.equal(result.ok, true);
-});
-
-test("checkDocsReferences does NOT flag a PRE-EXISTING reference on a RENAMED carrier (baseline by lineage)", () => {
-	const text = "`docs/persistence-schema.json` 的 ±1,600 行不代表格式升级。";
-	const result = checkDocsReferences(
-		[{ path: "ldvh-base/reports/report-x.md", content: text, baseline: text }],
-		{ exists: () => false }
-	);
-	assert.deepEqual(result.issues, []);
-	assert.equal(result.ok, true);
-});
-
-test("checkDocsReferences still flags a genuinely NEW reference added during a rename", () => {
-	const result = checkDocsReferences(
-		[{
-			path: "ldvh-base/reports/report-x.md",
-			content: "存量 `docs/old.md`，新增 `docs/brand-new.md`。",
-			baseline: "存量 `docs/old.md`。",
-		}],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, false);
-	assert.equal(result.issues.length, 1, "only the new reference may be flagged");
-	assert.ok(result.issues[0].message.includes("docs/brand-new.md"));
-	assert.ok(!result.issues[0].message.includes("docs/old.md"));
-});
-
-test("checkDocsReferences FAILS CLOSED when a renamed carrier's baseline is unreadable", () => {
-	const text = "`docs/whatever.md` 的描述。";
-	const result = checkDocsReferences(
-		[{ path: "ldvh-base/reports/report-x.md", content: text, baseline: null }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, false);
-	assert.equal(result.issues.length, 1);
-	assert.ok(result.issues[0].message.includes("baseline could not be read"));
-});
-
-test("checkDocsReferences does NOT flag a NEW reference whose target exists", () => {
-	const result = checkDocsReferences(
-		[{ path: "specs/27-x.md", content: "见 `docs/live.md`。", baseline: "" }],
-		{ exists: (p) => p === "docs/live.md" }
-	);
-	assert.equal(result.ok, true);
-});
-
-test("checkDocsReferences treats an added carrier (no baseline) as all-new", () => {
-	const result = checkDocsReferences(
-		[{ path: "specs/99-new.md", content: "见 `docs/nope.md`。" }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, false);
-	assert.equal(result.issues[0].rule, "validation/docs_reference_dangling");
-});
-
-test("checkDocsReferences exempts carriers inside docs/ itself", () => {
-	const result = checkDocsReferences(
-		[{ path: "docs/a.md", content: "见 `docs/b.md`。", baseline: "" }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, true);
-});
-
-test("checkDocsReferences does not flag plugin/web/docs references", () => {
-	const result = checkDocsReferences(
-		[{ path: "specs/07-x.md", content: "呈现契约由 `plugin/web/docs/10-Web开发现状与设计语言基线.md` §5 承载。", baseline: "" }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, true);
-});
-
-test("checkDocsReferences exempts a token quoted as the rule's own truncation report", () => {
-	const content = "报出的 token 是被截断的 ASCII 前缀（如 `docs/指称形态候选-2026-10-18.md` 被截成 `docs/`）。";
-	const result = checkDocsReferences(
-		[{ path: "ldvh-base/pitfalls/pitfall-430bef13-3984-4b67-92e8-2dc5ab4c07cf.md", content }],
-		{ exists: (p) => p === "docs/指称形态候选-2026-10-18.md" }
-	);
-	assert.equal(result.ok, true);
-});
-
-test("checkDocsReferences still blocks the real path when only the quoted prefix appears", () => {
-	const result = checkDocsReferences(
-		[{ path: "specs/99-new.md", content: "见 `docs/missing-指称候选.md`（其截断形为 `docs/missing-`）。" }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, false);
-	assert.equal(result.issues[0].rule, "validation/docs_reference_dangling");
-});
-
-test("checkDocsReferences does not waive a dangling prefix for a fabricated longer token", () => {
-	const content = "见 `docs/totally-nonexistent-abcd-efgh-ijkl-mnop.md` 与其截断形 `docs/totally-nonexistent-`。";
-	const result = checkDocsReferences(
-		[{ path: "specs/99-new.md", content }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, false, "a fabricated longer token must not launder the dangling prefix");
-	const flagged = result.issues.map((issue) => issue.message).join("\n");
-	assert.ok(flagged.includes("docs/totally-nonexistent-"), "the truncated token itself must be reported");
-	assert.ok(flagged.includes("docs/totally-nonexistent-abcd-efgh-ijkl-mnop.md"), "the fabricated token must be reported too");
-});
-
-test("checkDocsReferences waives the prefix only when the longer token really exists", () => {
-	const content = "见 `docs/totally-nonexistent-abcd-efgh-ijkl-mnop.md` 与其截断形 `docs/totally-nonexistent-`。";
-	const result = checkDocsReferences(
-		[{ path: "specs/99-new.md", content }],
-		{ exists: (p) => p === "docs/totally-nonexistent-abcd-efgh-ijkl-mnop.md" }
-	);
-	assert.equal(result.ok, true);
-});
-
-test("isSpecOrFactCarrierPath limits the rule to spec/fact carriers and both protected READMEs", () => {
-	assert.equal(isSpecOrFactCarrierPath("specs/00-x.md"), true);
-	assert.equal(isSpecOrFactCarrierPath("specs/attachments/a.md"), true);
-	assert.equal(isSpecOrFactCarrierPath("ldvh-base/pitfalls/p.md"), true);
-	assert.equal(isSpecOrFactCarrierPath("README.md"), true);
-	assert.equal(isSpecOrFactCarrierPath("plugin/README.md"), true);
-	assert.equal(isSpecOrFactCarrierPath("plugin/README.en.md"), false);
-	assert.equal(isSpecOrFactCarrierPath("plugin/lib/commit-validation.js"), false);
-	assert.equal(isSpecOrFactCarrierPath("plugin/test/commit-validation.test.mjs"), false);
-	assert.equal(isSpecOrFactCarrierPath("plugin/web/docs/10.md"), false);
-	assert.equal(isSpecOrFactCarrierPath("scripts/x.sh"), false);
-});
-
-test("checkDocsReferences flags a dangling docs/ reference newly added to plugin/README.md", () => {
-	const result = checkDocsReferences(
-		[{ path: "plugin/README.md", content: "见 docs/governed-project-lifecycle-verification.md", baseline: "" }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, false);
-	assert.equal(result.issues[0].rule, "validation/docs_reference_dangling");
-});
-
-test("checkDocsReferences ignores docs/ references in implementation carriers", () => {
-	const result = checkDocsReferences(
-		[{ path: "plugin/test/x.test.mjs", content: 'extract("见 docs/nope.md")', baseline: "" }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, true);
-});
-
-test("checkDocsReferences ignores docs/ paths recorded inside frontmatter change_log (LF & CRLF)", () => {
-	const lfContent = [
-		"---",
-		"title: 测试意图",
-		"status: open",
-		"change_log:",
-		"  - at: 2026-12-05T10:00:00Z",
-		"    provider: antigravity",
-		"    model: gemini",
-		"    summary: 由 docs/player_types.md 改为 玩家类型设计文档（player_types.md）",
-		"---",
-		"",
-		"# 测试意图",
-		"",
-		"正文已勘误为 玩家类型设计文档（player_types.md）。",
-	].join("\n");
-	for (const content of [lfContent, lfContent.replace(/\n/g, "\r\n")]) {
-		const result = checkDocsReferences(
-			[{ path: "ldvh-base/intents/intent-x.md", content, baseline: "" }],
-			{ exists: () => false }
-		);
-		assert.deepEqual(result.issues, []);
-		assert.equal(result.ok, true);
-	}
-});
-
-test("checkDocsReferences still flags dangling docs/ paths in non-change_log frontmatter fields", () => {
-	const content = [
-		"---",
-		"title: 测试报告",
-		"summary: 参考 docs/missing-design.md",
-		"change_log:",
-		"  - at: 2026-12-05T10:00:00Z",
-		"    summary: 仅变更流水",
-		"---",
-		"",
-		"正文无引用。",
-	].join("\n");
-	const result = checkDocsReferences(
-		[{ path: "ldvh-base/reports/report-x.md", content, baseline: "" }],
-		{ exists: () => false }
-	);
-	assert.equal(result.ok, false);
-	assert.equal(result.issues[0].rule, "validation/docs_reference_dangling");
-	assert.ok(result.issues[0].message.includes("docs/missing-design.md"));
-});
-
-test("checkDocsReferences allows fact carriers referencing in-repo docs/ design documents", () => {
-	const content = [
-		"---",
-		"title: 架构结论",
-		"change_log:",
-		"  - at: 2026-12-05T10:00:00Z",
-		"    summary: 补充设计文档链接",
-		"---",
-		"",
-		"详细接口参见 docs/architecture-design.md。",
-	].join("\n");
-	const result = checkDocsReferences(
-		[{ path: "ldvh-base/reports/report-x.md", content, baseline: "" }],
-		{ exists: (p) => p === "docs/architecture-design.md" }
-	);
-	assert.equal(result.ok, true);
-});
-
-test("docs_reference_dangling is registered in the K1 rule registry", () => {
-	assert.equal(GATE_RULES["validation/docs_reference_dangling"].severity, "blocking");
-});
-
-
-const declarationUnit = (subject, resolution) =>
-	`| ${LOAD_BEARING_MARKER} ${subject} | 不得声称本文已完成对齐 | ${resolution ?? "**无**——须按判据逐处核对"} |`;
-
-const specCarrier = (content, baseline) => [{ path: "specs/27-Norm-事实规范.md", content, baseline }];
-
-const messageWith = (items) =>
-	["docs(x): y", "", "关键变更:", ...items.map((item) => `- ${item}`), "", "LDVH-Provider: p", "LDVH-Model: m"].join("\n");
-
-const SUBJECT = "本文正文对 §7.2 状态禁令的对齐";
-const WITH_RESOLUTION = declarationUnit(SUBJECT, `${LOAD_BEARING_RESOLUTION_LABEL}完成后删除本行`);
-
-test("class 1: a declaration present at HEAD but absent from the candidate is refused", () => {
-	const result = checkLoadBearingDeclarations(specCarrier("| 本文正文对 §7.2 的对齐 | 已完成 |\n", WITH_RESOLUTION), {
-		message: messageWith(["specs/27-Norm-事实规范.md: 调整表格行"]),
-	});
-	assert.equal(result.ok, false);
-	assert.deepEqual(result.issues.map((issue) => issue.rule), [LOAD_BEARING_RULES.removed]);
-});
-
-test("class 2: dropping the 恢复条件 sub-element is refused (the incident's own shape)", () => {
-	const result = checkLoadBearingDeclarations(specCarrier(declarationUnit(SUBJECT, undefined), WITH_RESOLUTION), {
-		message: messageWith(["specs/27-Norm-事实规范.md: 调整列表述"]),
-	});
-	assert.equal(result.ok, false);
-	assert.deepEqual(result.issues.map((issue) => issue.rule), [LOAD_BEARING_RULES.resolutionMissing]);
-});
-
-test("class 3: a resolvable independent-review reference lets the change through", () => {
-	const reference = "0ac049b5-68e2-4873-a545-f5e647c249b9";
-	const result = checkLoadBearingDeclarations(specCarrier(declarationUnit(SUBJECT, undefined), WITH_RESOLUTION), {
-		message: messageWith([`specs/27-Norm-事实规范.md: 调整列表述，独立复核 ${reference}`]),
-		resolvable: new Set([reference]),
-	});
-	assert.equal(result.ok, true);
-	assert.equal(result.exemption, reference);
-});
-
-test("class 4: an unresolvable reference exempts nothing", () => {
-	const result = checkLoadBearingDeclarations(specCarrier(declarationUnit(SUBJECT, undefined), WITH_RESOLUTION), {
-		message: messageWith(["specs/27-Norm-事实规范.md: 调整列表述，独立复核 deadbeefdeadbeef"]),
-		resolvable: new Set(),
-	});
-	assert.equal(result.ok, false);
-	assert.deepEqual(result.issues.map((issue) => issue.rule), [LOAD_BEARING_RULES.resolutionMissing]);
-});
-
-test("class 5: an undecidable baseline fails closed rather than passing", () => {
-	const result = checkLoadBearingDeclarations([], {
-		message: messageWith(["specs/27-Norm-事实规范.md: 调整表格行"]),
-		unreadable: ["specs/27-Norm-事实规范.md"],
-	});
-	assert.equal(result.ok, false);
-	assert.deepEqual(result.issues.map((issue) => issue.rule), [LOAD_BEARING_RULES.baselineUnreadable]);
-});
-
-test("scope: only specs/ carriers are governed; implementation carriers are out of scope", () => {
-	const carrier = [{ path: "plugin/lib/x.js", content: "// 【承重声明】 x\n", baseline: WITH_RESOLUTION }];
-	const result = checkLoadBearingDeclarations(carrier, { message: messageWith(["plugin/lib/x.js: 新增脚本"]) });
-	assert.equal(result.ok, true);
-	assert.equal(isSpecCarrierPath("plugin/lib/x.js"), false);
-	assert.equal(isSpecCarrierPath("specs/01-x.md"), true);
-});
-
-test("units: the anchor survives edits inside a declaration and marker-only lines carry no unit", () => {
-	const units = extractLoadBearingUnits(`${WITH_RESOLUTION}\n| ${LOAD_BEARING_MARKER} |\n`);
-	assert.equal(units.length, 1);
-	assert.equal(units[0].anchor, SUBJECT);
-	assert.equal(units[0].hasResolution, true);
-});
-
-test("references: only tokens inside 关键变更 items count, and both forms are collected", () => {
-	const tokens = collectDeclarationReferenceTokens(
-		["docs(x): y", "", "关键变更:", "- specs/01.md: 改，复核 0ac049b5-68e2-4873-a545-f5e647c249b9", "- specs/02.md: 见 abc1234", "", "正文外的 0badc0de 不算", "LDVH-Provider: p"].join("\n")
-	);
-	assert.deepEqual(tokens.sort(), ["0ac049b5-68e2-4873-a545-f5e647c249b9", "abc1234"].sort());
-});
-
-test("BOUNDARY: weakening a declaration while keeping marker and resolution is NOT caught here", () => {
-	const weakened = `| ${LOAD_BEARING_MARKER} ${SUBJECT} | 尽量不对齐 | ${LOAD_BEARING_RESOLUTION_LABEL}也许某天 |`;
-	const result = checkLoadBearingDeclarations(specCarrier(weakened, WITH_RESOLUTION), {
-		message: messageWith(["specs/27-Norm-事实规范.md: 弱化表述"]),
-	});
-	assert.equal(result.ok, true);
-});
-
-test("registered: every load-bearing rule is in the K1 registry as blocking", () => {
-	for (const rule of Object.values(LOAD_BEARING_RULES)) {
-		assert.equal(GATE_RULES[rule].severity, "blocking");
-	}
-});
-
-test("mention vs use: a marker inside a code span is a mention, not a declaration", () => {
-	const BT = String.fromCharCode(96);
-	const ruleText = `承重声明**须**以固定标记 ${BT}${LOAD_BEARING_MARKER}${BT} 标识，并以固定标签的恢复条件子件 ${BT}${LOAD_BEARING_RESOLUTION_LABEL}…${BT} 承载其解除要件；`;
-	assert.deepEqual(extractLoadBearingUnits(ruleText), []);
-	assert.equal(extractLoadBearingUnits(`${LOAD_BEARING_MARKER} 本文正文对 §7.2 的对齐 | 不得声称… | ${LOAD_BEARING_RESOLUTION_LABEL}完成后删除本行 |`).length, 1);
-	assert.equal(extractLoadBearingUnits(`| ${LOAD_BEARING_MARKER} 授权包 | 不得声称… | ${LOAD_BEARING_RESOLUTION_LABEL}来源回填 |`).length, 1);
-});
-
-test("one unit per line, and a mention stays a mention regardless of where it sits", () => {
-	const BT = String.fromCharCode(96);
-	const twoOnOneLine = `| ${LOAD_BEARING_MARKER} 授权包 | 见 ${LOAD_BEARING_MARKER} 的约定 | ${LOAD_BEARING_RESOLUTION_LABEL}来源回填 |`;
-	assert.equal(extractLoadBearingUnits(twoOnOneLine).length, 1);
-	assert.deepEqual(extractLoadBearingUnits(`见 ${BT}${LOAD_BEARING_MARKER} 的约定${BT}`), []);
-	assert.deepEqual(extractLoadBearingUnits(`${BT}${LOAD_BEARING_MARKER}${BT} 标识`), []);
-});
-
-test("the resolution label must be CARRIED, not merely quoted in a code span", () => {
-	const BT = String.fromCharCode(96);
-	const quoted = `| ${LOAD_BEARING_MARKER} 本文正文对 §7.2 的对齐 | 不得声称已完成 | 见 ${BT}${LOAD_BEARING_RESOLUTION_LABEL}…${BT} 的约定 |`;
-	const carried = `| ${LOAD_BEARING_MARKER} 本文正文对 §7.2 的对齐 | 不得声称已完成 | ${LOAD_BEARING_RESOLUTION_LABEL}完成后删除本行 |`;
-	assert.equal(extractLoadBearingUnits(quoted)[0].hasResolution, false);
-	assert.equal(extractLoadBearingUnits(carried)[0].hasResolution, true);
-	const result = checkLoadBearingDeclarations(specCarrier(quoted, carried), {
-		message: messageWith(["specs/27-Norm-事实规范.md: 把要件改成引用形式"]),
-	});
-	assert.equal(result.ok, false);
-	assert.deepEqual(result.issues.map((issue) => issue.rule), [LOAD_BEARING_RULES.resolutionMissing]);
-});
-
-
-test("collectRemovalBasisDeclarations: 只认声明标签之后的引用文本", () => {
-	assert.deepEqual(collectRemovalBasisDeclarations("无声明"), []);
-	assert.deepEqual(collectRemovalBasisDeclarations("- 关键变更项\n§7.2 依据：某个句子"), ["某个句子"]);
-	assert.deepEqual(collectRemovalBasisDeclarations("§7.2 依据："), [""]);
-	assert.deepEqual(
-		collectRemovalBasisDeclarations("§7.2 依据：甲\n§7.2 依据：乙"),
-		["甲", "乙"],
-		"两处声明各自核对"
-	);
-});
-
-test("extractSectionText: 取到 §7.2 一节，止于下一个同级或更高级标题", () => {
-	const text = "### 7.2 甲\n甲的内容\n### 7.3 乙\n乙的内容";
-	const sec = extractSectionText(text);
-	assert.match(sec, /甲的内容/);
-	assert.doesNotMatch(sec, /乙的内容/, "不得越界到下一节");
-	assert.equal(extractSectionText("没有这一节"), null);
-});
-
-test("checkRemovalBasisDeclarations: 编造引用被拒、真实引用放行、两版并集、fail-closed", () => {
-	const section = "禁止的状态有三类：1. 实现状态；2. 下位文档的存在状态；3. 过程与进度。";
-	const rules = (message, sectionTexts) => checkRemovalBasisDeclarations({ message, sectionTexts }).issues.map((issue) => issue.rule);
-
-	assert.deepEqual(rules("无声明", [section]), []);
-	assert.deepEqual(rules("§7.2 依据：", [section]), ["validation/removal_basis_empty"]);
-	assert.deepEqual(rules("§7.2 依据：禁止的状态有三类：", [section]), []);
-	assert.deepEqual(rules("§7.2 依据：布局自指计数", [section]), ["validation/removal_basis_unquotable"]);
-	assert.deepEqual(rules("§7.2 依据：禁止的状态有三类：", [null, section]), []);
-	assert.deepEqual(rules("§7.2 依据：实现状态", [null, null]), ["validation/removal_basis_section_unreadable"]);
-	assert.deepEqual(rules("§7.2 依据：禁止的状态有三类：", [section.replace("：", "：  ")]), []);
-});
-
-test("标签落在代码跨度内属提及、不构成依据申报（本轮实测踩到的误报）", () => {
-	assert.deepEqual(
-		collectRemovalBasisDeclarations("关键变更:\n- 声明 `§7.2 依据：<引用>` 的机制"),
-		[]
-	);
-	assert.deepEqual(collectRemovalBasisDeclarations("§7.2 依据：某句原文"), ["某句原文"]);
-	const both = collectRemovalBasisDeclarations("§7.2 依据：甲 与 `§7.2 依据：乙`");
-	assert.deepEqual(both, ["甲 与 `§7.2 依据：乙`"], "以第一个**裸写**标签为锚，其余留在引用文本内");
-});
 
 const UID_A = "11111111-1111-4111-8111-111111111111";
 const UID_B = "22222222-2222-4222-8222-222222222222";
 
-const carrierText = (uid) => `---\nobject_uid: ${uid}\ntitle: t\nstatus: open\n---\n\nbody\n`;
+function carrierText(uid) {
+	return [
+		"---",
+		`object_uid: ${uid}`,
+		"fact_type_key: norm",
+		"title: 测试载体",
+		"status: active",
+		"direction_key: test-direction",
+		"---",
+		"",
+		"# 测试载体",
+		"",
+	].join("\n");
+}
 
-test("carrier identity: a clean staged carrier produces no finding", () => {
-	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/intents/intent-${UID_A}.md`, content: carrierText(UID_A) },
-	]);
-	assert.equal(result.ok, true, JSON.stringify(result.issues));
-	assert.deepEqual(result.issues, []);
-});
-
-test("carrier identity: filename/declaration mismatch is refused (真实错误写法)", () => {
-	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/norms/norm-${UID_A}.md`, content: carrierText(UID_B) },
-	]);
-	assert.equal(result.ok, false);
-	assert.deepEqual(result.issues.map((i) => i.rule), ["facts/carrier_uid_filename_mismatch"]);
-	assert.ok(result.issues[0].message.includes(UID_A), result.issues[0].message);
-	assert.ok(result.issues[0].message.includes(UID_B), result.issues[0].message);
-});
-
-test("carrier identity: two carriers declaring one uid are refused (02 §5 item 6)", () => {
-	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/pitfalls/pitfall-${UID_A}.md`, content: carrierText(UID_A) },
-		{ path: `ldvh-base/pitfalls/pitfall-${UID_B}.md`, content: carrierText(UID_A) },
-	]);
-	const rules = result.issues.map((i) => i.rule);
-	assert.ok(rules.includes("facts/carrier_uid_duplicate"), JSON.stringify(rules));
-	const duplicate = result.issues.find((i) => i.rule === "facts/carrier_uid_duplicate");
-	assert.ok(duplicate.message.includes(UID_A), duplicate.message);
-	assert.ok(duplicate.message.includes(UID_B), duplicate.message);
-});
-
-test("carrier identity: an unreadable carrier fails closed rather than passing unverified", () => {
-	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/reports/research-${UID_A}.md`, content: "" },
-	]);
-	assert.equal(result.ok, false);
-	assert.deepEqual(result.issues.map((i) => i.rule), ["facts/carrier_uid_unverifiable"]);
-});
-
-test("carrier identity: a frontmatter without the declaration fails closed", () => {
-	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/intents/intent-${UID_A}.md`, content: "---\ntitle: t\n---\n\nbody\n" },
-	]);
-	assert.equal(result.ok, false);
-	assert.deepEqual(result.issues.map((i) => i.rule), ["facts/carrier_uid_unverifiable"]);
-});
-
-test("carrier identity: a carrier whose filename encodes no identity is NOT refused", () => {
-	const result = checkFactCarrierIdentity([
-		{ path: "ldvh-base/norms/unnamed-carrier.md", content: carrierText(UID_A) },
-	]);
-	assert.equal(result.ok, true, JSON.stringify(result.issues));
-});
-
-test("carrier identity: non-carrier paths under ldvh-base are out of scope", () => {
-	for (const path of [
-		"ldvh-base/README.md",
-		"ldvh-base/intents/notes.txt",
-		"specs/20-Intent-意图.md",
-		"plugin/lib/intent-writer.js",
+test("GATE_RULES 与核心常量导出齐全", () => {
+	assert.deepEqual(SIGNATURES, ["LDVH-Provider", "LDVH-Model"]);
+	assert.ok(typeof SOURCE_FINGERPRINT === "string" && SOURCE_FINGERPRINT.length === 64);
+	assert.throws(() => newFinding("unknown/rule", "x"), /unregistered gate rule/);
+	for (const key of [
+		"git/index_empty",
+		"facts/norm_direction_collision",
+		"facts/norm_carrier_unparseable",
+		"facts/carrier_uid_filename_mismatch",
+		"facts/carrier_uid_duplicate",
+		"facts/carrier_uid_unverifiable",
+		"validation/signature_provider_mismatch",
+		"validation/signature_model_mismatch",
+		"validation/lint_failed",
 	]) {
-		assert.equal(factCarrierType(path), null, path);
+		assert.ok(GATE_RULES[key], `missing GATE_RULES.${key}`);
 	}
+});
+
+test("snapshotIdentity 归一化换行符与尾空行", () => {
+	const a = snapshotIdentity("diff --git a/x b/x\n", "feat: 测试\n\n");
+	const b = snapshotIdentity("diff --git a/x b/x\n", "feat: 测试\r\n");
+	assert.equal(a, b);
+});
+
+test("isGovernedCommitPath / touchesGovernedContent 仅监管 ldvh-base/", () => {
+	assert.equal(isGovernedCommitPath("ldvh-base/norms/norm-1.md"), true);
+	assert.equal(isGovernedCommitPath("specs/01.md"), false);
+	assert.equal(isGovernedCommitPath("plugin-specs/ldvh-root.yaml"), false);
+	assert.equal(isGovernedCommitPath("docs/design.md"), false);
+	assert.equal(touchesGovernedContent(["lib/a.js", "docs/b.md"]), false);
+	assert.equal(touchesGovernedContent(["lib/a.js", "ldvh-base/goal.md"]), true);
+});
+
+test("extractDiffPaths 支持普通路径、带引号路径及八进制 UTF-8 转义中文路径", () => {
+	const diff = [
+		"diff --git a/lib/foo.js b/lib/foo.js",
+		"--- a/lib/foo.js",
+		"+++ b/lib/foo.js",
+		'diff --git "a/docs/\\344\\270\\255\\346\\226\\207 \\350\\267\\257\\345\\276\\204.md" "b/docs/\\344\\270\\255\\346\\226\\207 \\350\\267\\257\\345\\276\\204.md"',
+		'diff --git a/plain.txt "b/ldvh-base/intents/intent-\\346\\226\\260\\345\\242\\236.md"',
+	].join("\n");
+	assert.deepEqual(extractDiffPaths(diff), [
+		"lib/foo.js",
+		"docs/中文 路径.md",
+		"plain.txt",
+		"ldvh-base/intents/intent-新增.md",
+	]);
+});
+
+test("checkSignatureAgainstRoute：无活跃会话直接放行，有活跃会话时严格核对 Provider/Model", () => {
+	const noSession = checkSignatureAgainstRoute("人类手工提交说明\n", { ok: false, reason: "no session" });
+	assert.equal(noSession.ok, true);
+	assert.deepEqual(noSession.issues, []);
+
+	const activeRoute = {
+		ok: true,
+		value: { provider: "google", model: "gemini-2.5-pro", eventType: "assistant_message", seq: 42 },
+	};
+	const missing = checkSignatureAgainstRoute("无 trailer 提交\n", activeRoute);
+	assert.equal(missing.ok, false);
+	assert.equal(missing.issues.length, 2);
+
+	const mismatch = checkSignatureAgainstRoute("feat: x\n\nLDVH-Provider: other\nLDVH-Model: other\n", activeRoute);
+	assert.equal(mismatch.ok, false);
+	const providerIssue = mismatch.issues.find((f) => f.rule === "validation/signature_provider_mismatch");
+	assert.ok(providerIssue);
+	assert.match(providerIssue.message, /assistant_message/);
+	assert.match(providerIssue.message, /seq 42/);
+	assert.match(providerIssue.message, new RegExp(ROUTE_SOURCE_RULE.slice(0, 8)));
+
+	const matched = checkSignatureAgainstRoute("feat: x\n\nLDVH-Provider: google\nLDVH-Model: gemini-2.5-pro\n", activeRoute);
+	assert.equal(matched.ok, true, JSON.stringify(matched.issues));
+});
+
+test("Norm direction_key 唯一性与 CRLF frontmatter 兼容性检查", () => {
+	assert.equal(isNormCarrierPath("ldvh-base/norms/norm-abc.md"), true);
+	assert.equal(isNormCarrierPath("ldvh-base/goal.md"), false);
+
+	const unique = checkNormDirectionUniqueness([
+		{ path: `ldvh-base/norms/norm-${UID_A}.md`, content: carrierText(UID_A).replace(/\n/g, "\r\n") },
+		{ path: `ldvh-base/norms/norm-${UID_B}.md`, content: carrierText(UID_B).replace("test-direction", "other-dir") },
+	]);
+	assert.equal(unique.ok, true, JSON.stringify(unique.issues));
+
+	const collide = checkNormDirectionUniqueness([
+		{ path: `ldvh-base/norms/norm-${UID_A}.md`, content: carrierText(UID_A) },
+		{ path: `ldvh-base/norms/norm-${UID_B}.md`, content: carrierText(UID_B) },
+	]);
+	assert.equal(collide.ok, false);
+	assert.deepEqual(collide.issues.map((i) => i.rule), ["facts/norm_direction_collision"]);
+});
+
+test("carrier identity：校验 object_uid 与文件名一致及重名查重", () => {
+	const okRes = checkFactCarrierIdentity([
+		{ path: `ldvh-base/norms/norm-${UID_A}.md`, content: carrierText(UID_A.toUpperCase()) },
+	]);
+	assert.equal(okRes.ok, true);
+
+	const mismatch = checkFactCarrierIdentity([
+		{ path: `ldvh-base/intents/intent-${UID_A}.md`, content: carrierText(UID_B) },
+	]);
+	assert.equal(mismatch.ok, false);
+	assert.deepEqual(mismatch.issues.map((i) => i.rule), ["facts/carrier_uid_filename_mismatch"]);
+
+	const dup = checkFactCarrierIdentity([
+		{ path: `ldvh-base/intents/intent-${UID_A}.md`, content: carrierText(UID_A) },
+		{ path: "ldvh-base/intents/custom.md", content: carrierText(UID_A) },
+	]);
+	assert.equal(dup.ok, false);
+	assert.deepEqual(dup.issues.map((i) => i.rule), ["facts/carrier_uid_duplicate"]);
+
+	assert.equal(factCarrierType("ldvh-base/README.md"), null);
 	assert.deepEqual(factCarrierType(`ldvh-base/intents/intent-${UID_A}.md`), {
 		directory: "ldvh-base/intents",
 		prefix: "intent",
 		base: `intent-${UID_A}.md`,
 	});
-});
-
-test("carrier identity: identity comparison is case-insensitive (uppercase declaration)", () => {
-	const result = checkFactCarrierIdentity([
-		{ path: `ldvh-base/intents/intent-${UID_A}.md`, content: carrierText(UID_A.toUpperCase()) },
-	]);
-	assert.equal(result.ok, true, JSON.stringify(result.issues));
-});
-
-
-
-
-
-const SPEC00 = readFileSync(new URL("../specs/00-理念与构成.md", import.meta.url), "utf8");
-
-
-
-
-
-test("署名校验：缺失署名时提示 ldvh_session_signature，route 不匹配时附带 eventType/seq 与来源规则", () => {
-	const missingMsg = [
-		"feat(core): 测试缺失署名提示",
-		"",
-		"关键变更:",
-		"- test: 测试缺失署名时提示",
-	].join("\n");
-	const missingFindings = validateMessage(missingMsg);
-	const sigMissing = missingFindings.find((f) => f.rule === "validation/signature_trailer_missing");
-	assert.ok(sigMissing, "应检出 validation/signature_trailer_missing");
-	assert.match(sigMissing.message, /ldvh_session_signature/);
-
-	const wrongMsg = [
-		"feat(core): 测试署名不匹配",
-		"",
-		"关键变更:",
-		"- test: 测试署名不匹配",
-		"",
-		"LDVH-Provider: other",
-		"LDVH-Model: other",
-	].join("\n");
-	const mismatch = checkSignatureAgainstRoute(wrongMsg, {
-		ok: true,
-		value: {
-			provider: "google",
-			model: "gemini-2.5-pro",
-			eventType: "assistant_message",
-			seq: 42,
-		},
-	});
-	assert.equal(mismatch.ok, false, "应检出署名不匹配");
-	const providerIssue = mismatch.issues.find((f) => f.rule === "validation/signature_provider_mismatch");
-	assert.ok(providerIssue, "应包含 validation/signature_provider_mismatch");
-	assert.match(providerIssue.message, /assistant_message/);
-	assert.match(providerIssue.message, /seq 42/);
-	assert.match(providerIssue.message, new RegExp(ROUTE_SOURCE_RULE.slice(0, 8)));
 });

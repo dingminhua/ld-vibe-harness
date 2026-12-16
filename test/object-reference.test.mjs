@@ -97,15 +97,7 @@ function intentDeps(home, base) {
 }
 
 async function createIntent(descriptors, args, cwd) {
-  const pre = await run(descriptors, "ldvh_intent_precheck_create", {
-    frontmatter_draft: args.frontmatter_draft,
-    body_markdown: args.body_markdown,
-    dedup_result: args.dedup_result,
-  }, cwd);
-  return run(descriptors, "ldvh_intent_write", {
-    ...args,
-    expected_candidate_fingerprint: pre.result?.candidate_fingerprint,
-  }, cwd);
+  return run(descriptors, "ldvh_intent_write", args, cwd);
 }
 
 test("intent list: every item line carries a type-prefixed reference, and the projection carries fact_type_key", async () => {
@@ -142,14 +134,9 @@ test("intent list: every item line carries a type-prefixed reference, and the pr
     const match = INTENT_UID_RE.exec(itemLine);
     assert.ok(match, `list line must carry a type-prefixed reference:\n${listText}`);
     assert.equal(match[1], created.result.object_uid.slice(0, 8), "the short id must be the uid prefix");
+    assert.ok(listed.result.items[0].file, "list item must expose file for direct read_file");
+    assert.ok(listed.result.items[0].fingerprint, "list item must expose fingerprint for CAS update");
 
-    const read = await run(descriptors, "ldvh_intent_read", { object_uid: created.result.object_uid }, repo);
-    assert.equal(read.outcome, "completed", JSON.stringify(read));
-    const readText = renderText(descriptors["ldvh_intent_read"], { object_uid: created.result.object_uid }, read);
-    assert.ok(
-      readText.split("\n").includes(`object: intent-${created.result.object_uid.slice(0, 8)}`),
-      `read envelope must carry the reference:\n${readText}`,
-    );
     const writeText = renderText(descriptors["ldvh_intent_write"], { action: "create" }, created);
     assert.ok(
       writeText.split("\n").includes(`change: created intent-${created.result.object_uid.slice(0, 8)}`),
@@ -179,7 +166,7 @@ test("pitfall list: the projection carries fact_type_key and the rendered line i
 });
 
 
-test("intent read: refs targets carry type + title, unresolvable ones keep their bare id", async () => {
+test("intent list: refs targets carry type in list projection", async () => {
   await withTemp("object-reference.refs.", async (base) => {
     const { home, repo } = await governedFixture(base);
     await mkdir(join(repo, "ldvh-base", "pitfalls"), { recursive: true });
@@ -196,7 +183,7 @@ test("intent read: refs targets carry type + title, unresolvable ones keep their
       dedup_result: "查重结论（测试夹具）：与本仓库既有 Intent 无同题重叠。",
       frontmatter_draft: {
         title: "refs 指称（测试夹具）",
-        question: "refs 目标在读取响应里是否带类型与标题？",
+        question: "refs 目标在列表响应里是否带类型？",
         scope_boundary: "仅以本仓库单元测试为证据。",
         purpose: "钉住 refs 目标的指称形态。",
         summary: "refs 目标已按形态渲染。",
@@ -206,39 +193,18 @@ test("intent read: refs targets carry type + title, unresolvable ones keep their
       },
       body_markdown: [
         "## 当前理解\nrefs 目标已按形态渲染。",
-        "## 调查问题\nrefs 目标在读取响应里是否带类型与标题？",
+        "## 调查问题\nrefs 目标在列表响应里是否带类型？",
         "## 调查边界\n仅以本仓库单元测试为证据。",
       ].join("\n\n"),
     }, repo);
     assert.equal(created.outcome, "completed", JSON.stringify(created));
 
-    const read = await run(descriptors, "ldvh_intent_read", { object_uid: created.result.object_uid }, repo);
-    assert.equal(read.outcome, "completed", JSON.stringify(read));
-    assert.deepEqual(read.result.refs, [{ object_uid: targetUid, fact_type_key: "pitfall", title: "裸标识指称（测试夹具）" }]);
-    assert.deepEqual(read.result.frontmatter.refs, [{ object_uid: targetUid }], "the carrier must keep the minimal refs shape");
-
-    const text = renderText(descriptors["ldvh_intent_read"], { object_uid: created.result.object_uid }, read);
-    assert.ok(text.split("\n").includes("refs: pitfall-bb0fe837 裸标识指称（测试夹具）"), `refs line must be type-prefixed:\n${text}`);
+    const listed = await run(descriptors, "ldvh_intent_list", {}, repo);
+    assert.equal(listed.outcome, "completed", JSON.stringify(listed));
+    assert.deepEqual(listed.result.items[0].refs, [{ object_uid: targetUid, fact_type_key: "pitfall" }]);
+    const listText = renderText(descriptors["ldvh_intent_list"], {}, listed);
+    assert.ok(listText.includes("pitfall-bb0fe837"), `refs in list line must be type-prefixed:\n${listText}`);
   });
-});
-
-test("intent read: an unresolvable refs target renders as its bare short id, never dropped", () => {
-  const descriptor = makeDescriptors(intentToolsModule.registerIntentTools, {
-    dshHomePath: () => "/nope",
-    workspaceRoot: "/nope",
-  })["ldvh_intent_read"];
-  const envelope = {
-    operation_key: "intent-read-object",
-    outcome: "completed",
-    result: {
-      object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7",
-      fact_type_key: "intent",
-      refs: [{ object_uid: "deadbeef-0000-4000-8000-000000000000" }],
-    },
-    gaps: [],
-  };
-  const text = renderText(descriptor, {}, envelope);
-  assert.ok(text.includes("refs: deadbeef"), `unresolved refs target must keep its short id:\n${text}`);
 });
 
 
@@ -368,12 +334,14 @@ test("intent terminal report: relation targets render with the type prefix, neve
       },
     });
 
-    const read = await run(descriptors, "ldvh_intent_read", { object_uid: hostUid }, repo);
-    assert.equal(read.outcome, "completed", JSON.stringify(read));
+    const listed = await run(descriptors, "ldvh_intent_list", {}, repo);
+    assert.equal(listed.outcome, "completed", JSON.stringify(listed));
+    const hostItem = listed.result.items.find((item) => item.object_uid === hostUid);
+    assert.ok(hostItem?.fingerprint, "list projection must provide CAS fingerprint");
     const merged = await run(descriptors, "ldvh_intent_write", {
       action: "update",
       object_uid: hostUid,
-      expected_fingerprint: read.result.fingerprint,
+      expected_fingerprint: hostItem.fingerprint,
       frontmatter_after: {
         status: "discarded",
         disposition: "合并：议题收敛进目标。",

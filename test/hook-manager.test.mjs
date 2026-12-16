@@ -232,28 +232,35 @@ test("installHook succeeds on a clean tree via the synthetic preflight index", a
 	});
 });
 
-test("real commit-msg: illegal commit is blocked, legal commit passes", async () => {
+test("real prepare-commit-msg & commit-msg: ldvh-base/ 错签名或坏载体被拦，合法载体自动注入署名并放行", async () => {
 	await withTemp("ldvh-hm.", async (base) => {
 		const root = await initRepo(base);
-		await mkdir(join(root, "specs"), { recursive: true });
-		await writeFile(join(root, "specs", "99-fixture.md"), "# fixture\n");
-		await gitOk(root, ["add", "specs/99-fixture.md"]);
 		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: base });
 		assert.equal(install.ok, true, install.error?.message);
 
-		const commitEnv = { ...gateEnv(signatureEnv()), LDVH_WORKSPACE_ROOT: pluginRoot };
-		const blocked = await gitOk(root, ["commit", "-m", "bad header no colon"], { env: commitEnv });
-		assert.equal(blocked.ok, false, "commit with illegal message must be blocked");
-		assert.match(blocked.stderr, /LDVH Git Gate \(commit-msg\) failed/);
-		assert.match(blocked.stderr, /validation\/header_invalid/);
-		const porcelain = await git(root, ["status", "--porcelain"]);
-		assert.match(porcelain, /^A {2}README\.md/m);
+		const uid = "11111111-1111-4111-8111-111111111111";
+		await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
+		await writeFile(
+			join(root, "ldvh-base", "norms", `norm-${uid}.md`),
+			`---\nobject_uid: ${uid}\nfact_type_key: norm\ntitle: 测试规范\nstatus: active\ndirection_key: hm-real-test\n---\n\n# 测试规范\n`,
+			"utf8",
+		);
+		await gitOk(root, ["add", `ldvh-base/norms/norm-${uid}.md`]);
 
-		const governedMessage = VALID_COMMIT_MESSAGE.replace("seed README.md test carrier", "seed README.md and specs/99-fixture.md carriers");
-		const passed = await gitOk(root, ["commit", "-m", governedMessage], { env: commitEnv });
-		assert.equal(passed.ok, true, `legal commit must pass: ${passed.stderr}`);
-		const log = await git(root, ["log", "--oneline"]);
-		assert.match(log, /接入 ldvh 提交校验/);
+		const commitEnv = { ...gateEnv(signatureEnv()), LDVH_WORKSPACE_ROOT: pluginRoot };
+		// 显式写错的 LDVH-Model 应被 commit-msg 拦截（prepare-commit-msg --if-exists doNothing 不会覆盖已存在的错误值）
+		const blocked = await gitOk(root, ["commit", "-m", "feat: 错模型签名\n\nLDVH-Provider: deepseek-harness\nLDVH-Model: wrong-model\n"], { env: commitEnv });
+		assert.equal(blocked.ok, false, "错署名提交 ldvh-base/ 必须被拦截");
+		assert.match(blocked.stderr, /LDVH Git Gate \(commit-msg\) failed/);
+		assert.match(blocked.stderr, /validation\/signature_model_mismatch/);
+
+		// 普通提交消息由 prepare-commit-msg 自动注入署名并经 commit-msg 放行
+		const passed = await gitOk(root, ["commit", "-m", "feat: 接入 ldvh 自动署名提交"], { env: commitEnv });
+		assert.equal(passed.ok, true, `auto-signed commit must pass: ${passed.stderr}`);
+		const msgBody = await git(root, ["log", "-1", "--format=%B"]);
+		assert.match(msgBody, /接入 ldvh 自动署名提交/);
+		assert.match(msgBody, /LDVH-Provider:\s*deepseek-harness/);
+		assert.match(msgBody, /LDVH-Model:\s*test/);
 	});
 });
 
@@ -379,28 +386,24 @@ test("Hook runs under a PATH without node (friction 6cb53179 regression)", async
 test("Hook still validates when node is baked as an absolute path and PATH lacks node", async (t) => {
 	if (process.platform === "win32") {
 		t.skip("构造无 node 的 POSIX PATH 在 Windows 上不可复现；按红线4 登记为未覆盖");
+		return;
 	}
 	await withTemp("ldvh-hm.", async (base) => {
 		const root = await initRepo(base);
-		await mkdir(join(root, "specs"), { recursive: true });
-		await writeFile(join(root, "specs", "99-fixture.md"), "# fixture\n");
-		await gitOk(root, ["add", "specs/99-fixture.md"]);
+		await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
+		await writeFile(join(root, "ldvh-base", "norms", "norm-bad.md"), "# bad fixture\n");
+		await gitOk(root, ["add", "ldvh-base/norms/norm-bad.md"]);
 		const rendered = renderHook({ runnerPath, workspaceRoot: base, interpreterCandidates: [process.execPath, "node"] });
 		const hook = join(base, "commit-msg");
 		await writeFile(hook, rendered, { mode: 0o755 });
 
-		const invalid = join(base, "invalid-message");
-		await writeFile(invalid, "bad\n", "utf8");
-		const blocked = await runHookWithEnv(hook, invalid, root, { PATH: PATH_WITHOUT_NODE });
-		assert.notEqual(blocked.code, 0, "invalid message must still be blocked");
+		const msg = join(base, "message");
+		await writeFile(msg, "feat: 测试\n", "utf8");
+		const blocked = await runHookWithEnv(hook, msg, root, { PATH: PATH_WITHOUT_NODE });
+		assert.notEqual(blocked.code, 0, "invalid carrier must still be blocked");
 		assert.doesNotMatch(blocked.stderr, /exec: node: not found/);
 		assert.doesNotMatch(blocked.stderr, new RegExp(INTERPRETER_UNAVAILABLE_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 		assert.match(blocked.stderr, /LDVH Git Gate \(commit-msg\) failed/);
-
-		const valid = join(base, "valid-message");
-		await writeFile(valid, VALID_COMMIT_MESSAGE, "utf8");
-		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: base });
-		assert.equal(install.ok, true, install.error?.message);
 	});
 });
 
@@ -425,6 +428,7 @@ test("installed Hook reports outdated once HOOK_BUNDLE_VERSION moves (propagatio
 	await withTemp("ldvh-hm.", async (base) => {
 		const root = await initRepo(base);
 		const stale = renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "0.0.0-older" });
+		await writeFile(join(root, ".git", "hooks", "prepare-commit-msg"), renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "0.0.0-older", hookName: "prepare-commit-msg" }), { mode: 0o755 });
 		await writeFile(join(root, ".git", "hooks", "commit-msg"), stale, { mode: 0o755 });
 		await writeFile(join(root, ".git", "hooks", "pre-commit"), renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "0.0.0-older", hookName: "pre-commit" }), { mode: 0o755 });
 
@@ -478,8 +482,8 @@ test("parseHookPaths 能提取 runnerPath 与 workspaceRoot，路径失效时 in
 	});
 });
 
-test("旧版 1.0.0-dev.3 与 2.0.0 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至 2.1.1", async () => {
-	assert.equal(HOOK_BUNDLE_VERSION, "2.1.1");
+test("旧版 1.0.0-dev.3 与 2.1.1 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至 3.0.0", async () => {
+	assert.equal(HOOK_BUNDLE_VERSION, "3.0.0");
 	await withTemp("ldvh-hm-legacy.", async (base) => {
 		const root = await initRepo(base);
 		const legacyCommitMsg = renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "1.0.0-dev.3", hookName: "commit-msg" });
@@ -488,15 +492,14 @@ test("旧版 1.0.0-dev.3 与 2.0.0 钩子即使 runnerPath 仍存在也应判为
 		await writeFile(join(root, ".git", "hooks", "pre-commit"), legacyPreCommit, { mode: 0o755 });
 
 		const inspected = await inspectHook(root);
-		assert.equal(inspected.state, "outdated");
-		assert.equal(inspected.hookBundleVersion, "1.0.0-dev.3");
-		assert.equal(inspected.expectedHookBundleVersion, "2.1.1");
+		assert.equal(inspected.state, "absent");
+		assert.equal(inspected.expectedHookBundleVersion, "3.0.0");
 
 		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: base });
 		assert.equal(install.ok, true, install.error?.message);
 		assert.equal(install.value.state, "managed");
-		assert.equal(install.value.hookBundleVersion, "2.1.1");
-		assert.equal(install.value.rewritten, 2);
+		assert.equal(install.value.hookBundleVersion, "3.0.0");
+		assert.equal(install.value.rewritten, 3);
 	});
 });
 
@@ -537,6 +540,11 @@ test("同版本钩子指向其它仍存在的插件路径时，传入目标路�
 		await writeFile(oldRunner, "// old runner\n", "utf8");
 
 		await writeFile(
+			join(root, ".git", "hooks", "prepare-commit-msg"),
+			renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, hookName: "prepare-commit-msg" }),
+			{ mode: 0o755 },
+		);
+		await writeFile(
 			join(root, ".git", "hooks", "commit-msg"),
 			renderHook({ runnerPath: oldRunner, workspaceRoot: oldWorkspace, hookName: "commit-msg" }),
 			{ mode: 0o755 },
@@ -556,7 +564,7 @@ test("同版本钩子指向其它仍存在的插件路径时，传入目标路�
 
 		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: pluginRoot });
 		assert.equal(install.ok, true, install.error?.message);
-		assert.equal(install.value.rewritten, 2);
+		assert.equal(install.value.rewritten, 3);
 		assert.equal(install.value.state, "managed");
 
 		const parsed = parseHookPaths(await readFile(join(root, ".git", "hooks", "commit-msg"), "utf8"));
@@ -615,6 +623,11 @@ test("同版本钩子若非标准二进制排在 node 之前判为 outdated，�
 			"node",
 			"nodejs",
 		]);
+		await writeFile(
+			join(root, ".git", "hooks", "prepare-commit-msg"),
+			renderHook({ runnerPath, workspaceRoot: pluginRoot, bundleVersion: HOOK_BUNDLE_VERSION, hookName: "prepare-commit-msg" }),
+			{ mode: 0o755 },
+		);
 		await writeFile(join(root, ".git", "hooks", "commit-msg"), badOrder, { mode: 0o755 });
 		await writeFile(
 			join(root, ".git", "hooks", "pre-commit"),
@@ -630,19 +643,21 @@ test("同版本钩子若非标准二进制排在 node 之前判为 outdated，�
 		assert.equal(fixed.ok, true, fixed.error?.message);
 		assert.equal(fixed.value.rewritten, 1);
 
-		// 更高版本（2.2.0）且路径存活时，低版本宿主绝不降级覆写
+		// 更高版本（3.1.0）且路径存活时，低版本宿主绝不降级覆写
 		const futureDir = join(base, "future-runtime");
 		await mkdir(join(futureDir, "lib"), { recursive: true });
 		const futureRunner = join(futureDir, "lib", "git-gate-runner.js");
 		await writeFile(futureRunner, "// future runner\n", "utf8");
-		const futureHookMsg = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "2.2.0", hookName: "commit-msg" });
-		const futureHookPre = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "2.2.0", hookName: "pre-commit" });
+		const futureHookPrepare = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "3.1.0", hookName: "prepare-commit-msg" });
+		const futureHookMsg = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "3.1.0", hookName: "commit-msg" });
+		const futureHookPre = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "3.1.0", hookName: "pre-commit" });
+		await writeFile(join(root, ".git", "hooks", "prepare-commit-msg"), futureHookPrepare, { mode: 0o755 });
 		await writeFile(join(root, ".git", "hooks", "commit-msg"), futureHookMsg, { mode: 0o755 });
 		await writeFile(join(root, ".git", "hooks", "pre-commit"), futureHookPre, { mode: 0o755 });
 
 		const newerInspect = await inspectHook(root, { expectedRunnerPath: runnerPath, expectedWorkspaceRoot: pluginRoot });
 		assert.equal(newerInspect.state, "managed");
-		assert.equal(newerInspect.hookBundleVersion, "2.2.0");
+		assert.equal(newerInspect.hookBundleVersion, "3.1.0");
 
 		const noDowngrade = await installHook({ projectRoot: root, runnerPath, workspaceRoot: pluginRoot });
 		assert.equal(noDowngrade.ok, true, noDowngrade.error?.message);
@@ -654,9 +669,14 @@ test("同版本钩子若非标准二进制排在 node 之前判为 outdated，�
 test("能力探活能跳过权限拒绝、缺哨兵及假阳性候选并回落到真实 node", async () => {
 	await withTemp("ldvh-hm-probe.", async (base) => {
 		const root = await initRepo(base);
-		await mkdir(join(root, "specs"), { recursive: true });
-		await writeFile(join(root, "specs", "99-fixture.md"), "# fixture\n");
-		await gitOk(root, ["add", "specs/99-fixture.md"]);
+		const uid = "22222222-2222-4222-8222-222222222222";
+		await mkdir(join(root, "ldvh-base", "norms"), { recursive: true });
+		await writeFile(
+			join(root, "ldvh-base", "norms", `norm-${uid}.md`),
+			`---\nobject_uid: ${uid}\nfact_type_key: norm\ntitle: 测试规范\nstatus: active\ndirection_key: probe-norm\n---\n\n# 测试规范\n`,
+			"utf8",
+		);
+		await gitOk(root, ["add", `ldvh-base/norms/norm-${uid}.md`]);
 
 		const binDir = join(base, "fake-bins");
 		await mkdir(binDir, { recursive: true });
@@ -682,15 +702,50 @@ test("能力探活能跳过权限拒绝、缺哨兵及假阳性候选并回落�
 		await writeFile(hook, rendered, { mode: 0o755 });
 
 		const invalid = join(base, "invalid-message");
-		await writeFile(invalid, "bad header\n", "utf8");
+		await writeFile(invalid, "feat: wrong sig\n\nLDVH-Provider: deepseek-harness\nLDVH-Model: wrong\n", "utf8");
 		const blocked = await runHookWithEnv(hook, invalid, root, { ...gateEnv(signatureEnv()), LDVH_WORKSPACE_ROOT: pluginRoot });
 		assert.notEqual(blocked.code, 0);
 		assert.match(blocked.stderr, /LDVH Git Gate \(commit-msg\) failed/);
 
 		const valid = join(base, "valid-message");
-		await writeFile(valid, VALID_COMMIT_MESSAGE.replace("seed README.md test carrier", "seed README.md and specs/99-fixture.md carriers"), "utf8");
+		await writeFile(valid, "feat: pass sig\n\nLDVH-Provider: deepseek-harness\nLDVH-Model: test\n", "utf8");
 		const passed = await runHookWithEnv(hook, valid, root, { ...gateEnv(signatureEnv()), LDVH_WORKSPACE_ROOT: pluginRoot });
 		assert.equal(passed.code, 0, passed.stderr);
+	});
+});
+
+test("prepare-commit-msg Shell 快速路径：无 AI 会话零子进程直接放行，merge/squash 跳过，支持 1-3 参", async () => {
+	await withTemp("ldvh-hm-prepare-fast.", async (base) => {
+		const root = await initRepo(base);
+		const emptyDataDir = join(base, "empty-ldvh-data");
+		const hook = join(base, "prepare-commit-msg");
+		// 即使给一个绝对不存在的解释器，无活跃 AI 会话也应在 Shell 快速路径直接 exit 0
+		const rendered = renderHook({
+			hookName: "prepare-commit-msg",
+			runnerPath,
+			workspaceRoot: pluginRoot,
+			interpreterCandidates: ["ldvh-no-node-needed"],
+		});
+		await writeFile(hook, rendered, { mode: 0o755 });
+		const msgFile = join(base, "PREPARE_MSG");
+		await writeFile(msgFile, "human manual commit\n", "utf8");
+		const cleanEnv = {
+			...gateEnv(),
+			LDVH_DATA_DIR: emptyDataDir,
+			HOME: emptyDataDir,
+			USERPROFILE: emptyDataDir,
+		};
+		const shExe = await resolveShCommand();
+		const execAsync = promisify(execFile);
+		const run = async (args) => execAsync(
+			process.platform === "win32" ? shExe : hook,
+			process.platform === "win32" ? [hook, ...args] : args,
+			{ cwd: root, env: cleanEnv, encoding: "utf8" },
+		);
+		await run([msgFile]);
+		await run([msgFile, "commit", "HEAD"]);
+		await run([msgFile, "merge", "HEAD"]);
+		assert.equal(await readFile(msgFile, "utf8"), "human manual commit\n", "无 AI 会话时不得改写人类提交消息");
 	});
 });
 
