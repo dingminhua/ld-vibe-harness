@@ -99,8 +99,10 @@ test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清�
     assert.equal(dry.applied, false);
     assert.equal(await lstat(target).then(() => true, () => false), false, "演练不得创建目标目录");
 
-    // 预置一个“旧版本”：含 5 个废弃文件与陈旧版本号
+    // 预置一个“旧版本”：含 5 个废弃文件、废弃 plugin-specs/ 目录与陈旧版本号
     await mkdir(join(target, "lib"), { recursive: true });
+    await mkdir(join(target, "plugin-specs"), { recursive: true });
+    await writeFile(join(target, "plugin-specs", "stale.yaml"), "stale: true\n", "utf8");
     for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js", "research-consult.js", "research-consult-tools.js"]) {
       await writeFile(join(target, "lib", stale), "// stale\n", "utf8");
     }
@@ -108,12 +110,17 @@ test("Antigravity 安装器：演练不写盘；apply 后为真实目录、清�
     const before = await adapter.inspect({ repoRoot: REPO_ROOT, targetDir: target });
     assert.equal(before.upToDate, false);
     assert.equal(before.obsoleteFiles.length, 5);
+    assert.deepEqual(before.obsoleteDirs, ["plugin-specs"]);
 
     const applied = await adapter.install({ repoRoot: REPO_ROOT, targetDir: target, apply: true, restartDaemon: false });
     assert.equal(applied.ok, true, JSON.stringify(applied.error ?? applied.state));
     assert.equal(applied.state.realDirectory, true);
     assert.equal(applied.state.upToDate, true);
     assert.deepEqual(applied.state.obsoleteFiles, []);
+    assert.deepEqual(applied.state.obsoleteDirs, []);
+    assert.equal(applied.state.deployedFingerprint, applied.state.sourceFingerprint);
+    assert.equal(applied.state.webDistSynced, true);
+    assert.equal(await lstat(join(target, "plugin-specs")).then(() => true, () => false), false, "plugin-specs 应已被清除");
     for (const stale of ["host-automation-probe.js", "module-freshness.js", "subagent-result.js", "research-consult.js", "research-consult-tools.js"]) {
       assert.equal(await lstat(join(target, "lib", stale)).then(() => true, () => false), false, `${stale} 应已被清除`);
     }

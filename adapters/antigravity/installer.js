@@ -2,6 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createDataPathResolver } from "../../lib/data-paths.js";
+import { computePluginCodeFingerprint } from "../../server/local-daemon.js";
 import { copyFileTo, linkDependencyDir, mirrorDir, pathKind, readJsonIfExists } from "../_fs.js";
 
 export const host = "antigravity";
@@ -35,20 +36,39 @@ const OBSOLETE_LIB_FILES = Object.freeze([
   "pending-asks.js",
   "codex-host-seams.js",
 ]);
+const OBSOLETE_DIRS = Object.freeze(["plugin-specs"]);
+
+async function readTextIfExists(filePath) {
+  try {
+    return await readFile(filePath, "utf8");
+  } catch {
+    return null;
+  }
+}
 
 export function defaultTargetDir() {
   return join(homedir(), ".gemini", "config", "plugins", "ldvh");
 }
 
 export async function inspect({ repoRoot, targetDir = defaultTargetDir() } = {}) {
+  const root = resolve(repoRoot);
   const target = resolve(targetDir);
   const kind = await pathKind(target);
   const deployed = kind === "dir" ? await readJsonIfExists(join(target, "plugin.json")) : null;
-  const source = await readJsonIfExists(join(resolve(repoRoot), "plugin.json"));
+  const source = await readJsonIfExists(join(root, "plugin.json"));
   const obsolete = [];
   for (const name of OBSOLETE_LIB_FILES) {
     if (await pathKind(join(target, "lib", name)) !== "missing") obsolete.push(name);
   }
+  const obsoleteDirs = [];
+  for (const name of OBSOLETE_DIRS) {
+    if (await pathKind(join(target, name)) !== "missing") obsoleteDirs.push(name);
+  }
+  const sourceFingerprint = computePluginCodeFingerprint(root);
+  const deployedFingerprint = kind === "dir" ? computePluginCodeFingerprint(target) : null;
+  const sourceWebIndex = await readTextIfExists(join(root, "web", "dist", "index.html"));
+  const deployedWebIndex = kind === "dir" ? await readTextIfExists(join(target, "web", "dist", "index.html")) : null;
+  const webDistSynced = sourceWebIndex === null ? true : deployedWebIndex === sourceWebIndex;
   return {
     host,
     targetDir: target,
@@ -57,8 +77,17 @@ export async function inspect({ repoRoot, targetDir = defaultTargetDir() } = {})
     problems: kind === "symlink" ? ["目标是符号链接或 Junction，Antigravity 加载器会跳过，必须是真实目录"] : [],
     deployedVersion: deployed?.version ?? null,
     sourceVersion: source?.version ?? null,
-    upToDate: deployed?.version !== undefined && deployed?.version === source?.version,
+    sourceFingerprint,
+    deployedFingerprint,
+    webDistSynced,
+    upToDate: deployed?.version !== undefined
+      && deployed?.version === source?.version
+      && obsolete.length === 0
+      && obsoleteDirs.length === 0
+      && deployedFingerprint === sourceFingerprint
+      && webDistSynced,
     obsoleteFiles: obsolete,
+    obsoleteDirs,
     nodeModules: await pathKind(join(target, "node_modules")),
     webNodeModules: await pathKind(join(target, "web", "node_modules")),
   };
@@ -71,6 +100,7 @@ function plan() {
     webMirrored: WEB_MIRRORED.map((name) => `web/${name}`),
     webFiles: WEB_FILES.map((name) => `web/${name}`),
     removeObsolete: OBSOLETE_LIB_FILES.map((name) => `lib/${name}`),
+    removeObsoleteDirs: [...OBSOLETE_DIRS],
     link: ["node_modules", "web/node_modules"],
   };
 }
@@ -158,6 +188,13 @@ export async function install({ repoRoot, targetDir = defaultTargetDir(), apply 
     if (await pathKind(file) !== "missing") {
       await rm(file, { force: true });
       removed.push(`lib/${name}`);
+    }
+  }
+  for (const name of OBSOLETE_DIRS) {
+    const dir = join(target, name);
+    if (await pathKind(dir) !== "missing") {
+      await rm(dir, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
+      removed.push(name);
     }
   }
   const links = {

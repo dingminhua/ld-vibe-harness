@@ -17,7 +17,6 @@ import { useProjectScope } from '@/utils/projectContext';
 
 interface PluginSettings {
   webEnabled: boolean;
-  injectionBudgetTier: number;
   experienceAccumulationEnabled: boolean;
 }
 
@@ -46,11 +45,9 @@ interface GovernedProjectEntry {
 }
 
 const API_ROOT = `${import.meta.env?.BASE_URL ?? '/'}api`;
-const BUDGET_TIERS = [10, 20, 30, 40, 50] as const;
 
 const DEFAULT_SETTINGS: PluginSettings = {
   webEnabled: true,
-  injectionBudgetTier: 10,
   experienceAccumulationEnabled: true,
 };
 
@@ -545,41 +542,7 @@ export default function Settings() {
         )}
       </section>
 
-      {/* 2. 自主召回预算 */}
-      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
-        <h2 className="ldvh-section-title">{isEn ? 'Recall Budget' : '自主召回预算'}</h2>
-        <p className="ldvh-caption mt-0.5">
-          {isEn
-            ? 'Control the maximum context size (KB) injected by the PreInvocation hook each turn.'
-            : '控制每轮对话自主召回注入的上下文上限（KB）。'}
-        </p>
-
-        <div className="mt-4">
-          <div className="ldvh-caption-strong mb-2">{isEn ? 'Injection Budget Tier' : '自主召回注入预算档位'}</div>
-          <div className="flex flex-wrap gap-2">
-            {BUDGET_TIERS.map((tier) => {
-              const active = settings.injectionBudgetTier === tier;
-              return (
-                <button
-                  key={tier}
-                  type="button"
-                  disabled={savingKey === 'injectionBudgetTier' || loading}
-                  onClick={() => void updateSettings('injectionBudgetTier', { injectionBudgetTier: tier })}
-                  className={`whitespace-nowrap rounded-md border px-3.5 py-1.5 font-mono text-xs font-medium transition-colors ${
-                    active
-                      ? 'border-ldvh-accent bg-ldvh-accent/15 text-ldvh-accent'
-                      : 'border-ldvh-border bg-ldvh-bg text-ldvh-text-secondary hover:text-ldvh-text-primary'
-                  }`}
-                >
-                  {tier} KB
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* 3. 经验积累 */}
+      {/* 2. 经验积累 */}
       <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
         <h2 className="ldvh-section-title">{isEn ? 'Experience Accumulation' : '经验积累'}</h2>
         <p className="ldvh-caption mt-0.5">
@@ -593,7 +556,7 @@ export default function Settings() {
         </div>
       </section>
 
-      {/* 4. 管辖项目管理 */}
+      {/* 3. 管辖项目管理 */}
       <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
