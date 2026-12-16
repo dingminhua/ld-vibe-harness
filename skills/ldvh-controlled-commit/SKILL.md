@@ -9,8 +9,8 @@ description: 在受 LDVH 管辖的仓库中执行受控提交。Hook 自动注�
 
 1. 正常使用 `git add ...` 暂存要提交的改动。
 2. 直接使用清晰的中文标题与要点执行 `git commit -m "..."`（或多行 `-F` 文件）：
+   - **所有提交首行须包含中文描述**（推荐 `feat(模块): 中文说明` 或 `fix: 中文说明`，Git 自动生成的 Merge/Revert 等豁免），日常提交**免去逐文件点名**（K1 已废除）。
    - 当存在活跃 AI 会话（Antigravity / Codex / DSH）时，Git `prepare-commit-msg` Hook 会自动通过 `git interpret-trailers` 注入权威 `LDVH-Provider` / `LDVH-Model` 署名，并在提交消费后自动销毁对应仓库临时分片。
-   - **不再强制**调用专门工具查签名，也**不再强制**逐行罗列每个暂存文件路径（K1 已废除）。
    - 若正在对接尚未升级的旧版宿主机 Git Gate，可通过内置/宿主流程补充对应签名；否则直接正常提交即可。
 
 ## 涉及高风险更改时的静默复核

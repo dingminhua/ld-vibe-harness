@@ -708,7 +708,7 @@ test("能力探活能跳过权限拒绝、缺哨兵及假阳性候选并回落�
 		assert.match(blocked.stderr, /LDVH Git Gate \(commit-msg\) failed/);
 
 		const valid = join(base, "valid-message");
-		await writeFile(valid, "feat: pass sig\n\nLDVH-Provider: deepseek-harness\nLDVH-Model: test\n", "utf8");
+		await writeFile(valid, "feat: 能力探活通过签名\n\nLDVH-Provider: deepseek-harness\nLDVH-Model: test\n", "utf8");
 		const passed = await runHookWithEnv(hook, valid, root, { ...gateEnv(signatureEnv()), LDVH_WORKSPACE_ROOT: pluginRoot });
 		assert.equal(passed.code, 0, passed.stderr);
 	});

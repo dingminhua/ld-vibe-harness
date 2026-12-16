@@ -567,22 +567,7 @@ export default function ObjectList() {
 
   return (
     <div className="ldvh-page-frame">
-      {currentType === 'norm' && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ldvh-border bg-ldvh-panel px-4 py-2.5">
-          <div className="flex items-center gap-2 text-sm text-ldvh-text-primary">
-            <Target size={16} className="shrink-0 text-ldvh-accent" aria-hidden="true" />
-            <span>{t('norm.openGoalBanner')}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/goal')}
-            className="rounded-md border border-ldvh-accent/35 bg-ldvh-accent/10 px-3 py-1 text-xs font-medium text-ldvh-accent hover:bg-ldvh-accent/20"
-          >
-            {t('norm.openGoalCta')}
-          </button>
-        </div>
-      )}
-      <div className="sticky top-0 z-20 -mx-6 -mt-6 mb-4 min-h-8 border-b border-ldvh-border bg-ldvh-bg/95 px-6 py-3 backdrop-blur">
+      <div className="ldvh-page-topbar mb-4 min-h-8">
         { }
         { }
         {supportsPriorityNavigation && priorityOptions.length > 0 && (
@@ -626,6 +611,22 @@ export default function ObjectList() {
           </div>
         </div>
       </div>
+
+      {currentType === 'norm' && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ldvh-border bg-ldvh-panel px-4 py-2.5">
+          <div className="flex items-center gap-2 text-sm text-ldvh-text-primary">
+            <Target size={16} className="shrink-0 text-ldvh-accent" aria-hidden="true" />
+            <span>{t('norm.openGoalBanner')}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/goal')}
+            className="ldvh-page-toolbar-action text-ldvh-accent hover:border-ldvh-accent/40"
+          >
+            {t('norm.openGoalCta')}
+          </button>
+        </div>
+      )}
 
       {!loading && !error && (coverageStatus !== 'complete' || coverageProblemCount > 0) && (
         <div

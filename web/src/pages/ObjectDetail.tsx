@@ -76,9 +76,7 @@ import { usePanel } from '@/utils/panelContext';
 import { useProjectScope } from '@/utils/projectContext';
 import { getFactReadMeta, isReadableFact, reconstructFactYaml, type FactCarrier, type FactReadMeta } from '@/utils/factReadMeta';
 import { getObjectUpdatedAt } from '@/utils/factChangeLog';
-import { ChangeLogReadingNode, GoalReadingLayout, NormReadingLayout, PitfallReadingLayout, PitfallTextNodeContent, IntentReadingLayout } from '@/pages/object-detail/FactReadingLayouts';
-import { FactAssociationsSection } from '@/pages/object-detail/FactAssociationsSection';
-import { fieldIssue } from '@/pages/object-detail/fieldIssues';
+import { GoalReadingLayout, NormReadingLayout, PitfallReadingLayout, PitfallTextNodeContent, IntentReadingLayout } from '@/pages/object-detail/FactReadingLayouts';
 import {
   CHECKLIST_COMPAT_FIELDS,
   COLLAPSIBLE_FIELDS,

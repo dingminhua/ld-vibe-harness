@@ -17,7 +17,7 @@
 5. **Pitfall 经验积累与生命周期**：
    - 发现已查明验证的失败机制或反复卡点有效规避时，**免事前请示**，直接调用 `ldvh_pitfall_arm_delegate` 授权并后台派发 `ldvh-experience-recorder`（派完即撒手，收到回执顺手告知 Human）。
    - 子代理支持 `ADD`（3 段极简：`根因 / 规避 / 影响范围`，优先绑定 `paths` 与 `symbols`）、`UPDATE`、`RETIRE`（须有主控明确指涉或全路径死路径实证）与 `NOOP`，单次窗口最多写入 2 条，禁止 `discarded`。
-6. **无感提交与极简 Git Gate**：
+6. **无感提交与轻量中文 Git Gate**：
    - Hook 在 `prepare-commit-msg` 自动为活跃 AI 会话注入 `LDVH-Provider` / `LDVH-Model` 署名（消费后原子清理仓库分片），无需手工查询或逐文件点名。
-   - 日常业务代码修改不强拦；涉及 `ldvh-base/` 时须保证载体 frontmatter/UID 合法、active Norm `direction_key` 唯一且活跃 AI 署名一致。
+   - **所有提交首行须含中文描述**（推荐 `type(scope): 中文说明`，Merge/Revert 等自动豁免），日常提交免逐文件点名；涉及 `ldvh-base/` 时额外校验载体 frontmatter/UID 合法、active Norm `direction_key` 唯一且活跃 AI 署名一致。
 7. **据实声明**：只陈述工具输出与实测验证过的事实，证据不足或失败时如实止步交还。

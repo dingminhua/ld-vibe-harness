@@ -1005,7 +1005,7 @@ test("PostToolUse -> PreInvocation 路径增量提醒：会话去重、空输入
       batchFiles.push(f);
     }
     await execFileAsync("git", ["add", "src/billing"], { cwd: governedDir });
-    await execFileAsync("git", ["commit", "-m", "feat: add billing sources"], { cwd: governedDir });
+    await execFileAsync("git", ["commit", "-m", "feat: 添加计费测试源文件"], { cwd: governedDir });
 
     // 1) 写动作回合开始（未提文件路径，常规召回不命中）
     await engine.handlePreInvocation({

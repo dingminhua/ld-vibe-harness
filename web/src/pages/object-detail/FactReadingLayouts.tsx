@@ -18,7 +18,7 @@ import {
   getReadingNodeNextState,
   type ReadingNodeState,
 } from '@/pages/ObjectDetail';
-import { LDVH_WARN_SURFACE_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
+import { LDVH_WARN_CHIP_HUE_CLASS, LDVH_WARN_SURFACE_CLASS, LDVH_WARN_TITLE_CLASS } from '@/utils/semanticColors';
 
 export interface StructuredTextIssue {
   field: 'scope' | 'summary' | string;
@@ -273,15 +273,15 @@ export function PitfallReadingLayout({
         <section className="rounded-xl border border-ldvh-border bg-ldvh-panel p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="ldvh-section-title">{isEn ? 'Path Binding & Hit Stats' : '路径绑定与命中统计'}</span>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {hitCount !== null && (
-                <span className="ldvh-chip rounded-md border border-ldvh-border bg-ldvh-bg px-2 py-0.5 font-mono text-xs text-ldvh-text-secondary">
+                <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-bg font-mono text-ldvh-text-secondary">
                   {isEn ? `Hits: ${hitCount}` : `命中 ${hitCount} 次`}
                   {lastHitAt ? ` · ${lastHitAt}` : ''}
                 </span>
               )}
               {deadPaths && (
-                <span className={`ldvh-chip rounded-md border px-2 py-0.5 text-xs ${LDVH_WARN_SURFACE_CLASS} ${LDVH_WARN_TITLE_CLASS}`}>
+                <span className={`ldvh-chip-sm ${LDVH_WARN_CHIP_HUE_CLASS}`}>
                   {isEn ? 'Dead paths detected' : '绑定路径已失效，建议清理或退役'}
                 </span>
               )}
@@ -429,7 +429,7 @@ export function IntentReadingLayout({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="ldvh-section-title">{isEn ? 'Scope & Branch' : '关联范围与分支'}</span>
             {branch && (
-              <span className="ldvh-chip rounded-md border border-ldvh-border bg-ldvh-bg px-2 py-0.5 font-mono text-xs text-ldvh-text-secondary">
+              <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-bg font-mono text-ldvh-text-secondary">
                 {isEn ? `Branch: ${branch}` : `分支：${branch}`}
               </span>
             )}

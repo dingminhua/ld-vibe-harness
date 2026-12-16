@@ -21,7 +21,8 @@ const ProjectScopeContext = createContext<ProjectScopeContextValue | null>(null)
 
 function readStoredProjectId(): string {
   try {
-    return localStorage.getItem(PROJECT_STORAGE_KEY) ?? '';
+    const raw = localStorage.getItem(PROJECT_STORAGE_KEY) ?? '';
+    return raw === '__all__' || raw === 'all' ? '' : raw;
   } catch {
     return '';
   }

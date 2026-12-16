@@ -14,6 +14,13 @@ import {
 import { useI18n } from '@/i18n/context';
 import { PROJECT_COLOR_KEYS, projectColorVar, type ProjectColorKey } from '@/shared/projectColors';
 import { useProjectScope } from '@/utils/projectContext';
+import {
+  LDVH_ERROR_BODY_CLASS,
+  LDVH_ERROR_SURFACE_CLASS,
+  LDVH_ERROR_TEXT_CLASS,
+  LDVH_ERROR_TITLE_CLASS,
+  LDVH_SUCCESS_CHIP_HUE_CLASS,
+} from '@/utils/semanticColors';
 
 interface PluginSettings {
   webEnabled: boolean;
@@ -443,35 +450,20 @@ export default function Settings() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-6">
-      {feedback && (
-        <div
-          role="status"
-          className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm ${
-            feedback.kind === 'ok'
-              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-              : 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300'
-          }`}
-        >
-          {feedback.kind === 'ok' ? <CheckCircle2 size={16} /> : <ShieldAlert size={16} />}
-          <span>{feedback.text}</span>
-        </div>
-      )}
-
-      {/* 1. 本地服务状态 */}
-      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="ldvh-section-title">{isEn ? 'Local Service Status' : '本地服务状态'}</h2>
+    <div className="ldvh-page-frame">
+      <div className="ldvh-page-topbar mb-5">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="ldvh-page-title">{isEn ? 'Settings' : '设置'}</h1>
             <p className="ldvh-caption mt-0.5">
-              {isEn ? 'Served by LDVH local service.' : '由 LDVH 本地服务承载。'}
+              {isEn ? 'Local dashboard service, experience capture, and governed Git repositories.' : '本地看板服务状态、经验沉淀开关与受辖 Git 仓库管理。'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-ldvh-border bg-ldvh-bg px-3 py-1.5 text-xs font-medium text-ldvh-text-secondary hover:text-ldvh-text-primary"
+              className="ldvh-page-toolbar-action"
             >
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
               {isEn ? 'Refresh' : '刷新'}
@@ -479,7 +471,7 @@ export default function Settings() {
             <button
               type="button"
               onClick={() => void copyText('main', effectiveWebUrl)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-ldvh-border bg-ldvh-bg px-3 py-1.5 text-xs font-medium text-ldvh-text-secondary hover:text-ldvh-text-primary"
+              className="ldvh-page-toolbar-action"
             >
               <Copy size={13} />
               {copiedKey === 'main' ? (isEn ? 'Copied' : '已复制') : (isEn ? 'Copy URL' : '复制地址')}
@@ -488,12 +480,37 @@ export default function Settings() {
               href={effectiveWebUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-ldvh-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-ldvh-accent px-3 text-xs font-medium text-white hover:opacity-90"
             >
               <ExternalLink size={13} />
               {isEn ? 'Open in Browser' : '在浏览器打开'}
             </a>
           </div>
+        </div>
+      </div>
+
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+        {feedback && (
+          <div
+            role="status"
+            className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm ${
+              feedback.kind === 'ok'
+                ? LDVH_SUCCESS_CHIP_HUE_CLASS
+                : `${LDVH_ERROR_SURFACE_CLASS} ${LDVH_ERROR_TITLE_CLASS}`
+            }`}
+          >
+            {feedback.kind === 'ok' ? <CheckCircle2 size={16} /> : <ShieldAlert size={16} />}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
+      {/* 1. 本地服务状态 */}
+      <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-5">
+        <div>
+          <h2 className="ldvh-section-title">{isEn ? 'Local Service Status' : '本地服务状态'}</h2>
+          <p className="ldvh-caption mt-0.5">
+            {isEn ? 'Served by LDVH local service.' : '由 LDVH 本地服务承载。'}
+          </p>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="min-w-0 rounded-md border border-ldvh-border/60 bg-ldvh-bg/60 px-3 py-2">
@@ -680,7 +697,7 @@ export default function Settings() {
                       {project.path}
                     </div>
                     {project.status?.error?.message && (
-                      <div className="mt-1 break-words text-xs text-rose-500">{project.status.error.message}</div>
+                      <div className={`mt-1 break-words text-xs ${LDVH_ERROR_TEXT_CLASS}`}>{project.status.error.message}</div>
                     )}
                   </div>
 
@@ -722,7 +739,7 @@ export default function Settings() {
                           ? null
                           : { projectId: project.id, action: 'unregister' },
                       )}
-                      className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
+                      className="ldvh-action-button-danger whitespace-nowrap"
                     >
                       <Trash2 size={12} className="shrink-0" />
                       {isEn ? 'Unregister' : '取消管辖'}
@@ -733,7 +750,7 @@ export default function Settings() {
                   {pendingConfirm?.projectId === project.id && (
                     <div
                       role="alertdialog"
-                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-200"
+                      className={`flex flex-wrap items-center justify-between gap-2.5 rounded-md border px-3 py-2 text-xs ${LDVH_ERROR_SURFACE_CLASS} ${LDVH_ERROR_BODY_CLASS}`}
                     >
                       <span className="min-w-0 flex-1 leading-relaxed">
                         {pendingConfirm.action === 'unregister'
@@ -761,7 +778,7 @@ export default function Settings() {
                               ? handleUnregister(project)
                               : handleUninstallHook(project)
                           )}
-                          className="whitespace-nowrap rounded bg-rose-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+                          className="whitespace-nowrap rounded bg-ldvh-danger px-2.5 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
                         >
                           {pendingConfirm.action === 'unregister'
                             ? (isEn ? 'Confirm Unregister' : '确认取消管辖')
@@ -798,6 +815,7 @@ export default function Settings() {
           )}
         </div>
       </section>
+      </div>
     </div>
   );
 }

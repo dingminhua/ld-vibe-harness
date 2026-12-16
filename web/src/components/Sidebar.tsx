@@ -21,15 +21,26 @@ import ProjectSwitcher from '@/components/ProjectSwitcher';
 import ldvhPluginIcon from '@/assets/ldvh-plugin-icon.png';
 
 type NavIcon = ElementType<LucideProps>;
+type NavItem = { to: string; labelKey: LocaleKey; icon: NavIcon };
 
-const NAV_ITEMS: { to: string; labelKey: LocaleKey; icon: NavIcon }[] = [
-  { to: '/', labelKey: 'nav.intentBoard', icon: OBJECT_TYPE_ICONS.intent },
-  { to: '/objects/norm', labelKey: 'nav.normsAndGoal', icon: OBJECT_TYPE_ICONS.norm },
-  { to: '/objects/pitfall', labelKey: 'nav.pitfalls', icon: OBJECT_TYPE_ICONS.pitfall },
-  { to: '/settings', labelKey: 'nav.settings', icon: NAV_ICONS.settings },
+const NAV_GROUPS: readonly (readonly NavItem[])[] = [
+  [
+    { to: '/', labelKey: 'nav.intentBoard', icon: OBJECT_TYPE_ICONS.intent },
+    { to: '/objects/norm', labelKey: 'nav.normsAndGoal', icon: OBJECT_TYPE_ICONS.norm },
+    { to: '/objects/pitfall', labelKey: 'nav.pitfalls', icon: OBJECT_TYPE_ICONS.pitfall },
+  ],
+  [
+    { to: '/project-files', labelKey: 'nav.projectFiles', icon: NAV_ICONS.projectFiles },
+    { to: '/changes', labelKey: 'nav.changes', icon: NAV_ICONS.changes },
+    { to: '/changelog', labelKey: 'nav.changelog', icon: OBJECT_TYPE_ICONS.changelog },
+  ],
+  [
+    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: NAV_ICONS.diagnostics },
+    { to: '/settings', labelKey: 'nav.settings', icon: NAV_ICONS.settings },
+  ],
 ];
 
-function getNavItemLabel(item: (typeof NAV_ITEMS)[number], t: (key: LocaleKey) => string): string {
+function getNavItemLabel(item: NavItem, t: (key: LocaleKey) => string): string {
   return t(item.labelKey);
 }
 
@@ -75,7 +86,6 @@ export default function Sidebar({ collapsed, compact = false, onToggle }: Sideba
   const requestRefresh = useRequestRefresh();
   const [visibleTooltip, setVisibleTooltip] = useState<{ key: string; position: TooltipPosition } | null>(null);
   const location = useLocation();
-  const navItems: { to: string; labelKey: LocaleKey; icon: NavIcon; disabled?: boolean }[] = NAV_ITEMS;
   const isCollapsed = compact || collapsed;
   const languageLabel = t(getLanguageSwitchKey(locale));
   const sidebarToggleLabel = isCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar');
@@ -142,55 +152,46 @@ export default function Sidebar({ collapsed, compact = false, onToggle }: Sideba
           isCollapsed && !compact ? 'overflow-visible' : 'overscroll-contain overflow-x-hidden overflow-y-auto'
         }`}
       >
-        <ul className="flex flex-col gap-0.5">
-          {navItems.map((item) => (
-            <li key={item.to}>
-              {item.disabled ? (
-                <span
-                  aria-disabled="true"
-                  title={t('federation.singleProjectOnly')}
-                  className={`ldvh-card-title relative flex cursor-not-allowed items-center rounded-md opacity-40 ${
-                    isCollapsed ? 'h-10 justify-center px-0' : 'gap-2.5 px-3 py-2'
-                  } text-ldvh-text-secondary`}
-                >
-                  <item.icon size={16} className="flex-shrink-0" />
-                  {!isCollapsed && <span className="truncate">{getNavItemLabel(item, t)}</span>}
-                </span>
-              ) : (
-              <NavLink
-                to={item.to}
-                end={item.to === '/'}
-                aria-label={isCollapsed ? getNavItemLabel(item, t) : undefined}
-                title={isCollapsed ? getNavItemLabel(item, t) : undefined}
-                onMouseEnter={(event) => showTooltip(`nav-${item.to}`, event.currentTarget)}
-                onMouseLeave={() => setVisibleTooltip(null)}
-                onFocus={(event) => showTooltip(`nav-${item.to}`, event.currentTarget)}
-                onBlur={() => setVisibleTooltip(null)}
-                onClick={() => setVisibleTooltip(null)}
-                className={({ isActive }) =>
-                  `ldvh-card-title relative flex items-center rounded-md transition-colors ${
-                    isCollapsed ? 'h-10 justify-center px-0' : 'gap-2.5 px-3 py-2'
-                  } ${
-                    isActive
-                      ? 'bg-ldvh-accent/10 text-ldvh-accent'
-                      : 'text-ldvh-text-secondary hover:bg-ldvh-border/50 hover:text-ldvh-text-primary'
-                  }`
-                }
-              >
-                <item.icon size={16} className="flex-shrink-0" />
-                {!isCollapsed && <span className="truncate">{getNavItemLabel(item, t)}</span>}
-                {isCollapsed && (
-                  <IconTooltip
-                    label={getNavItemLabel(item, t)}
-                    visible={visibleTooltip?.key === `nav-${item.to}`}
-                    position={visibleTooltip?.position}
-                  />
-                )}
-              </NavLink>
-              )}
-            </li>
-          ))}
-        </ul>
+        {NAV_GROUPS.map((group, groupIndex) => (
+          <div key={group[0].to} className={groupIndex > 0 ? 'mt-2 border-t border-ldvh-border/60 pt-2' : undefined}>
+            <ul className="flex flex-col gap-0.5">
+              {group.map((item) => (
+                <li key={item.to}>
+                  <NavLink
+                    to={item.to}
+                    end={item.to === '/'}
+                    aria-label={isCollapsed ? getNavItemLabel(item, t) : undefined}
+                    title={isCollapsed ? getNavItemLabel(item, t) : undefined}
+                    onMouseEnter={(event) => showTooltip(`nav-${item.to}`, event.currentTarget)}
+                    onMouseLeave={() => setVisibleTooltip(null)}
+                    onFocus={(event) => showTooltip(`nav-${item.to}`, event.currentTarget)}
+                    onBlur={() => setVisibleTooltip(null)}
+                    onClick={() => setVisibleTooltip(null)}
+                    className={({ isActive }) =>
+                      `ldvh-card-title relative flex items-center rounded-md transition-colors ${
+                        isCollapsed ? 'h-10 justify-center px-0' : 'gap-2.5 px-3 py-2'
+                      } ${
+                        isActive
+                          ? 'bg-ldvh-accent/10 text-ldvh-accent'
+                          : 'text-ldvh-text-secondary hover:bg-ldvh-border/50 hover:text-ldvh-text-primary'
+                      }`
+                    }
+                  >
+                    <item.icon size={16} className="flex-shrink-0" />
+                    {!isCollapsed && <span className="truncate">{getNavItemLabel(item, t)}</span>}
+                    {isCollapsed && (
+                      <IconTooltip
+                        label={getNavItemLabel(item, t)}
+                        visible={visibleTooltip?.key === `nav-${item.to}`}
+                        position={visibleTooltip?.position}
+                      />
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </nav>
       <div className={`border-t border-ldvh-border ${isCollapsed ? 'px-2 py-3' : 'px-3 py-3'}`}>
         { }

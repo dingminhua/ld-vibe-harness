@@ -53,7 +53,7 @@ export default function GoalSection() {
   const statementTint = getTypeSurfaceTint('goal');
 
   return (
-    <section className="mb-4 rounded-xl border border-ldvh-border bg-ldvh-panel p-4">
+    <section className="mb-4 rounded-lg border border-ldvh-border bg-ldvh-panel p-4">
       { }
       <div
         role="button"

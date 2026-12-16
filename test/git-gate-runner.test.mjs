@@ -181,18 +181,37 @@ test("rejects legacy Product-Name/Model-Name trailers when AI session is active"
 		assert.match(accepted.stderr, /LDVH Git Gate \(commit-msg\) passed/);
 	});
 });
-test("passes an ordinary commit without running the controlled-commit checks", async () => {
+test("passes an ordinary commit with Chinese summary without conventional header or key-changes", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
 		const root = await initRepo(base, { stage: false });
 		await mkdir(join(root, "plugin", "lib"), { recursive: true });
 		await writeFile(join(root, "plugin", "lib", "ordinary.js"), "export const x = 1;\n");
 		await gitOk(root, ["add", "plugin/lib/ordinary.js"]);
 		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, "not a conventional header\n");
+		await writeFile(messageFile, "普通中文代码修改说明\n");
 		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stderr, /ordinary commit/);
 		assert.doesNotMatch(result.stderr, /validation\//);
+	});
+});
+
+test("blocks an ordinary English-only commit message and allows Merge commit", async () => {
+	await withTemp("ldvh-ggr.", async (base) => {
+		const root = await initRepo(base, { stage: false });
+		await mkdir(join(root, "plugin", "lib"), { recursive: true });
+		await writeFile(join(root, "plugin", "lib", "ordinary.js"), "export const x = 1;\n");
+		await gitOk(root, ["add", "plugin/lib/ordinary.js"]);
+		const messageFile = join(root, "msg.txt");
+		await writeFile(messageFile, "fix typo in util\n");
+		const blocked = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
+		assert.equal(blocked.code, 1, blocked.stderr);
+		assert.match(blocked.stderr, /validation\/header_not_chinese/);
+
+		await writeFile(messageFile, "Merge branch 'feat' into main\n");
+		const merged = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
+		assert.equal(merged.code, 0, merged.stderr);
+		assert.match(merged.stderr, /ordinary commit/);
 	});
 });
 
@@ -210,11 +229,11 @@ test("a staged ldvh-base carrier triggers the controlled-commit integrity checks
 	});
 });
 
-test("a staged repository-root README.md is passed by the Gate (declared divergence)", async () => {
+test("a staged repository-root README.md with Chinese summary is passed by the Gate (declared divergence)", async () => {
 	await withTemp("ldvh-ggr.", async (base) => {
 		const root = await initRepo(base);
 		const messageFile = join(root, "msg.txt");
-		await writeFile(messageFile, "not a conventional header\n");
+		await writeFile(messageFile, "更新项目说明文档\n");
 		const result = await runGate(runnerArgs({ workspaceRoot: base, worktree: root, messageFile }));
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stderr, /ordinary commit/);

@@ -486,6 +486,24 @@ export interface CommitDetailPanelData {
   stat: string;
 }
 
+export async function fetchChangelog(count?: number, locale?: string): Promise<ChangelogEntry[]> {
+  const params = new URLSearchParams();
+  if (count) params.set('count', String(count));
+  if (locale) params.set('locale', locale);
+  const qs = params.toString();
+  return request<ChangelogEntry[]>(`/changelog${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchCommitDetail(
+  hash: string,
+  locale?: string,
+): Promise<{ hash: string; stat: string; body: string; entry?: ChangelogEntry }> {
+  const params = new URLSearchParams();
+  if (locale) params.set('locale', locale);
+  const qs = params.toString();
+  return request<{ hash: string; stat: string; body: string; entry?: ChangelogEntry }>(`/changelog/${hash}${qs ? `?${qs}` : ''}`);
+}
+
 export interface DocContent {
   path: string;
   content: string;

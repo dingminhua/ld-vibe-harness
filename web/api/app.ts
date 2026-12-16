@@ -16,6 +16,7 @@ import objectsRoutes from './routes/objects.js'
 import intentsRoutes from './routes/intents.js'
 import docsRoutes from './routes/docs.js'
 import projectFilesRoutes from './routes/project-files.js'
+import changelogRoutes from './routes/changelog.js'
 import settingsRoutes from './routes/settings.js'
 import diagnosticsRoutes from './routes/diagnostics.js'
 import { primeWebGovernanceScope, WebGovernanceError } from './services/governanceScope.js'
@@ -115,6 +116,7 @@ app.use('/api/objects', objectsRoutes)
 app.use('/api/intents', intentsRoutes)
 app.use('/api/docs', docsRoutes)
 app.use('/api/project-files', projectFilesRoutes)
+app.use('/api/changelog', changelogRoutes)
 app.use('/api/settings', settingsRoutes)
 // governed-projects / plugin-settings 等对前端 API_ROOT=/api 的短路径，
 // 与 DSH Host 代理的 /ldvh/api/* 保持同一形状。

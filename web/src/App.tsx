@@ -5,6 +5,8 @@ import Layout from '@/components/Layout';
 import IntentBoard from '@/pages/IntentBoard';
 import ProjectFiles from '@/pages/ProjectFiles';
 import Changes from '@/pages/Changes';
+import Changelog from '@/pages/Changelog';
+import ChangelogDetail from '@/pages/ChangelogDetail';
 import ObjectList from '@/pages/ObjectList';
 import GoalDetail from '@/pages/GoalDetail';
 import ObjectDetail from '@/pages/ObjectDetail';
@@ -24,6 +26,8 @@ function AppRoutes() {
               <Route path="/" element={<IntentBoard />} />
               <Route path="/project-files" element={<ProjectFiles />} />
               <Route path="/changes" element={<Changes />} />
+              <Route path="/changelog" element={<Changelog />} />
+              <Route path="/changelog/:hash" element={<ChangelogDetail />} />
               <Route path="/objects/:type" element={<ObjectList />} />
               <Route path="/goal" element={<GoalDetail />} />
               <Route path="/objects/:type/:id" element={<ObjectDetail />} />

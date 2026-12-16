@@ -4,6 +4,7 @@ import {
 	SIGNATURES,
 	SOURCE_FINGERPRINT,
 	checkSignatureAgainstRoute,
+	checkCommitMessageChinese,
 	ROUTE_SOURCE_RULE,
 	snapshotIdentity,
 	GATE_RULES,
@@ -46,6 +47,8 @@ test("GATE_RULES 与核心常量导出齐全", () => {
 		"facts/carrier_uid_filename_mismatch",
 		"facts/carrier_uid_duplicate",
 		"facts/carrier_uid_unverifiable",
+		"validation/commit_message_empty",
+		"validation/header_not_chinese",
 		"validation/signature_provider_mismatch",
 		"validation/signature_model_mismatch",
 		"validation/lint_failed",
@@ -153,4 +156,21 @@ test("carrier identity：校验 object_uid 与文件名一致及重名查重", (
 		prefix: "intent",
 		base: `intent-${UID_A}.md`,
 	});
+});
+
+test("checkCommitMessageChinese：强制首行中文且豁免自动合并提交", () => {
+	assert.equal(checkCommitMessageChinese("修复登录态并发刷新问题\n").ok, true);
+	assert.equal(checkCommitMessageChinese("feat(web): 恢复中文提交历史页面\n").ok, true);
+	assert.equal(checkCommitMessageChinese("\n# comment only\nfeat(web): 跳过注释后的中文标题\n").ok, true);
+	assert.equal(checkCommitMessageChinese("Merge branch 'feat' into main\n").ok, true);
+	assert.equal(checkCommitMessageChinese("Revert \"feat: 测试\"\n").ok, true);
+	assert.equal(checkCommitMessageChinese("fixup! old commit\n").ok, true);
+
+	const emptyRes = checkCommitMessageChinese("   \n# git comment\n");
+	assert.equal(emptyRes.ok, false);
+	assert.deepEqual(emptyRes.issues.map((i) => i.rule), ["validation/commit_message_empty"]);
+
+	const enRes = checkCommitMessageChinese("fix(web): update dashboard layout\n");
+	assert.equal(enRes.ok, false);
+	assert.deepEqual(enRes.issues.map((i) => i.rule), ["validation/header_not_chinese"]);
 });

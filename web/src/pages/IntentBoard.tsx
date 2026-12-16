@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Check,
-  ChevronDown,
-  ChevronRight,
   Copy,
+  ExternalLink,
   FolderGit2,
   GitBranch,
   Inbox,
@@ -12,11 +11,17 @@ import {
   PauseCircle,
   PlayCircle,
   RefreshCw,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import GoalSection from '@/components/GoalSection';
+import ObjectReferenceCopyButton from '@/components/ObjectReferenceCopyButton';
 import PriorityIcon from '@/components/PriorityIcon';
+import ProjectScopeBar from '@/components/ProjectScopeBar';
+import { ObjectTypeIcon } from '@/components/SemanticIcon';
+import StatusBadge from '@/components/StatusBadge';
+import { useRefreshKey } from '@/hooks/useReadingRefresh';
+import { useI18n } from '@/i18n/context';
+import { getObjectStatusDisplayLabel, getTypeLabel } from '@/i18n/locales';
 import {
   dismissInboxDraft,
   fetchIntentBoard,
@@ -26,17 +31,19 @@ import {
   type IntentBoardItem,
   type IntentInboxDraft,
 } from '@/utils/api';
+import { CATEGORY_COLORS } from '@/utils/categoryColors';
 import { copyText } from '@/utils/clipboard';
-import { useI18n } from '@/i18n/context';
-import { getObjectStatusDisplayLabel } from '@/i18n/locales';
-import { useRefreshKey } from '@/hooks/useReadingRefresh';
+import { usePanel } from '@/utils/panelContext';
+import { useProjectScope } from '@/utils/projectContext';
 import {
   LDVH_ERROR_SURFACE_CLASS,
   LDVH_ERROR_TEXT_CLASS,
+  LDVH_ERROR_TITLE_CLASS,
   LDVH_INFO_CHIP_HUE_CLASS,
-  LDVH_SUCCESS_CHIP_HUE_CLASS,
   LDVH_WARN_CHIP_HUE_CLASS,
 } from '@/utils/semanticColors';
+
+type BoardTab = 'overview' | 'inbox' | 'active' | 'parked' | 'idea' | 'terminal';
 
 function buildStartupPrompt(item: IntentBoardItem): string {
   const shortId = `intent-${item.object_uid.slice(0, 8)}`;
@@ -54,9 +61,12 @@ function buildStartupPrompt(item: IntentBoardItem): string {
 export default function IntentBoard() {
   const { t, locale } = useI18n();
   const refreshKey = useRefreshKey();
+  const { selectedProjectId } = useProjectScope();
+  const { openPanel } = usePanel();
+
   const [board, setBoard] = useState<IntentBoardData | null>(null);
+  const [activeTab, setActiveTab] = useState<BoardTab>('overview');
   const [includeTerminal, setIncludeTerminal] = useState(false);
-  const [showTerminal, setShowTerminal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -79,6 +89,13 @@ export default function IntentBoard() {
   useEffect(() => {
     void loadBoard(includeTerminal);
   }, [loadBoard, includeTerminal, refreshKey]);
+
+  const handleTabChange = (nextTab: BoardTab) => {
+    setActiveTab(nextTab);
+    if (nextTab === 'terminal' && !includeTerminal) {
+      setIncludeTerminal(true);
+    }
+  };
 
   async function handlePromote(draft: IntentInboxDraft, status: 'active' | 'parked' | 'idea') {
     setBusyKey(`inbox:${draft.draft_id}`);
@@ -137,78 +154,131 @@ export default function IntentBoard() {
   const terminalItems = items.filter((i) => i.status === 'done' || i.status === 'dropped');
   const inbox = board?.inbox ?? [];
   const otherBranches = board?.otherBranches ?? [];
+  const intentColor = CATEGORY_COLORS.intent;
+  const terminalCount = board ? board.counts.done + board.counts.dropped : terminalItems.length;
 
-  const renderSectionCards = (
-    sectionItems: IntentBoardItem[],
-    emptyHint: string,
-  ) => {
+  const tabs: { key: BoardTab; label: string; count?: number; highlightWarn?: boolean }[] = [
+    { key: 'overview', label: t('intentBoard.tabOverview') },
+    { key: 'inbox', label: t('intentBoard.tabInbox'), count: inbox.length, highlightWarn: inbox.length > 0 },
+    { key: 'active', label: t('intentBoard.tabActive'), count: activeItems.length },
+    { key: 'parked', label: t('intentBoard.tabParked'), count: parkedItems.length },
+    { key: 'idea', label: t('intentBoard.tabIdea'), count: ideaItems.length },
+    { key: 'terminal', label: t('intentBoard.tabTerminal'), count: terminalCount },
+  ];
+
+  const renderSectionCards = (sectionItems: IntentBoardItem[], emptyHint: string) => {
     if (sectionItems.length === 0) {
-      return <p className="ldvh-body-muted rounded-lg border border-dashed border-ldvh-border px-4 py-5 text-center">{emptyHint}</p>;
+      return (
+        <div className="ldvh-body-muted rounded-lg border border-dashed border-ldvh-border bg-ldvh-panel/40 px-4 py-8 text-center">
+          {emptyHint}
+        </div>
+      );
     }
     return (
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="ldvh-section-grid">
         {sectionItems.map((item) => {
           const shortRef = `intent-${item.object_uid.slice(0, 8)}`;
           const isBusy = busyKey === `intent:${item.object_uid}`;
           const isCopied = copiedUid === item.object_uid;
           const isTerminal = item.status === 'done' || item.status === 'dropped';
+          const openIntentDrawer = () => openPanel({
+            type: 'object',
+            title: item.title,
+            objectType: 'intent',
+            objectId: shortRef,
+          });
           return (
-            <article
-              key={item.object_uid}
-              className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-ldvh-border bg-ldvh-panel p-4 transition-colors hover:border-ldvh-accent/35"
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="ldvh-chip-sm font-mono text-ldvh-text-secondary">{shortRef}</span>
-                    <PriorityIcon source={item} type="intent" locale={locale} size="xs" />
-                    <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-bg text-ldvh-text-secondary">
-                      {getObjectStatusDisplayLabel('intent', item.status, locale)}
-                    </span>
-                  </div>
+            <article key={item.object_uid} className="ldvh-object-card-frame">
+              {/* 顶行 Meta：与 ObjectCardFrame 完全一致 */}
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="ldvh-chip-sm"
+                    style={{
+                      backgroundColor: `${intentColor}18`,
+                      borderColor: `${intentColor}55`,
+                      color: intentColor,
+                    }}
+                  >
+                    {getTypeLabel('intent', locale)}
+                  </span>
+                  <PriorityIcon source={item} type="intent" locale={locale} size="xs" />
+                  <StatusBadge
+                    status={item.status}
+                    statusLabel={getObjectStatusDisplayLabel('intent', item.status, locale)}
+                    objectType="intent"
+                    size="xs"
+                    variant="compact"
+                  />
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <ObjectReferenceCopyButton projectId={selectedProjectId} objectId={shortRef} />
                   <button
                     type="button"
                     onClick={() => void handleCopyStartup(item)}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
+                    className={`ldvh-tab-button ${
                       isCopied
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-                        : 'border-ldvh-border bg-ldvh-bg text-ldvh-text-secondary hover:border-ldvh-accent/40 hover:text-ldvh-text-primary'
+                        ? 'ldvh-tab-button-active'
+                        : 'ldvh-tab-button-idle bg-ldvh-bg'
                     }`}
                   >
                     {isCopied ? <Check size={12} /> : <Copy size={12} />}
                     <span>{isCopied ? t('intentBoard.copied') : t('intentBoard.copyStartup')}</span>
                   </button>
                 </div>
-
-                <Link
-                  to={`/objects/intent/${shortRef}`}
-                  className="ldvh-card-title mt-2 block break-words text-ldvh-text-primary hover:text-ldvh-accent"
-                >
-                  {item.title}
-                </Link>
-
-                {Array.isArray(item.paths) && item.paths.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {item.paths.map((p) => (
-                      <span
-                        key={p}
-                        className="rounded border border-ldvh-border/80 bg-ldvh-bg px-1.5 py-0.5 font-mono text-[11px] text-ldvh-text-secondary"
-                      >
-                        {p}
-                      </span>
-                    ))}
-                  </div>
-                )}
               </div>
 
+              {/* 标题托盘：点击打开右侧阅读抽屉，同时保留详情直达链接 */}
+              <div className="flex min-w-0 items-stretch gap-1.5">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={openIntentDrawer}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return;
+                    event.preventDefault();
+                    openIntentDrawer();
+                  }}
+                  className="ldvh-object-title-tray ldvh-object-title-tray-compact flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-2.5 text-left transition-colors hover:bg-ldvh-border/25 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ldvh-accent/50"
+                >
+                  <ObjectTypeIcon type="intent" size={14} className="shrink-0" style={{ color: intentColor }} />
+                  <h2 className="ldvh-card-title min-w-0 flex-1 whitespace-normal break-words">
+                    {item.title}
+                  </h2>
+                </div>
+                <Link
+                  to={`/objects/intent/${shortRef}`}
+                  title={t('intentBoard.openDetail')}
+                  aria-label={t('intentBoard.openDetail')}
+                  className="inline-flex shrink-0 items-center justify-center rounded-md border border-ldvh-border/60 bg-ldvh-bg/40 px-2 text-ldvh-text-secondary transition-colors hover:border-ldvh-accent/40 hover:text-ldvh-accent"
+                >
+                  <ExternalLink size={13} />
+                </Link>
+              </div>
+
+              {/* 路径线索 */}
+              {Array.isArray(item.paths) && item.paths.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {item.paths.map((p) => (
+                    <span
+                      key={p}
+                      className="rounded border border-ldvh-border bg-ldvh-bg px-1.5 py-0.5 font-mono text-[11px] text-ldvh-text-secondary"
+                    >
+                      {p}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* 底部流转动作条：克制中性按钮风格 */}
               {!isTerminal && (
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-ldvh-border/60 pt-2.5">
+                <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-ldvh-border/60 pt-2.5">
                   {item.status !== 'active' && (
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleStatusMove(item, 'active')}
-                      className="inline-flex items-center gap-1 rounded border border-ldvh-border px-2 py-1 text-xs text-ldvh-text-secondary hover:border-ldvh-accent/40 hover:text-ldvh-accent disabled:opacity-50"
+                      className="ldvh-tab-button ldvh-tab-button-idle disabled:opacity-50"
                     >
                       <PlayCircle size={12} />
                       <span>{t('intentBoard.moveActive')}</span>
@@ -219,7 +289,7 @@ export default function IntentBoard() {
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleStatusMove(item, 'parked')}
-                      className="inline-flex items-center gap-1 rounded border border-ldvh-border px-2 py-1 text-xs text-ldvh-text-secondary hover:border-amber-500/40 hover:text-amber-600 dark:hover:text-amber-300 disabled:opacity-50"
+                      className="ldvh-tab-button ldvh-tab-button-idle disabled:opacity-50"
                     >
                       <PauseCircle size={12} />
                       <span>{t('intentBoard.moveParked')}</span>
@@ -230,7 +300,7 @@ export default function IntentBoard() {
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleStatusMove(item, 'idea')}
-                      className="inline-flex items-center gap-1 rounded border border-ldvh-border px-2 py-1 text-xs text-ldvh-text-secondary hover:border-sky-500/40 hover:text-sky-600 dark:hover:text-sky-300 disabled:opacity-50"
+                      className="ldvh-tab-button ldvh-tab-button-idle disabled:opacity-50"
                     >
                       <Lightbulb size={12} />
                       <span>{t('intentBoard.moveIdea')}</span>
@@ -240,7 +310,7 @@ export default function IntentBoard() {
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleStatusMove(item, 'done')}
-                    className="ml-auto inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 disabled:opacity-50"
+                    className="ldvh-tab-button ldvh-tab-button-idle ml-auto hover:border-ldvh-accent hover:text-ldvh-accent disabled:opacity-50"
                   >
                     <Check size={12} />
                     <span>{t('intentBoard.markDone')}</span>
@@ -249,7 +319,7 @@ export default function IntentBoard() {
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleStatusMove(item, 'dropped')}
-                    className="inline-flex items-center gap-1 rounded border border-ldvh-border px-2 py-1 text-xs text-ldvh-text-secondary hover:border-red-500/40 hover:text-red-500 disabled:opacity-50"
+                    className="ldvh-tab-button ldvh-tab-button-idle hover:border-ldvh-danger/50 hover:text-ldvh-danger disabled:opacity-50"
                   >
                     <Trash2 size={12} />
                     <span>{t('intentBoard.markDropped')}</span>
@@ -263,31 +333,63 @@ export default function IntentBoard() {
     );
   };
 
+  const showInboxSection = activeTab === 'inbox' || (activeTab === 'overview' && inbox.length > 0);
+  const showActiveSection = activeTab === 'active' || (activeTab === 'overview' && activeItems.length > 0);
+  const showParkedSection = activeTab === 'parked' || (activeTab === 'overview' && parkedItems.length > 0);
+  const showIdeaSection = activeTab === 'idea' || (activeTab === 'overview' && ideaItems.length > 0);
+  const showTerminalSection = activeTab === 'terminal';
+  const showOtherBranchesSection = (activeTab === 'overview' || activeTab === 'active') && otherBranches.length > 0;
+  const overviewAllEmpty = activeTab === 'overview'
+    && inbox.length === 0
+    && activeItems.length === 0
+    && parkedItems.length === 0
+    && ideaItems.length === 0
+    && otherBranches.length === 0;
+
   return (
     <div className="ldvh-page-frame">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="ldvh-page-title flex items-center gap-2">
-            <Sparkles size={20} className="text-ldvh-accent" aria-hidden="true" />
-            <span>{t('intentBoard.title')}</span>
-          </h1>
-          <p className="ldvh-body-muted mt-1">{t('intentBoard.subtitle')}</p>
+      {/* 全站统一的吸顶顶部工具栏 */}
+      <div className="ldvh-page-topbar mb-4">
+        <ProjectScopeBar />
+        <div className="mt-2.5 flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="ldvh-tab-list min-w-0" role="tablist" aria-label={t('intentBoard.title')}>
+            {tabs.map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleTabChange(tab.key)}
+                  className={`ldvh-tab-button ${active ? 'ldvh-tab-button-active' : 'ldvh-tab-button-idle'}`}
+                >
+                  <span>{tab.label}</span>
+                  {typeof tab.count === 'number' && (
+                    <span className={`ldvh-tab-count ${tab.highlightWarn && !active ? 'text-amber-500 dark:text-amber-400' : ''}`}>
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void loadBoard(includeTerminal)}
+            className="ldvh-page-toolbar-action shrink-0"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            <span>{t('intentBoard.refresh')}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          disabled={loading}
-          onClick={() => void loadBoard(includeTerminal)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-ldvh-border bg-ldvh-panel px-3 py-1.5 text-xs font-medium text-ldvh-text-secondary hover:border-ldvh-accent/40 hover:text-ldvh-text-primary disabled:opacity-50"
-        >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-          <span>{t('intentBoard.refresh')}</span>
-        </button>
       </div>
 
       <GoalSection />
 
       {actionError && (
-        <div role="alert" className={`mb-4 rounded-lg border px-4 py-2.5 text-xs ${LDVH_ERROR_SURFACE_CLASS} ${LDVH_ERROR_TEXT_CLASS}`}>
+        <div role="alert" className={`mb-4 rounded-lg border px-4 py-2.5 text-xs ${LDVH_ERROR_SURFACE_CLASS} ${LDVH_ERROR_TITLE_CLASS}`}>
           {actionError}
         </div>
       )}
@@ -297,154 +399,171 @@ export default function IntentBoard() {
           <div className="ldvh-spinner" />
         </div>
       ) : error ? (
-        <div className={`rounded-xl border p-6 text-center ${LDVH_ERROR_SURFACE_CLASS}`}>
+        <div className={`rounded-lg border p-6 text-center ${LDVH_ERROR_SURFACE_CLASS}`}>
           <p className="ldvh-body">{t('common.loadFailed')}</p>
           <p className={`ldvh-meta mt-1 break-words ${LDVH_ERROR_TEXT_CLASS}`}>{error}</p>
         </div>
+      ) : overviewAllEmpty ? (
+        <div className="ldvh-body-muted rounded-lg border border-dashed border-ldvh-border bg-ldvh-panel/40 px-6 py-16 text-center">
+          {t('intentBoard.emptyOverview')}
+        </div>
       ) : (
         <div className="space-y-6">
-          {/* 1. 本机待认领 Inbox */}
-          <section className="rounded-xl border border-amber-500/25 bg-amber-500/[0.04] p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="ldvh-section-title flex items-center gap-2">
-                <Inbox size={16} className="text-amber-500" aria-hidden="true" />
-                <span>{t('intentBoard.inboxTitle')}</span>
-                <span className={`ldvh-chip-sm ${LDVH_WARN_CHIP_HUE_CLASS}`}>{inbox.length}</span>
-              </h2>
-              <span className="ldvh-meta">{t('intentBoard.inboxHint')}</span>
-            </div>
-            {inbox.length === 0 ? (
-              <p className="ldvh-body-muted py-2">{t('intentBoard.inboxEmpty')}</p>
-            ) : (
-              <div className="grid gap-3 md:grid-cols-2">
-                {inbox.map((draft) => {
-                  const isBusy = busyKey === `inbox:${draft.draft_id}`;
-                  return (
-                    <div key={draft.draft_id} className="rounded-lg border border-ldvh-border bg-ldvh-panel p-3.5">
-                      <div className="flex items-start justify-between gap-2">
+          {showInboxSection && (
+            <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="ldvh-section-title flex items-center gap-2">
+                  <Inbox size={15} className="text-ldvh-accent" aria-hidden="true" />
+                  <span>{t('intentBoard.inboxTitle')}</span>
+                  <span className={`ldvh-chip-sm ${LDVH_WARN_CHIP_HUE_CLASS}`}>{inbox.length}</span>
+                </h2>
+                <span className="ldvh-caption">{t('intentBoard.inboxHint')}</span>
+              </div>
+              {inbox.length === 0 ? (
+                <p className="ldvh-body-muted py-4 text-center">{t('intentBoard.inboxEmpty')}</p>
+              ) : (
+                <div className="ldvh-section-grid">
+                  {inbox.map((draft) => {
+                    const isBusy = busyKey === `inbox:${draft.draft_id}`;
+                    return (
+                      <div key={draft.draft_id} className="ldvh-object-card-frame bg-ldvh-bg/50">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {draft.priority && <span className="ldvh-chip-sm font-mono">{draft.priority}</span>}
+                            {draft.priority && (
+                              <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-panel font-mono text-ldvh-text-secondary">
+                                {draft.priority}
+                              </span>
+                            )}
                             <span className="ldvh-card-title break-words">{draft.title}</span>
                           </div>
                           {draft.body && (
-                            <p className="ldvh-body-muted mt-1 line-clamp-3 break-words">{draft.body}</p>
+                            <p className="ldvh-body-muted mt-1.5 line-clamp-3 break-words">{draft.body}</p>
                           )}
                           {draft.paths.length > 0 && (
                             <div className="mt-2 flex flex-wrap gap-1">
                               {draft.paths.map((p) => (
-                                <span key={p} className="rounded border border-ldvh-border bg-ldvh-bg px-1.5 py-0.5 font-mono text-[11px] text-ldvh-text-secondary">
+                                <span key={p} className="rounded border border-ldvh-border bg-ldvh-panel px-1.5 py-0.5 font-mono text-[11px] text-ldvh-text-secondary">
                                   {p}
                                 </span>
                               ))}
                             </div>
                           )}
                         </div>
+                        <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-ldvh-border/60 pt-2.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handlePromote(draft, 'active')}
+                            className="ldvh-tab-button ldvh-tab-button-active disabled:opacity-50"
+                          >
+                            <Check size={12} />
+                            <span>{t('intentBoard.promoteActive')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handlePromote(draft, 'parked')}
+                            className="ldvh-tab-button ldvh-tab-button-idle disabled:opacity-50"
+                          >
+                            <PauseCircle size={12} />
+                            <span>{t('intentBoard.promoteParked')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handlePromote(draft, 'idea')}
+                            className="ldvh-tab-button ldvh-tab-button-idle disabled:opacity-50"
+                          >
+                            <Lightbulb size={12} />
+                            <span>{t('intentBoard.promoteIdea')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDismiss(draft)}
+                            className="ldvh-tab-button ldvh-tab-button-idle ml-auto hover:border-ldvh-danger/50 hover:text-ldvh-danger disabled:opacity-50"
+                          >
+                            <Trash2 size={12} />
+                            <span>{t('intentBoard.dismiss')}</span>
+                          </button>
+                        </div>
                       </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-ldvh-border/60 pt-2.5">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handlePromote(draft, 'active')}
-                          className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 disabled:opacity-50"
-                        >
-                          <Check size={12} />
-                          <span>{t('intentBoard.promoteActive')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handlePromote(draft, 'parked')}
-                          className="inline-flex items-center gap-1 rounded border border-ldvh-border px-2 py-1 text-xs text-ldvh-text-secondary hover:border-amber-500/40 hover:text-amber-600 dark:hover:text-amber-300 disabled:opacity-50"
-                        >
-                          <PauseCircle size={12} />
-                          <span>{t('intentBoard.promoteParked')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handlePromote(draft, 'idea')}
-                          className="inline-flex items-center gap-1 rounded border border-ldvh-border px-2 py-1 text-xs text-ldvh-text-secondary hover:border-sky-500/40 hover:text-sky-600 dark:hover:text-sky-300 disabled:opacity-50"
-                        >
-                          <Lightbulb size={12} />
-                          <span>{t('intentBoard.promoteIdea')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleDismiss(draft)}
-                          className="ml-auto inline-flex items-center gap-1 rounded border border-ldvh-border px-2 py-1 text-xs text-ldvh-text-secondary hover:border-red-500/40 hover:text-red-500 disabled:opacity-50"
-                        >
-                          <Trash2 size={12} />
-                          <span>{t('intentBoard.dismiss')}</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
 
-          {/* 2. 推进中 */}
-          <section>
-            <h2 className="ldvh-section-title mb-3 flex items-center gap-2">
-              <PlayCircle size={16} className="text-emerald-500" aria-hidden="true" />
-              <span>{t('intentBoard.sectionActive')}</span>
-              <span className={`ldvh-chip-sm ${LDVH_SUCCESS_CHIP_HUE_CLASS}`}>{activeItems.length}</span>
-            </h2>
-            {renderSectionCards(activeItems, t('intentBoard.emptyActive'))}
-          </section>
-
-          {/* 3. 暂搁置 */}
-          <section>
-            <h2 className="ldvh-section-title mb-3 flex items-center gap-2">
-              <PauseCircle size={16} className="text-amber-500" aria-hidden="true" />
-              <span>{t('intentBoard.sectionParked')}</span>
-              <span className={`ldvh-chip-sm ${LDVH_WARN_CHIP_HUE_CLASS}`}>{parkedItems.length}</span>
-            </h2>
-            {renderSectionCards(parkedItems, t('intentBoard.emptyParked'))}
-          </section>
-
-          {/* 4. 灵感库 */}
-          <section>
-            <h2 className="ldvh-section-title mb-3 flex items-center gap-2">
-              <Lightbulb size={16} className="text-sky-500" aria-hidden="true" />
-              <span>{t('intentBoard.sectionIdea')}</span>
-              <span className={`ldvh-chip-sm ${LDVH_INFO_CHIP_HUE_CLASS}`}>{ideaItems.length}</span>
-            </h2>
-            {renderSectionCards(ideaItems, t('intentBoard.emptyIdea'))}
-          </section>
-
-          {/* 5. 跨分支只读角标透视 */}
-          {otherBranches.length > 0 && (
-            <section className="rounded-xl border border-ldvh-border bg-ldvh-panel p-4">
+          {showActiveSection && (
+            <section>
               <h2 className="ldvh-section-title mb-3 flex items-center gap-2">
-                <FolderGit2 size={16} className="text-ldvh-accent" aria-hidden="true" />
-                <span>{t('intentBoard.otherBranchesTitle')}</span>
-                <span className="ldvh-chip-sm">{otherBranches.length}</span>
+                <PlayCircle size={15} className="text-ldvh-accent" aria-hidden="true" />
+                <span>{t('intentBoard.sectionActive')}</span>
+                <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-panel text-ldvh-text-secondary">{activeItems.length}</span>
               </h2>
-              <div className="grid gap-2.5 md:grid-cols-2">
+              {renderSectionCards(activeItems, t('intentBoard.emptyActive'))}
+            </section>
+          )}
+
+          {showParkedSection && (
+            <section>
+              <h2 className="ldvh-section-title mb-3 flex items-center gap-2">
+                <PauseCircle size={15} className="text-amber-500" aria-hidden="true" />
+                <span>{t('intentBoard.sectionParked')}</span>
+                <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-panel text-ldvh-text-secondary">{parkedItems.length}</span>
+              </h2>
+              {renderSectionCards(parkedItems, t('intentBoard.emptyParked'))}
+            </section>
+          )}
+
+          {showIdeaSection && (
+            <section>
+              <h2 className="ldvh-section-title mb-3 flex items-center gap-2">
+                <Lightbulb size={15} className="text-sky-500" aria-hidden="true" />
+                <span>{t('intentBoard.sectionIdea')}</span>
+                <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-panel text-ldvh-text-secondary">{ideaItems.length}</span>
+              </h2>
+              {renderSectionCards(ideaItems, t('intentBoard.emptyIdea'))}
+            </section>
+          )}
+
+          {showOtherBranchesSection && (
+            <section className="rounded-lg border border-ldvh-border bg-ldvh-panel p-4">
+              <h2 className="ldvh-section-title mb-3 flex items-center gap-2">
+                <FolderGit2 size={15} className="text-ldvh-accent" aria-hidden="true" />
+                <span>{t('intentBoard.otherBranchesTitle')}</span>
+                <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-bg text-ldvh-text-secondary">{otherBranches.length}</span>
+              </h2>
+              <div className="ldvh-section-grid">
                 {otherBranches.map((item) => (
                   <div
                     key={`${item.branch_badge}:${item.object_uid}`}
-                    className="flex flex-col gap-1.5 rounded-lg border border-ldvh-border/80 bg-ldvh-bg/60 p-3"
+                    className="flex flex-col gap-1.5 rounded-lg border border-ldvh-border bg-ldvh-bg/50 p-3"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className={`ldvh-chip-sm gap-1 font-mono ${LDVH_INFO_CHIP_HUE_CLASS}`}>
                         <GitBranch size={11} />
                         {item.branch_badge}
                       </span>
-                      <span className="ldvh-chip-sm">
-                        {getObjectStatusDisplayLabel('intent', item.status, locale)}
-                      </span>
-                      {item.priority && <span className="ldvh-chip-sm font-mono">{item.priority}</span>}
+                      <StatusBadge
+                        status={item.status}
+                        statusLabel={getObjectStatusDisplayLabel('intent', item.status, locale)}
+                        objectType="intent"
+                        size="xs"
+                        variant="compact"
+                      />
+                      {item.priority && (
+                        <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-panel font-mono text-ldvh-text-secondary">
+                          {item.priority}
+                        </span>
+                      )}
                     </div>
                     <p className="ldvh-card-title break-words">{item.title}</p>
                     {Array.isArray(item.paths) && item.paths.length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {item.paths.map((p) => (
-                          <span key={p} className="rounded border border-ldvh-border px-1.5 py-0.5 font-mono text-[11px] text-ldvh-text-secondary">
+                          <span key={p} className="rounded border border-ldvh-border bg-ldvh-panel px-1.5 py-0.5 font-mono text-[11px] text-ldvh-text-secondary">
                             {p}
                           </span>
                         ))}
@@ -456,30 +575,15 @@ export default function IntentBoard() {
             </section>
           )}
 
-          {/* 6. 已完结 / 已放弃（折叠查看） */}
-          <section className="rounded-xl border border-ldvh-border bg-ldvh-panel p-4">
-            <button
-              type="button"
-              onClick={() => {
-                const nextShow = !showTerminal;
-                setShowTerminal(nextShow);
-                if (nextShow && !includeTerminal) setIncludeTerminal(true);
-              }}
-              className="flex w-full items-center justify-between text-left"
-            >
-              <span className="ldvh-section-title flex items-center gap-2">
-                {showTerminal ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          {showTerminalSection && (
+            <section>
+              <h2 className="ldvh-section-title mb-3 flex items-center gap-2">
                 <span>{t('intentBoard.terminalTitle')}</span>
-                {includeTerminal && <span className="ldvh-chip-sm">{terminalItems.length}</span>}
-              </span>
-              <span className="ldvh-meta">{t('intentBoard.terminalHint')}</span>
-            </button>
-            {showTerminal && (
-              <div className="mt-3">
-                {renderSectionCards(terminalItems, t('intentBoard.emptyTerminal'))}
-              </div>
-            )}
-          </section>
+                <span className="ldvh-chip-sm border-ldvh-border bg-ldvh-panel text-ldvh-text-secondary">{terminalItems.length}</span>
+              </h2>
+              {renderSectionCards(terminalItems, t('intentBoard.emptyTerminal'))}
+            </section>
+          )}
         </div>
       )}
     </div>
