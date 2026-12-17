@@ -11,6 +11,8 @@ change_log:
     provider: antigravity
     model: gemini-4-hydrogen-medium
     summary: 记录 Antigravity ask_question 长耗时回执含 Duration 行导致解析失败的经验
+paths:
+  - hooks/hook-engine.js
 ---
 
 # Antigravity弹窗Duration行致解析失败

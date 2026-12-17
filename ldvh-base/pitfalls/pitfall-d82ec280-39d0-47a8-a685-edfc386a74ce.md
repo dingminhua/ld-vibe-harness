@@ -15,6 +15,8 @@ change_log:
     provider: antigravity
     model: gemini-4-hydrogen-medium
     summary: 将示例中的本机绝对盘符路径替换为通用占位路径以通过 check:pii 脱敏校验
+paths:
+  - lib/hook-manager.js
 ---
 
 # Windows 尾反斜杠路径被 sh 单引号解析吞参

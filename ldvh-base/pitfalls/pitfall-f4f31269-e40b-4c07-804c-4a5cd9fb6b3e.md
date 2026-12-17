@@ -11,6 +11,9 @@ change_log:
     provider: antigravity
     model: gemini-4-hydrogen-medium
     summary: 记录 Antigravity 会话调用 ldvh_session_signature 后 commit-msg 仍无法解析会话路由的失败机制与双保险修复
+paths:
+  - hooks/hook-engine.js
+  - .git/hooks/commit-msg
 ---
 
 # Antigravity签名调用未刷新会话路由缓存
