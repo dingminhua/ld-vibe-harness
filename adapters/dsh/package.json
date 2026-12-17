@@ -1,6 +1,6 @@
 {
   "name": "ldvh-dsh-adapter",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "LDVH 的 DSH Cordis 适配层：把仓库内 Goal 单例与 Intent / Norm / Pitfall 三类目录事实工具、受控写入守卫与本地 Web 看板接入 DSH，并与 Antigravity / Codex 共享 ~/.ldvh 数据目录。",
   "private": true,
   "license": "MIT",

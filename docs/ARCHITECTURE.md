@@ -1,6 +1,6 @@
-# LDVH 架构说明：核心价值、单核多壳与运行期规范
+# LDVH 架构说明：核心价值、单核多壳与运行期架构
 
-> 本文是 `ld-vibe-harness` 当前架构的工程说明，回答三个问题：LDVH 的价值是什么、哪些部分与宿主无关、Goal 单例与三类目录事实如何组织。元规范以 `specs/00-理念与构成.md`（随包运行期载体 `plugin-specs/ldvh-root.yaml`）为准，本文不新增规则。
+> 本文是 `ld-vibe-harness` 当前（2.0）架构的工程说明，回答三个问题：LDVH 的价值是什么、哪些部分与宿主无关、Goal 单例与三类目录事实如何组织。
 
 **LD Vibe Harness** 是 LaoDing 基于长期 AI 协作开发经验所作的一种探索，为 Human 与 AI 协同推进长期项目提供清晰边界、可靠依据和可复用的经验、规则与能力，帮助工作持续接续，并为项目在实际积累中逐步变得更稳定、更可控、更高效创造条件，简称为 **LDVH**。
 
@@ -11,28 +11,28 @@
 - **Vibe 漂移**：会话一长或换会话，AI 就忘了项目目标、既定规矩与未决想法，开始凭感觉改代码。
 - **Coding 失控**：AI 自己写、自己说“改好了”；踩过的坑和工具卡点下周重踩；关键约定被顺手改掉也没人拦。
 
-LDVH 用一套工程缰绳（Harness）托住 AI：
+LDVH 用一套轻盈的高信噪比工程防错外骨骼（Harness）托住 AI：
 
 | 价值 | 含义 | 承接的业务系统 |
 | :--- | :--- | :--- |
-| 对齐 Vibe | 让人与 AI 对项目的由来、现状、去向保持一致认识 | 目标规划、意图记录、双源召回 |
-| 协调 Coding | 权责分明、有防线、越用越稳 | 调研吸收、经验积累 |
+| 对齐 Vibe | 让人与 AI 对项目的由来、现状、去向保持一致认识 | 目标规划（Goal）、意图指挥板（Intent 2.0） |
+| 协调 Coding | 权责分明、精准防错、对抗抓盲区 | 路径精准提醒、轻量规范目录、后台经验沉淀与静默对抗复核 |
 
-### 1.1 四个业务系统
+### 1.1 核心业务系统
 
-1. **目标规划**：Goal 承载项目长期目标陈述与达成边界。
-2. **意图记录**：Intent 承接项目跨行动要推进的事情与待决方向线。
-3. **双源召回**：每轮动手前，按预算从运行期规范源（`plugin-specs/`）与事实源（`ldvh-base/`）召回轻量候选索引并注入上下文（附常驻 Goal 锚点与同回合路径上下文增量提醒），支持按节渐进式精读。
-4. **经验积累**：已验证失败机制与反复卡点有效临时规避统一沉淀为 Pitfall，由后台代理按授权查重、新建、补充或退役（`ldvh-experience-recorder`）。
+1. **目标规划**：Goal 单例承载项目长期目标陈述（≤ 200 字）与达成边界。
+2. **意图指挥板**：Intent 2.0 管理 `active` / `parked` / `idea` / `done` / `dropped` 主线，配合免门禁本机收件箱（`propose` / `promote`）防灵感丢失，支持跨分支未合入意图透视。
+3. **路径精准提醒与轻量规范目录**：放弃易产生噪音的全量聊天关键词召回，仅在读写文件时基于 `paths` / `symbols` 精准弹出 Pitfall【LDVH 路径提醒】，并按会话增量注入轻量 Goal / Norm 目录。
+4. **后台经验沉淀与静默对抗复核**：主控发现已验证坑点后通过 `ldvh_pitfall_arm_delegate` 授权后台 `ldvh-experience-recorder`（支持 `ADD / UPDATE / RETIRE`）；高风险修改由只读 `ldvh-reviewer`（配合 `ldvh_git_diff_read`）做静默对抗复核。
 
 ### 1.2 四种交付方式
 
 | 交付方式 | 本仓库承载 |
 | :--- | :--- |
-| AI 工作引导 | `rules/AGENTS.md`、`skills/`、`PreInvocation` 注入文本、`agents/` |
-| 确定性工具 | `server/mcp-server.js` 暴露的 **11 个**模型可见核心工具（管辖、Goal / Intent / Norm / Pitfall、经验授权与 Git 只读差异；Antigravity 另含 app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs` |
-| Web 呈现 | `web/` 看板（含 5 章节帮助手册 `/help`、单页多渠道诊断与关联追踪页 `/diagnostics`、独立「自主召回预算」与「经验积累」卡片及窄宽自适应设置页 `/settings`），经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包（`< 1.5 MiB` 守卫）并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` 并支持热重载与自愈 |
-| Git 机械守护 | 受管辖仓库内的 `prepare-commit-msg` / `commit-msg` / `pre-commit` Git Gate（`prepare-commit-msg` 注入署名，`commit-msg` 校验通过后才清理会话分片；仅强拦触及 `ldvh-base/`、`specs/` 或 `plugin-specs/` 的受控提交） |
+| AI 工作引导 | `rules/AGENTS.md`、`skills/`、`PreInvocation` 增量注入文本、`agents/` |
+| 确定性工具 | `server/mcp-server.js` 暴露的 **11 个**模型可见核心治理工具（另含 `ldvh_open_dashboard` 与 Antigravity app-only `ldvh_app_api_proxy`）、`cli/ldvh.mjs`（含 `ldvh migrate`） |
+| Web 呈现 | `web/` 看板（意图指挥板、规范与目标、踩坑雷达、目录、变更与提交、单页诊断 `/diagnostics`、设置 `/settings` 及 5 章节帮助手册 `/help`），经 `server/local-daemon.js` 承载；`ui://ldvh/app.html` 单文件自包含打包（`< 1.5 MiB` 守卫）并通过 `ldvh_app_api_proxy` 隧道代理，兼容本地与远程 `antigravity.google.com` 并支持热重载与自愈 |
+| Git 机械守护 | 受管辖仓库内的 `prepare-commit-msg` / `commit-msg` / `pre-commit` Git Gate（`3.1.0`，`prepare-commit-msg` 自动注入署名并在 `commit-msg` 通过后清理分片；校验所有提交首行中文，仅在暂存 `ldvh-base/` 时强验载体与 `direction_key` 唯一） |
 
 ### 1.3 两层防线
 
@@ -46,13 +46,12 @@ LDVH 用一套工程缰绳（Harness）托住 AI：
 
 | 目录 | 内容 |
 | :--- | :--- |
-| `lib/` | Goal 单例与 Intent / Norm / Pitfall 三类目录事实读写与 CAS、渐进式精读、Git Gate、双源召回（含同义词补漏与路径上下文提醒）、经验授权、事件账 `gate-events.js`、运行期 bundle |
-| `plugin-specs/` | 随 npm 包内置的 **15 份**运行期结构化规范 YAML（构建期生成 `lib/*.bundle.json`） |
+| `lib/` | Goal 单例与 Intent / Norm / Pitfall 三类目录事实读写与 CAS、路径/符号精准召回（`source-recall.js`）、本机收件箱（`intent-inbox.js`）、Git Gate 校验与运行期快照、经验授权与命中统计、事件账 `gate-events.js`、存量迁移 `migrate.js` |
 | `server/mcp-server.js` | 标准 MCP（stdio）服务，任何支持 MCP 的宿主都可直接挂载 |
 | `server/local-daemon.js` | 本地/局域网 HTTP 守护服务：Web SPA、设置 API、管辖 API（支持 `/admin/reload-web` 热重载） |
 | `web/` | React 看板与 Express 业务接口（含预编译 `web/api-js` 与 `web/shared-js`），任何浏览器可直接访问 |
-| `cli/` | 独立命令行 |
-| `specs/` `skills/` `agents/` | 开发期完整规范原文（不随 npm 包分发）与按需加载的操作指引 |
+| `cli/` | 独立命令行（`governed-project`、`host`、`migrate`） |
+| `skills/` `agents/` `rules/` | 工作指引、后台子代理定义与治理准则 |
 
 ### 2.2 宿主薄适配层（约一成）
 
@@ -77,7 +76,7 @@ ldvh host list
 ldvh host inspect --host <antigravity|codex|dsh> [--target PATH]
 ldvh host doctor  --host <antigravity|codex|dsh> [--project PATH] [--target PATH]
 ldvh host setup   --host <antigravity|codex|dsh> [--apply] [--target PATH]
-ldvh recall evaluate [--cases FILE --project PATH] [--json]
+ldvh migrate      [--project PATH] [--apply] [--archive-reports] [--json]
 ```
 
 `setup` 缺省只演练，加 `--apply` 才写盘。
@@ -98,14 +97,14 @@ ldvh recall evaluate [--cases FILE --project PATH] [--json]
 
 ### 3.2 已清理的历史包袱
 
-1. 移除 `Milestone` 层级与 `Friction` 业务系统（旧仓残留目录自动忽略，待推进事项收敛至 `Intent`，反复卡点有效规避沉淀为 `Pitfall`），并精简冗余内部工具；移除把关请示、行动前审查请示与联网调查提请（`ldvh_review_ask`、`ldvh_review_ask_card`、`ldvh_research_consult`、`ldvh-post-work-reviewer`、`ldvh-pre-action-reviewer`、`ldvh-researcher`），模型可见 MCP 工具收敛为 **11 个**（Antigravity 另含 app-only `ldvh_app_api_proxy`）。
-2. 彻底移除收口前把关请示、静默执行与倒计时相关开关及文案（`postWorkReviewAskEnabled`、`reviewAskSilentRunEnabled`、`reviewAskTimeoutEnabled`、`reviewAskTimeoutSeconds`），统一 Human Gate 提请题面格式。
-3. Web 诊断页不再依赖旧宿主的会话压缩日志与 `zstd`，改用单页统一观测面板直读本插件事件账。
+1. 移除 `Milestone`、`Friction`、`Report`（历史 `ldvh-base/reports/` 仅由 `ldvh migrate --archive-reports` 迁出至 `docs/archived-reports/`），以及 `plugin-specs/` / `specs/` 法条编号与静态 YAML 规范包，模型可见治理工具精简收敛至 **11 个**（另含 `ldvh_open_dashboard` 与 Antigravity app-only `ldvh_app_api_proxy`）。
+2. 彻底移除收口前把关请示系统、聊天关键词词法召回与自主召回预算开关，避免高频噪音与 Token 挤占，统一 Human Gate 两选项中文题面。
+3. Web 诊断页采用单页统一观测面板直读本插件事件账，并取消日常代码提交的逐文件点名要求。
 
 ### 3.3 已打通的关键闭环
 
 1. **多渠道真实事件账与关联追踪**：`~/.ldvh/ldvh/gate-events.jsonl`（环形保留最近 500 条），聚合 `MCP`、`DSH` 原生工具、`Hook`、`CLI`、`Git Gate`，记录 `turnId`、`agentId`、`objectUid`、`snapshotIdentity`、`reviewContentIdentity` 供诊断页直读筛选。
-2. **文件版本基线刷新**：写文件成功后刷新文件版本基线（连续编辑不再被自己拦截）。
-3. **经验积累与召回预算拆分**：开关状态随会话注入；设置页将「自主召回预算」与「经验积累」拆分为独立控制卡片，并移除已停用的收口前把关请示系统。
-4. **召回可见回显与渐进式精读**：命中召回时附带行内提示；支持按节读取与条款级行号定位。
+2. **文件版本基线与读写边界**：写文件成功后刷新文件版本基线；普通编码子代理可正常修改源码，仅高危治理代理（`ldvh-reviewer` / `ldvh-experience-recorder`）受读写隔离保护。
+3. **无感中文 Git Gate（`3.1.0`）**：`prepare-commit-msg` 自动注入权威会话署名并在 `commit-msg` 通过后原子清理分片；支持含空格路径及自由正文 Norm / 3 段式轻量 Pitfall。
+4. **轻量目录增量推送**：`PreInvocation` 仅在首次注入一行 Intent 摘要，并基于摘要指纹增量推送变更后的 Goal 与 Norm 目录。
 5. **原生 `skills/`**：`ldvh-onboarding`、`ldvh-controlled-commit`、`ldvh-governance-flow`。

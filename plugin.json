@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "ldvh",
   "displayName": "LDVH",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "把项目目标、意图、规范与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；仅按文件/符号精准提示高危 Pitfall 并提供轻量 Norm 目录（不注入繁琐法条），高风险写入强制 Human 确认，支持免事前请示的后台零上下文子代理异步沉淀经验，提交由 Git Gate 校验中文描述与会话签名，配本地/远程 Web 看板。",
   "logo": "assets/ldvh-plugin-icon-128.png",
   "author": {

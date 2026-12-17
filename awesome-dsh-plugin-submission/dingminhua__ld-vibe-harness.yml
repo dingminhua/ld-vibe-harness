@@ -3,5 +3,5 @@ name: dingminhua/ld-vibe-harness
 category: workflow
 icon: https://raw.githubusercontent.com/dingminhua/ld-vibe-harness/main/assets/ldvh-plugin-icon-128.png
 description:
-  en: Persists project goals, intents, norms, reports, and pitfalls as Git-tracked structured facts under ldvh-base/. Injects only lightweight candidate indexes within a strict byte budget before each action (read full entries on demand), enforces Human Gates on high-risk writes, supports zero-context background subagents for pitfall capture, guards commits with a signed Git Gate, and serves a local/remote Web dashboard sharing ~/.ldvh across Antigravity, Codex, and DSH.
-  zh: 把项目目标、意图、规范、报告与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；每轮动手前按预算仅注入轻量候选索引（不灌全文、按需精读），高风险写入强制 Human 确认，支持后台零上下文子代理免事前请示异步沉淀经验，提交由 Git Gate 校验并附会话签名，配本地/远程 Web 看板，跨 Antigravity、Codex 与 DSH 共享数据。
+  en: Persists project goals, intents, norms, and pitfalls as Git-tracked structured facts under ldvh-base/. Surfaces path-bound pitfall reminders and a compact norm directory cleanly without token bloat, enforces Human Gates on high-risk writes, supports background zero-context pitfall capture and read-only adversarial review, guards commits with an auto-signed Chinese Git Gate, and serves a local/remote Web dashboard sharing ~/.ldvh across Antigravity, Codex, and DSH.
+  zh: 把项目目标、意图、长效规范与踩坑经验落盘为随 Git 演进的结构化事实（ldvh-base/）；读写高危源码时按 paths/symbols 精准弹出 Pitfall 提醒并常驻轻量 Norm 目录，高风险写入强制 Human 确认，支持后台零上下文经验沉淀与静默对抗复核，提交由自动署名的中文 Git Gate 把关，配本地/远程 Web 看板，跨 Antigravity、Codex 与 DSH 共享数据。

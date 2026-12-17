@@ -4,7 +4,7 @@
 
 <h1 align="center">LDVH · LD Vibe Harness</h1>
 
-<p align="center"><b>Persist goals, norms, intents, and pitfalls as Git-tracked structured facts, and constrain AI coding with lightweight index recall, Human Gates, and a Git Gate.</b></p>
+<p align="center"><b>Persist goals, intents, norms, and pitfalls as Git-tracked structured facts, and constrain AI coding with path-bound reminders, Human Gates, and an auto-signed Chinese Git Gate.</b></p>
 
 <p align="center">
   <a href="README.md">简体中文</a> ·
@@ -45,15 +45,15 @@ LDVH puts a harness on the AI. Goals, ideas, norms, and lessons become **structu
 
 All hosts share one data directory, **`~/.ldvh`** by default, so a goal recorded in Antigravity is recalled in Codex or DSH too. Set `LDVH_DATA_DIR` to isolate.
 
-## Four business systems
+## Core Pillars (LDVH 2.0)
 
-Goal planning (Goal) · Intent capture (Intent) · Dual-source recall (lightweight candidate index within budget, always-on Goal anchor, in-turn path-context reminders, progressive section read) · Experience accumulation (verified pitfalls & recurring workarounds recorded asynchronously as `Pitfall`, with authorized create / supplement / retire).
+Goal planning (`Goal`) · Intent Board (`active / parked / idea / done / dropped` + zero-gate inbox & cross-branch view) · Path-bound pitfall reminders & compact Norm directory (zero lexical bloat) · Background zero-context pitfall capture (`ldvh-experience-recorder`) & read-only adversarial review (`ldvh-reviewer`).
 
-Two lines of defence: self-check → mechanical verification (controlled writes, read-back, Git Gate) (Human Gate grants survive failed validation retries until persisted).
+Two lines of defence: self-check → mechanical verification (CAS concurrency guard, post-write read-back, Git Gate; Human Gate grants survive failed validation retries until persisted).
 
 ## Quick start
 
-Requires Node.js ≥ 22.15 (npm tarball already ships prebuilt `web/dist`, `web/api-js`, `web/shared-js`, and `lib/*.bundle.json`; running from a git clone builds the dashboard first).
+Requires Node.js ≥ 22.15 (npm tarball already ships prebuilt `web/dist`, `web/api-js`, and `web/shared-js`; running from a git clone builds the dashboard first).
 
 ```bash
 git clone https://github.com/dingminhua/ld-vibe-harness.git
@@ -62,7 +62,7 @@ npm install
 (cd web && pnpm install && pnpm run build:dsh)             # build the dashboard (web/dist is not committed)
 
 node cli/ldvh.mjs host list
-node cli/ldvh.mjs host setup --host antigravity --apply   # -> ~/.gemini/config/plugins/ldvh
+node cli/ldvh.mjs host setup --host antigravity --apply   # -> ~/.gemini/config/plugins/ldvh & Git Gate runtime
 node cli/ldvh.mjs host setup --host codex --plugin --apply # installs LDVH Local and the Codex agent profiles
 dsh plugin --profile <profile> add .                       # DSH, from the repository root
 ```
@@ -71,37 +71,45 @@ Without `--apply`, `host setup` is a dry run.
 
 In the Codex desktop app, open Settings → Hooks to review and trust the LDVH hooks. In the CLI, use `/hooks`.
 
+Register a governed project (requires confirmation) or upgrade an existing 1.0 repository cleanly to 2.0:
+
+```bash
+node cli/ldvh.mjs governed-project install --project /abs/path/to/repo --id my-repo --human-confirmed
+node cli/ldvh.mjs migrate --project /abs/path/to/repo --apply --archive-reports
+```
+
 ### Cross-host review & diagnostics
 
-- The model-visible surface is consolidated into 11 core tools: governance resolution/registration, Goal / Intent / Norm / Pitfall reads and writes, experience arming, and read-only Git diffs.
-- `ldvh_pitfall_arm_delegate` accepts optional structured `evidence` (failure output, reproduction locator/steps, verification method/result) and hands it verbatim to the armed recorder.
-- `node cli/ldvh.mjs recall evaluate` runs the built-in recall baseline (`--cases FILE --project PATH` to test a custom repo, inspect `input` via `--json`).
-- `node cli/ldvh.mjs host doctor --host codex --project .` inspects setup health read-only (also supports `antigravity` or `dsh`), and the Diagnostics page supports correlation lookups by session, turn, agent, fact, commit snapshot, or reviewed content.
+- **11 model-visible core tools**: governance resolution/registration (`ldvh_resolve_governance_scope` / `ldvh_project_admin`), Goal / Intent / Norm / Pitfall reads and writes (`ldvh_goal_write`, `ldvh_intent_list/write`, `ldvh_norm_list/write`, `ldvh_pitfall_list/write`), experience arming (`ldvh_pitfall_arm_delegate`), and read-only Git diffs (`ldvh_git_diff_read`), plus `ldvh_open_dashboard` and app-only `ldvh_app_api_proxy` on Antigravity.
+- `ldvh_pitfall_arm_delegate` accepts optional structured `evidence` (failure output, reproduction locator/steps, verification method/result) and hands it verbatim to the armed recorder, which also supports dead-path retirement.
+- `node cli/ldvh.mjs host doctor --host antigravity --project .` inspects setup health read-only (also supports `codex` or `dsh`), and the Diagnostics page supports correlation lookups by session, turn, agent, fact, commit snapshot, or reviewed content.
 
 ## Web dashboard
 
 - **Local, LAN & Remote**: The daemon listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`. The Antigravity MCP App (`ui://ldvh/app.html`) is bundled as a self-contained single HTML file tunneling API calls via `ldvh_app_api_proxy`, so it works cleanly even on remote `antigravity.google.com`, with hot-reload and self-healing on sync/shutdown.
-- **Pages**: Focus (project/branch switcher, Goal, Intent health, recent activity), Goal plus Intent / Norm / Pitfall fact views, Directory, Changes, Commits, Diagnostics (single unified ledger view reading `~/.ldvh/ldvh/gate-events.jsonl` across MCP / DSH / Hook / CLI / Git Gate, separating errors from pending gates with correlation trace lookup), Settings (separate Recall Budget `10–50 KB` and Experience Accumulation cards, native OS folder picker, three-row vertical project cards for narrow sidebars), and a 5-chapter Help guide (`/help`).
+- **Pages**: Intent Board (active/parked/idea flows, local inbox promotion, cross-branch view), Goal & Norms, Pitfall Radar (`paths`/`symbols` bindings & hit stats), Directory, Changes & Commits (deleted-file diffs in working tree & history, Chinese commits & signature inspection), Diagnostics (unified ledger reading `~/.ldvh/ldvh/gate-events.jsonl` across MCP / Hook / CLI / Git Gate with correlation trace lookup), Settings (Experience Accumulation card, native OS folder picker, three-row vertical project cards), and a 5-chapter Help guide (`/help`).
 - **Prebuilt API**: `pnpm run build:dsh` outputs precompiled `web/api-js` and `web/shared-js` for instant startup.
 
-| Focus Overview (Goal / Intent Health / Recent Activity) | Structured Facts Board (Goal + 3 directory-backed facts) |
+| Intent Board (Goal Anchor / Inbox / Active) | Pitfall Radar (Paths & Hit Stats) |
 | :---: | :---: |
-| ![Focus Overview](docs/screenshots/01-focus.png) | ![Structured Facts Board](docs/screenshots/02-facts.png) |
+| ![Intent Board](docs/screenshots/01-focus.png) | ![Pitfall Radar](docs/screenshots/02-facts.png) |
 | **Diagnostics & Multi-Channel Event Ledger** | **5-Chapter Interactive Help Guide** |
 | ![Diagnostics](docs/screenshots/03-diagnostics.png) | ![Help Guide](docs/screenshots/04-help.png) |
 
-## Controlled commits & unified signing
+## Controlled commits & automatic signing
 
-- Exposes **11 model-visible core tools** covering governance, Goal / Intent / Norm / Pitfall, experience arming, and read-only Git diffs; Antigravity also keeps the app-only `ldvh_app_api_proxy`. Runtime recall uses **15 bundled `plugin-specs/*.yaml`** (`specs/` stays in the git repo only and is excluded from the npm tarball).
-- In governed repos, AI-initiated commits query `ldvh_session_signature` and attach `LDVH-Provider` / `LDVH-Model` trailers, while Git Gate only enforces strict checks when `ldvh-base/`, `specs/`, or `plugin-specs/` are staged (leaving manual human commits and `git merge` unhindered).
-- **Terminology**: the current model is one `Goal` singleton plus three directory-backed fact types under `ldvh-base/intents/`, `ldvh-base/norms/`, and `ldvh-base/pitfalls/`. `Intent` replaces `Spark`; `Milestone` and `Friction` are removed. Legacy `ldvh-base/reports/` is migration input only and is archived under `docs/archived-reports/`; see the Help page's Verify & FAQ chapter.
+- Exposes **11 model-visible core governance tools** covering governance, Goal / Intent / Norm / Pitfall, experience arming, and read-only Git diffs; Antigravity also provides `ldvh_open_dashboard` and app-only `ldvh_app_api_proxy`.
+- Managed Git Hooks (`3.1.0`) handle **zero-friction signing and Chinese commit hygiene**:
+  - `prepare-commit-msg` automatically injects authoritative `LDVH-Provider` / `LDVH-Model` trailers via `git interpret-trailers` when an active AI session shard exists, and cleans up the shard once `commit-msg` succeeds;
+  - Every commit subject line (except Merge/Revert) must include Chinese text, with **no per-file boilerplate** on ordinary source commits; carrier integrity, `direction_key` uniqueness, and active AI signature checks run when `ldvh-base/` is staged.
+- **Terminology**: the current model is one `Goal` singleton plus three directory-backed fact types under `ldvh-base/intents/`, `ldvh-base/norms/`, and `ldvh-base/pitfalls/`. Legacy `ldvh-base/reports/` is migration input only and is archived under `docs/archived-reports/` via `ldvh migrate`.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Development
 
 ```bash
-npm run check   # runs build:bundles + lint + build:web + check:pii + test
+npm run check   # runs lint + build:web + check:pii + test
 npm run lint
 npm test
 ```

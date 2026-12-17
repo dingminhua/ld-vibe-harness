@@ -1,5 +1,39 @@
 # 变更日志
 
+## [0.6.0] - 2026-12-18
+
+**LDVH 2.0 核心价值瘦身重构**：砍掉高噪音的法条编号注入、聊天关键词词法召回、重表单 `Report` 三态状态机与繁琐请示仪式，聚焦高信噪比工程防错——按文件路径/符号精准触发 `Pitfall` 提醒、轻量 `Norm` 增量目录与 `Human Gate`、`Intent 2.0` 意图指挥板与收件箱、后台经验沉淀与静默对抗复核（`ldvh-reviewer`），以及中文无感 `Git Gate 3.1.0`。
+
+### 新增
+
+- **Intent 2.0 意图指挥板与本机收件箱**：新增 `active` / `parked` / `idea` 三非终态与 `done` / `dropped` 终态流转，支持免门禁本机收件箱（`ldvh_intent_write(action="propose")`、`promote`、`dismiss`）防止顺路灵感丢失，并提供跨分支未合入意图只读透视（`listOtherBranchIntents`）。
+- **文件路径 / 符号精准提醒（`source-recall.js`）**：按触及源码的 `paths` glob（含 `{a,b}` 展开）与 `symbols` 在读写文件时精准触发 `【LDVH 路径提醒】`，同步记录 `pitfall-stats.json` 命中次数并支持跨回合高危 `pendingRiskReminder` 提醒。
+- **静默对抗复核与只读 Git Diff**：新增只读 Git 差异工具 `ldvh_git_diff_read`（含 `--no-textconv`、`staged`/`head_ref` 互斥及 pathspec 注入防护）供 `ldvh-reviewer` 独立复核高风险变更。
+- **存量仓平滑迁移工具（`ldvh migrate`）**：一键幂等将旧 `open`/`implemented`/`discarded` Intent 归一至 2.0 状态、自动从 `scope`/`trigger_signal` 提取仓内真实路径补全 `paths`、检测纯字面死路径 Pitfall，并支持 `--archive-reports` 将旧 `ldvh-base/reports/` 归档至 `docs/archived-reports/`。
+
+### 变更
+
+- **Git Gate 升级至 `3.1.0`（中文无感自动署名）**：取消日常源码提交逐文件点名（`关键变更:`）限制，所有提交首行须包含中文描述；`prepare-commit-msg` 自动注入 `LDVH-Provider` / `LDVH-Model` 署名分片并延后至 `commit-msg` 通过后再原子清理；仅暂存 `ldvh-base/` 时执行严格载体完整与 `direction_key` 唯一校验。
+- **Hook 上下文极简瘦身**：`PreInvocation` 改为会话首轮极简一行 Intent 计数摘要（`intentSummaryInjected` 独立持久化不重灌）与 Goal / Norm 目录增量推送；`hooks.json` 与 `hooks/hook-engine.js` 补齐 Antigravity 4 种写工具识别与多路径提取；收窄子代理文件限制至高危治理代理，确保普通编码子代理可修改源码。
+- **Norm 与 Pitfall 2.0 轻量化**：Norm 支持自由正文（Web 展示层自动派生 `when_to_read`）并支持 `paths:` 绑定与独立元数据增删；Pitfall 支持极简 3 段式（`根因` / `规避` / `影响范围`）及带实证 `retired` 软退役；经验授权账归一化 Windows 路径大小写并在 `hasHookChannel` 下自动重载。
+- **DSH 宿主对齐（`1f918f26`）与 Web 看板升级**：DSH 适配层与文档同步清理 `Report` 活跃入口、Hook 版本齐升 `3.1.0`；Web 看板重构意图指挥板与踩坑雷达，新增工作区/提交已删文件虚拟路径 Diff（`resolveProjectVirtualTarget`），统一 2.0 UUID/短前缀引用解析（`parseObjectRefType`），修复空态转圈、浅色 Diff 绿色对比度、MCP App 主题联动（`ldvh:host-theme`）与沙盒剪贴板/外链降级，统一标题为「LDVH 治理看板」。
+
+### 修复
+
+- 修复 `goal-tools.js` 缺失 `hostSeams` 未 fail-closed、`host-seams.js` Norm `update` 门禁文案缺位、`pitfall-writer.js` 围栏代码块与末尾空章误判、`pitfall-stats.js` `projectId` 路径穿越及 `migrate.js` 前缀绕过与 glob 误判死路径问题。
+- 修复 `git-gate-runner.js` / `commit-validation.js` 含空格路径与缓存失效漏洞，修复 `intent-tools.js` 跨分支已结项意图复活、`CAS` 后置与 `promote` 标题回退问题。
+- 修复看板 `intents/board` 筛选后统计归零、`?project=` 查询参数识别、`Help` `/objects/report` 断链与 `Diagnostics` 过时渠道筛选。
+
+### 移除
+
+- **彻底移除重治理外壳**：删除 `plugin-specs/`、静态 `specs/`、`lib/*.bundle.json` 与 `build:bundles`、全量聊天词法召回与召回预算挡位（10–50 KB）、`Report` 活跃载体、`ldvh_session_signature` / `ldvh_precheck_git_commit`、`ldvh_review_ask` 请示倒计时仪式与 `ldvh recall evaluate`。
+
+### 升级提示
+
+- **Antigravity**：执行 `node cli/ldvh.mjs host setup --host antigravity --apply` 同步 `~/.gemini/config/plugins/ldvh`、热重载看板并更新共享 Git Gate 运行时，随后在插件管理页刷新 MCP 服务，并在现有仓库运行 `node cli/ldvh.mjs governed-project repair-hooks` 升级托管 Hook 至 `3.1.0`。
+- **存量事实源平滑迁移**：在受管辖仓库执行 `node cli/ldvh.mjs migrate --project . --apply --archive-reports`。
+- **Codex / DSH**：更新至 `ld-vibe-harness@0.6.0`，分别执行 `node cli/ldvh.mjs host setup --host codex --plugin --apply` 或 `dsh plugin --profile <profile> add .`。
+
 ## [0.5.0] - 2026-12-05
 
 精简把关点位至收口前独立复核、统一跨宿主共享 Git Gate 运行时并打通三宿主侧边/无弹窗聊天事实对象写入与经验自动沉淀机械守卫，模型可见 MCP 工具收敛至 27 个。
