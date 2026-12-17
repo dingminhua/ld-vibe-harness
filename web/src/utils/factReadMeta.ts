@@ -1,4 +1,4 @@
-import { load as loadYaml, dump as dumpYaml } from 'js-yaml';
+import { dump as dumpYaml } from 'js-yaml';
 
 export type FactCarrier = 'yaml' | 'markdown' | 'directory';
 export type FactReadStatus = 'readable' | 'unreadable';
@@ -105,34 +105,4 @@ export function reconstructFactYaml(value: Record<string, unknown>): string {
     lineWidth: -1,
     sortKeys: false,
   });
-}
-
-const RESEARCH_FRONTMATTER_DISPLAY_ORDER = [
-  'title', 'status', 'report_form',
-  'research_question', 'research_purpose', 'stopping_reason',
-  'confirmed_statements', 'uncertain', 'gaps', 'clarification_log', 'implications',
-  'retirement_reason', 'retired_at',
-  'urls', 'relations',
-  'object_uid', 'fact_type_key', 'created_at',
-  'change_log',
-];
-
-export function sortedResearchFrontmatterYaml(rawSource: unknown): string | undefined {
-  if (typeof rawSource !== 'string' || rawSource.length === 0) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = loadYaml(rawSource);
-  } catch {
-    return rawSource;
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return rawSource;
-  const source = parsed as Record<string, unknown>;
-  const ordered: Record<string, unknown> = {};
-  for (const key of RESEARCH_FRONTMATTER_DISPLAY_ORDER) {
-    if (key in source) ordered[key] = source[key];
-  }
-  for (const key of Object.keys(source)) {
-    if (!(key in ordered)) ordered[key] = source[key];
-  }
-  return dumpYaml(ordered, { noRefs: true, lineWidth: -1, sortKeys: false });
 }

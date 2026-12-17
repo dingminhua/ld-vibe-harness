@@ -151,10 +151,10 @@ test("the Pitfall receipt hands reproduction evidence to the recorder under the 
     // 配额默认 max_writes=2：允许同子代理在一次任务中再做 1 次 update，第 3 次将被拒绝
     const updatedByChild = await write.execute({
       action: "update",
-      object_uid: created.envelope.result.object_uid,
-      expected_fingerprint: created.envelope.result.fingerprint,
+      target_uid: created.envelope.result.object_uid,
+      before_fingerprint: created.envelope.result.fingerprint,
       frontmatter_after: { paths: ["fixtures/cache-config.test.js"] },
-      body_markdown_after: CREATE.body_markdown,
+      body_markdown: CREATE.body_markdown,
       change_summary: "补全路径元数据",
     }, child);
     assert.equal(updatedByChild.envelope.outcome, "completed", JSON.stringify(updatedByChild.envelope.gaps));
@@ -224,5 +224,34 @@ test("Antigravity hasHookChannel 下跨进程绑定经验授权后自动重载�
     const created = await write.execute(CREATE, childCaller);
     assert.equal(created.envelope.outcome, "completed", JSON.stringify(created.envelope.gaps));
     assert.equal(created.envelope.result.read_back.ok, true);
+  });
+});
+
+test("Pitfall UPDATE/RETIRE 接受 recorder 的 target_uid/before_fingerprint/body_markdown 别名，retired 不要求 disposition", async () => {
+  await withTemp("ldvh-pitfall-retire-alias-", async (base) => {
+    const project = await initRepo(base, { stage: false });
+    const dshHomePath = (...segments) => join(base, "data", ...segments);
+    assert.ok((await registerProject(dshHomePath, { id: "fixture-retire-alias", path: project })).ok);
+    const tools = pitfallRegistry({ dshHomePath });
+    const write = tools.get("ldvh_pitfall_write");
+    const root = caller(project, "fixture-retire-root");
+
+    const created = await write.execute(CREATE, root);
+    assert.equal(created.envelope.outcome, "completed", JSON.stringify(created.envelope.gaps));
+    const retired = await write.execute({
+      action: "update",
+      target_uid: created.envelope.result.object_uid,
+      before_fingerprint: created.envelope.result.fingerprint,
+      frontmatter_after: { status: "retired" },
+      body_markdown: CREATE.body_markdown,
+      change_summary: "路径已成为死路径，软退役旧经验",
+    }, root);
+    assert.equal(retired.envelope.outcome, "completed", JSON.stringify(retired.envelope.gaps));
+
+    const { readPitfallObject } = await import("../lib/pitfall-writer.js");
+    const readBack = await readPitfallObject({ factSourceRoot: join(project, "ldvh-base"), objectUid: created.envelope.result.object_uid });
+    assert.equal(readBack.ok, true);
+    assert.equal(readBack.value.frontmatter.status, "retired");
+    assert.equal(readBack.value.frontmatter.disposition, undefined);
   });
 });

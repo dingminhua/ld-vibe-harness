@@ -204,6 +204,8 @@ test("类型闭集与 object-reference 一致（同一事实不得有第二个�
     assert.equal(isRegisteredFactType(type), true, `${type} 应已登记`);
   }
   assert.equal(isRegisteredFactType("goal"), true, "goal 是登记类型（单例，不在此目录表内）");
+  assert.equal(isRegisteredFactType("report"), false, "report 已移出当前事实类型闭集");
+  assert.equal(Object.hasOwn(FACT_TYPE_DIRECTORIES, "report"), false, "reports 不再是事实目录");
   assert.equal(isRegisteredFactType("nope"), false);
 });
 

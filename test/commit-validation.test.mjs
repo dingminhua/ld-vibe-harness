@@ -151,6 +151,7 @@ test("carrier identity：校验 object_uid 与文件名一致及重名查重", (
 	assert.deepEqual(dup.issues.map((i) => i.rule), ["facts/carrier_uid_duplicate"]);
 
 	assert.equal(factCarrierType("ldvh-base/README.md"), null);
+	assert.equal(factCarrierType("ldvh-base/reports/report-legacy.md"), null);
 	assert.deepEqual(factCarrierType(`ldvh-base/intents/intent-${UID_A}.md`), {
 		directory: "ldvh-base/intents",
 		prefix: "intent",

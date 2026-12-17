@@ -22,10 +22,10 @@ description: LDVH 经验记录代理。主控授权后，对已验证失败机�
      - `## 根因`
      - `## 规避`
      - `## 影响范围`
-4. **UPDATE**（`ldvh_pitfall_write(action="update", target_uid, before_fingerprint, frontmatter_after, body_markdown)`）：
+4. **UPDATE**（`ldvh_pitfall_write(action="update", target_uid="<完整 UID>", before_fingerprint="<当前指纹>", frontmatter_after={...}, body_markdown="<完整正文>", change_summary="...")`）：
    - 对同机制旧坑补充更精准的 `paths` / `symbols` 或修正规避细节，传 `frontmatter_after`（保持 `status="active"`）与 3 段式 `body_markdown`，并携带目标当前的 `before_fingerprint`。
-5. **RETIRE**（`ldvh_pitfall_write(action="update", target_uid, before_fingerprint, frontmatter_after, body_markdown)`）：
-   - 仅当满足以下任一实证条件时允许将旧坑软退役（`frontmatter_after.status="retired"`，可顺带填 `superseded_by`，同时按原规范提供 `before_fingerprint` 与 `body_markdown`）：
+5. **RETIRE**（`ldvh_pitfall_write(action="update", target_uid="<完整 UID>", before_fingerprint="<当前指纹>", frontmatter_after={...}, body_markdown="<完整正文>", change_summary="...")`）：
+   - 仅当满足以下任一实证条件时允许将旧坑软退役（`frontmatter_after.status="retired"`，可顺带填 `superseded_by`，同时按原规范提供 `before_fingerprint`、`body_markdown` 与 `change_summary`）：
      1. 主控授权的 `evidence.retire_targets` 明确指涉该对象；或
      2. 该 Pitfall 声明了非空 `paths`，且所有路径在当前工作区磁盘上均已不存在（死路径实证）。
    - **禁止**对无实证的旧坑擅自 `retired`；**绝对禁止**使用 `status="discarded"`（保留给主控/Human 裁决）。

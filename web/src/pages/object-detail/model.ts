@@ -50,11 +50,6 @@ const FIELD_ORDER_BY_TYPE: Record<string, string[]> = {
     'question', 'scope_boundary', 'purpose', 'summary', 'evolution', 'report_body',
     'change_log', 'relations', 'disposition',
   ],
-  research: [
-    'research_question', 'research_purpose', 'stopping_reason',
-    'confirmed_statements', 'uncertain', 'gaps', 'implications', 'clarification_log',
-    'report_body', 'change_log', 'urls', 'disposition_summary',
-  ],
 };
 
 export type RelatedContentEntry = [string, unknown[]];

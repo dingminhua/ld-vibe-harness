@@ -482,8 +482,8 @@ test("parseHookPaths 能提取 runnerPath 与 workspaceRoot，路径失效时 in
 	});
 });
 
-test("旧版 1.0.0-dev.3 与 2.1.1 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至 3.0.0", async () => {
-	assert.equal(HOOK_BUNDLE_VERSION, "3.0.0");
+test("旧版 1.0.0-dev.3 与 2.1.1 钩子即使 runnerPath 仍存在也应判为 outdated 并升级至当前版本", async () => {
+	assert.equal(HOOK_BUNDLE_VERSION, "3.1.0");
 	await withTemp("ldvh-hm-legacy.", async (base) => {
 		const root = await initRepo(base);
 		const legacyCommitMsg = renderHook({ runnerPath, workspaceRoot: base, bundleVersion: "1.0.0-dev.3", hookName: "commit-msg" });
@@ -493,12 +493,12 @@ test("旧版 1.0.0-dev.3 与 2.1.1 钩子即使 runnerPath 仍存在也应判为
 
 		const inspected = await inspectHook(root);
 		assert.equal(inspected.state, "absent");
-		assert.equal(inspected.expectedHookBundleVersion, "3.0.0");
+		assert.equal(inspected.expectedHookBundleVersion, "3.1.0");
 
 		const install = await installHook({ projectRoot: root, runnerPath, workspaceRoot: base });
 		assert.equal(install.ok, true, install.error?.message);
 		assert.equal(install.value.state, "managed");
-		assert.equal(install.value.hookBundleVersion, "3.0.0");
+		assert.equal(install.value.hookBundleVersion, "3.1.0");
 		assert.equal(install.value.rewritten, 3);
 	});
 });
@@ -643,21 +643,21 @@ test("同版本钩子若非标准二进制排在 node 之前判为 outdated，�
 		assert.equal(fixed.ok, true, fixed.error?.message);
 		assert.equal(fixed.value.rewritten, 1);
 
-		// 更高版本（3.1.0）且路径存活时，低版本宿主绝不降级覆写
+		// 更高版本且路径存活时，低版本宿主绝不降级覆写
 		const futureDir = join(base, "future-runtime");
 		await mkdir(join(futureDir, "lib"), { recursive: true });
 		const futureRunner = join(futureDir, "lib", "git-gate-runner.js");
 		await writeFile(futureRunner, "// future runner\n", "utf8");
-		const futureHookPrepare = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "3.1.0", hookName: "prepare-commit-msg" });
-		const futureHookMsg = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "3.1.0", hookName: "commit-msg" });
-		const futureHookPre = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "3.1.0", hookName: "pre-commit" });
+		const futureHookPrepare = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "9.0.0", hookName: "prepare-commit-msg" });
+		const futureHookMsg = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "9.0.0", hookName: "commit-msg" });
+		const futureHookPre = renderHook({ runnerPath: futureRunner, workspaceRoot: futureDir, bundleVersion: "9.0.0", hookName: "pre-commit" });
 		await writeFile(join(root, ".git", "hooks", "prepare-commit-msg"), futureHookPrepare, { mode: 0o755 });
 		await writeFile(join(root, ".git", "hooks", "commit-msg"), futureHookMsg, { mode: 0o755 });
 		await writeFile(join(root, ".git", "hooks", "pre-commit"), futureHookPre, { mode: 0o755 });
 
 		const newerInspect = await inspectHook(root, { expectedRunnerPath: runnerPath, expectedWorkspaceRoot: pluginRoot });
 		assert.equal(newerInspect.state, "managed");
-		assert.equal(newerInspect.hookBundleVersion, "3.1.0");
+		assert.equal(newerInspect.hookBundleVersion, "9.0.0");
 
 		const noDowngrade = await installHook({ projectRoot: root, runnerPath, workspaceRoot: pluginRoot });
 		assert.equal(noDowngrade.ok, true, noDowngrade.error?.message);

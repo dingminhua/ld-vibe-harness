@@ -3,13 +3,8 @@ import { getCategoryLabel } from '../i18n/locales.ts';
 export const CATEGORY_COLORS: Record<string, string> = {
   pitfall: '#ef4444',
   intent: '#eab308',
-  report: '#14b8a6',
   norm: '#8b5cf6',
   goal: '#10b981',
-  external_research: '#0ea5e9',
-  internal_audit: '#8b5cf6',
-  technical_assessment: '#f59e0b',
-  comparison: '#06b6d4',
   feat: '#3b82f6',
   fix: '#ef4444',
   docs: '#6366f1',

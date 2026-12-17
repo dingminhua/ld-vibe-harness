@@ -659,6 +659,20 @@ test("DSH 侧边聊天接缝：userQuestions 缺失/抛错/空应答时凭 human
     assert.equal(dialogShown, 1, "主对话弹窗正常时即使带 human_confirmed=true 也必须先弹交互卡片");
     assert.equal(mainRes.granted, true);
     assert.equal(mainRes.answer, "确认");
+
+    let normUpdateRequest = null;
+    const seamsNormUpdate = installWithAsk(async (request) => {
+      normUpdateRequest = request;
+      return { answers: [{ id: "ldvh-norm-consent", selected: "确认" }] };
+    });
+    const normUpdateRes = await seamsNormUpdate.requestNormConsent({
+      action: "update",
+      objectTitle: "修改既有规范",
+      summary: "补充适用范围",
+      agent: { session: { id: "dsh-norm-update", header: { id: "dsh-norm-update", cwd: "/repo" } } },
+    });
+    assert.equal(normUpdateRes.granted, true);
+    assert.match(normUpdateRequest.questions[0].question, /是否修改 Norm/);
   }
 
   // 用例 C：子代理（origin=subagent 或非 seeded parentSession）禁止降级；DSH seeded 侧边会话允许降级
@@ -755,4 +769,3 @@ test("DSH 适配器：事件账写入携带非空 codes 与 detail", async () =>
     await rm(sandbox, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
   }
 });
-

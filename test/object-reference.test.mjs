@@ -65,6 +65,10 @@ test("objectRef: an unknown type degrades to the bare short id instead of fabric
   assert.equal(objectRef({ object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7" }), "996e207a");
 });
 
+test("objectRef: retired report type degrades to the bare short id", () => {
+  assert.equal(objectRef({ object_uid: "996e207a-3ca2-494b-bcbe-3f00d7c0c3b7", fact_type_key: "report" }), "996e207a");
+});
+
 test("objectRef: a missing uid renders as empty, never as a partial reference", () => {
   assert.equal(objectRef({ fact_type_key: "intent", title: "t" }), "");
   assert.equal(objectRef(undefined), "");

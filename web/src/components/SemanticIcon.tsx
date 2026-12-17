@@ -44,36 +44,10 @@ function GitHubSilhouetteIcon({ size = 16, className, ...props }: LucideProps) {
   return <Github size={size} strokeWidth={0} fill="currentColor" className={className} {...props} />;
 }
 
-function FileSearchCornerIcon({ size = 16, className, strokeWidth = 2, ...props }: LucideProps) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={strokeWidth}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-      {...props}
-    >
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h5" />
-      <path d="M14 2v6a2 2 0 0 0 2 2h4" />
-      <path d="m14 2 6 6v4" />
-      <circle cx="15.5" cy="16.5" r="3.5" />
-      <path d="m18 19 3 3" />
-    </svg>
-  );
-}
-
 // eslint-disable-next-line react-refresh/only-export-components
 export const OBJECT_TYPE_ICONS: Record<string, SemanticIconComponent> = {
   pitfall: Lightbulb,
   intent: Sparkles,
-  report: FileSearchCornerIcon,
   norm: Ruler,
   goal: Target,
   change: GitCommit,

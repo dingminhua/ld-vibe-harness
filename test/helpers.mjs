@@ -30,6 +30,8 @@ export function gateEnv(extra = {}) {
 	delete env.DSH_SESSION_ID;
 	delete env.DSH_SESSION_JSONL;
 	delete env.DSH_HOME;
+	delete env.DSH_SHELL;
+	delete env.LDVH_HOST;
 	delete env.LDVH_ACTIVE_GIT_SESSION;
 	return { ...env, ...extra };
 }

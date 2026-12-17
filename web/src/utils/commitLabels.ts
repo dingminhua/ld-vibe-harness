@@ -6,7 +6,7 @@ export const CURRENT_COMMIT_TYPES = [
 
 export const CURRENT_COMMIT_SCOPES = [
   'specs', 'docs', 'rules', 'runtime', 'code', 'web', 'tests', 'config',
-  'intent', 'report', 'pitfall', 'norm',
+  'intent', 'pitfall', 'norm',
 ] as const;
 
 export function getCommitTypeLabel(type: string | undefined, locale: string) {
