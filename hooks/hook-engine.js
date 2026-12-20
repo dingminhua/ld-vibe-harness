@@ -57,6 +57,7 @@ export const HUMAN_GATE_OPTIONS = Object.freeze([
   HUMAN_GATE_REJECT_OPTION,
 ]);
 export const HUMAN_GATE_TTL_MS = 10 * 60 * 1000;
+const HUMAN_GATE_MAX_SLOTS = 5;
 export const SUBAGENT_SESSION_TTL_MS = 60 * 60 * 1000;
 const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
 const HUMAN_GATE_OPTION_SET = new Set(HUMAN_GATE_OPTIONS);
@@ -312,6 +313,12 @@ export function isCustomHumanGateAsk(questionObj) {
     && opts.some((o) => CUSTOM_GATE_CONFIRM_OPT_RE.test(o));
 }
 
+function normalizeGatePath(targetPath) {
+  if (typeof targetPath !== "string" || targetPath.trim().length === 0) return "";
+  const resolved = safeRealpathDeep(targetPath.trim());
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 function clipText(value, max = 120) {
   const s = typeof value === "string" ? value.trim() : "";
   if (!s) return "";
@@ -329,6 +336,7 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
   let targetKey = "";
   let nextStatus = "";
   let title = "";
+  let resolvedUidForFingerprint = "";
   let label = quick.label;
   let question = "";
 
@@ -338,7 +346,7 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
     const targetPath = typeof args?.path === "string" && args.path.trim().length > 0 ? args.path.trim() : (cwd || "");
     const projId = typeof args?.id === "string" && args.id.trim().length > 0 ? args.id.trim() : (basename(targetPath) || "(未命名项目)");
     title = projId;
-    targetKey = `${projId}|${targetPath}`;
+    targetKey = `${projId}|${normalizeGatePath(targetPath)}`;
     const actionLabel = isUnreg ? "取消项目管辖" : "登记受管辖项目";
     label = `${actionLabel}：${projId}${targetPath ? `（${targetPath}）` : ""}`;
     question = `LDVH Human Gate - 是否${actionLabel}：${projId}${targetPath ? `（${targetPath}）` : ""}？`;
@@ -392,6 +400,7 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       }
       title = resolvedTitle || resolvedUid || "(未知 Intent)";
       targetKey = resolvedUid || title;
+      resolvedUidForFingerprint = resolvedUid;
       const isDone = nextStatus === "done" || nextStatus === "implemented";
       const verb = isDone ? "落实" : "废弃";
       const reasonText = clipText(args?.frontmatter_after?.disposition || args?.change_summary, 100);
@@ -447,6 +456,7 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
       }
       title = resolvedTitle || resolvedUid || "(未知 Norm)";
       targetKey = resolvedUid || title;
+      resolvedUidForFingerprint = resolvedUid;
       const reasonText = clipText(args?.frontmatter_after?.retirement_reason || args?.change_summary, 100);
       const verb = isRetire ? "退役" : "修订";
       label = `${verb} Norm：${title}${reasonText ? `（理由：${reasonText}）` : ""}`;
@@ -457,14 +467,22 @@ async function resolveHumanGateSpec(ldvhName, args, { scope, cwd, conversationId
   if (!question) {
     question = `LDVH Human Gate - 是否执行：${label}？`;
   }
+  const normProjectRoot = normalizeGatePath(projectRoot);
+  const titlePart = (
+    action === "update"
+    && (ldvhName === "ldvh_intent_write" || ldvhName === "ldvh_norm_write")
+    && resolvedUidForFingerprint
+  )
+    ? ""
+    : title;
   const fingerprint = sha256Text([
     conversationId || "default",
-    projectRoot,
+    normProjectRoot,
     ldvhName,
     action,
     targetKey,
     nextStatus,
-    title,
+    titlePart,
   ].join("|"));
 
   return {
@@ -699,18 +717,48 @@ async function readJsonLinesTail(filePath, maxBytes = TRANSCRIPT_TAIL_BYTES) {
   return lines;
 }
 
-function parseStrictAskAnswerLine(text, allowedSet) {
+const ASK_HEADER_META_RE = /^(?:Created At|Completed At|Duration|Started At|Finished At|Elapsed):\s*.+$/i;
+
+function parseStrictAskAnswerLine(text, allowedList, questionIndex = 1, { singleLineOnly = true } = {}) {
   if (typeof text !== "string") return null;
-  const meaningfulLines = text
+  const options = Array.isArray(allowedList) ? allowedList : [...allowedList];
+  const allowedSet = new Set(options);
+  const nonEmptyLines = text
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !/^(?:Created At|Completed At|Duration):/.test(line));
-  if (meaningfulLines.length !== 1) return null;
-  const match = /^A1:\s*(.+)$/.exec(meaningfulLines[0]);
-  if (!match) return null;
-  const value = match[1].trim();
-  return allowedSet.has(value) ? value : null;
+    .filter((line) => line.length > 0);
+  // 仅跳过顶部连续的宿主元数据行；遇到任意非元数据行即停止，防止命令自由输出夹带伪造 A1 行
+  let bodyStart = 0;
+  while (bodyStart < nonEmptyLines.length && ASK_HEADER_META_RE.test(nonEmptyLines[bodyStart])) {
+    bodyStart += 1;
+  }
+  const bodyLines = nonEmptyLines.slice(bodyStart);
+  if (bodyLines.length === 0) return null;
+  if (singleLineOnly && bodyLines.length !== 1) return null;
+  const targetIndex = String(questionIndex);
+  const seenKeys = new Set();
+  let matchedRaw = null;
+  for (const line of bodyLines) {
+    const match = /^A(\d+):\s*(.+)$/.exec(line);
+    if (!match) return null;
+    if (seenKeys.has(match[1])) return null;
+    seenKeys.add(match[1]);
+    if (match[1] === targetIndex) {
+      matchedRaw = match[2].trim();
+    }
+  }
+  if (matchedRaw === null) return null;
+  if (allowedSet.has(matchedRaw)) return matchedRaw;
+  const numberedMatch = /^(\d+)\.\s*(.+)$/.exec(matchedRaw);
+  if (numberedMatch) {
+    const pos = Number(numberedMatch[1]);
+    const label = numberedMatch[2].trim();
+    if (Number.isInteger(pos) && pos >= 1 && pos <= options.length && options[pos - 1] === label) {
+      return label;
+    }
+  }
+  return null;
 }
 
 function extractSubagentIdFromTranscript(events, afterStepIndex = null) {
@@ -789,13 +837,34 @@ function extractTranscriptUserReply(events, afterStepIndex = null) {
   return null;
 }
 
+function normalizeGateSlotList(list, legacySingle, timeField, now) {
+  const byFp = new Map();
+  const candidates = [];
+  if (Array.isArray(list)) candidates.push(...list);
+  if (legacySingle && typeof legacySingle === "object") candidates.push(legacySingle);
+  for (const item of candidates) {
+    if (!item || typeof item !== "object" || typeof item.fingerprint !== "string" || !item.fingerprint) continue;
+    if (Number(item.expiresAt) <= now) continue;
+    const prev = byFp.get(item.fingerprint);
+    if (!prev || Number(item[timeField] ?? 0) >= Number(prev[timeField] ?? 0)) {
+      byFp.set(item.fingerprint, item);
+    }
+  }
+  const sorted = [...byFp.values()].sort((a, b) => Number(a[timeField] ?? 0) - Number(b[timeField] ?? 0));
+  return sorted.slice(-HUMAN_GATE_MAX_SLOTS);
+}
+
+const HUMAN_GATE_CONSUMED_STEPS_MAX = 20;
+
+function normalizeConsumedStepIndices(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return [...new Set(rawList.filter((n) => typeof n === "number" && Number.isInteger(n)))].slice(-HUMAN_GATE_CONSUMED_STEPS_MAX);
+}
+
 function pruneExpiredHumanGateState(raw, now = Date.now()) {
-  const pending = raw?.pending && typeof raw.pending === "object" && Number(raw.pending.expiresAt) > now
-    ? raw.pending
-    : null;
-  const grant = raw?.grant && typeof raw.grant === "object" && Number(raw.grant.expiresAt) > now
-    ? raw.grant
-    : null;
+  const pendings = normalizeGateSlotList(raw?.pendings, raw?.pending, "at", now);
+  const grants = normalizeGateSlotList(raw?.grants, raw?.grant, "grantedAt", now);
+  const consumedStepIndices = normalizeConsumedStepIndices(raw?.consumedStepIndices);
   const lastInput = raw?.lastInput
     && typeof raw.lastInput === "object"
     && typeof raw.lastInput.hash === "string"
@@ -803,8 +872,11 @@ function pruneExpiredHumanGateState(raw, now = Date.now()) {
     ? raw.lastInput
     : null;
   return {
-    pending,
-    grant,
+    pending: pendings[pendings.length - 1] ?? null,
+    grant: grants[grants.length - 1] ?? null,
+    pendings,
+    grants,
+    consumedStepIndices,
     ...(lastInput === null ? {} : { lastInput }),
   };
 }
@@ -815,23 +887,27 @@ async function readHumanGateState(dataPath, conversationId) {
     const raw = JSON.parse(await readFile(file, "utf8"));
     return pruneExpiredHumanGateState(raw);
   } catch {
-    return { pending: null, grant: null };
+    return { pending: null, grant: null, pendings: [], grants: [], consumedStepIndices: [] };
   }
 }
 
 async function mutateHumanGateState(dataPath, conversationId, mutator) {
   const file = humanGateStateFile(dataPath, conversationId);
   return withFileLock(file, async () => {
-    let current = { pending: null, grant: null };
+    let current = { pending: null, grant: null, pendings: [], grants: [], consumedStepIndices: [] };
     try {
       current = pruneExpiredHumanGateState(JSON.parse(await readFile(file, "utf8")));
     } catch {
-      current = { pending: null, grant: null };
+      current = { pending: null, grant: null, pendings: [], grants: [], consumedStepIndices: [] };
     }
     const rawNext = await mutator(current);
-    const merged = rawNext && typeof rawNext === "object" && !Object.hasOwn(rawNext, "lastInput") && current.lastInput
-      ? { ...rawNext, lastInput: current.lastInput }
-      : rawNext;
+    const merged = rawNext && typeof rawNext === "object" ? { ...rawNext } : {};
+    if (!Object.hasOwn(merged, "lastInput") && current.lastInput) {
+      merged.lastInput = current.lastInput;
+    }
+    if (!Object.hasOwn(merged, "consumedStepIndices") && current.consumedStepIndices.length > 0) {
+      merged.consumedStepIndices = current.consumedStepIndices;
+    }
     const next = pruneExpiredHumanGateState(merged);
     await writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
     return next;
@@ -845,14 +921,20 @@ async function mutateHumanGateState(dataPath, conversationId, mutator) {
 export async function consumeHumanGateGrant(dataPath, conversationId, expectedFingerprint = null) {
   let consumed = false;
   await mutateHumanGateState(dataPath, conversationId, (st) => {
-    if (!st.grant) return st;
-    if (expectedFingerprint !== null && st.grant.fingerprint !== expectedFingerprint) {
-      return st;
+    if (st.grants.length === 0) return st;
+    if (expectedFingerprint === null) {
+      consumed = true;
+      return {
+        pendings: st.pendings,
+        grants: [],
+      };
     }
+    const remaining = st.grants.filter((g) => g.fingerprint !== expectedFingerprint);
+    if (remaining.length === st.grants.length) return st;
     consumed = true;
     return {
-      pending: st.pending,
-      grant: null,
+      pendings: st.pendings,
+      grants: remaining,
     };
   });
   return { consumed };
@@ -900,7 +982,8 @@ function latestStepIndexFromTranscript(events) {
   return maxStep;
 }
 
-function extractHumanGateAnswer(payload, events, afterStepIndex = null) {
+function extractHumanGateAnswerWithMeta(payload, events, afterStepIndex = null, consumedStepIndices = [], questionIndex = 1) {
+  const consumedSet = new Set(normalizeConsumedStepIndices(consumedStepIndices));
   const pickExact = (raw) => {
     if (Array.isArray(raw)) return raw.length === 1 && typeof raw[0] === "string" ? raw[0].trim() : null;
     return typeof raw === "string" ? raw.trim() : null;
@@ -908,25 +991,55 @@ function extractHumanGateAnswer(payload, events, afterStepIndex = null) {
   const directCandidates = [payload?.toolResult, payload?.toolResponse, payload?.output];
   for (const item of directCandidates) {
     if (typeof item === "string") {
-      const hit = parseStrictAskAnswerLine(item, HUMAN_GATE_OPTION_SET);
-      if (hit) return hit;
+      const hit = parseStrictAskAnswerLine(item, HUMAN_GATE_OPTIONS, questionIndex);
+      if (hit) return { answer: hit, stepIndex: null };
     } else if (item && typeof item === "object") {
       for (const candidate of [item.selected, item.answer, item.A1]) {
         const val = pickExact(candidate);
-        if (val && HUMAN_GATE_OPTION_SET.has(val)) return val;
+        if (val && HUMAN_GATE_OPTION_SET.has(val)) return { answer: val, stepIndex: null };
       }
       if (typeof item.content === "string") {
-        const hit = parseStrictAskAnswerLine(item.content, HUMAN_GATE_OPTION_SET);
-        if (hit) return hit;
+        const hit = parseStrictAskAnswerLine(item.content, HUMAN_GATE_OPTIONS, questionIndex);
+        if (hit) return { answer: hit, stepIndex: null };
       }
     }
   }
   for (let i = (events?.length ?? 0) - 1; i >= 0; i -= 1) {
     const ev = events[i];
     if (ev?.type !== "GENERIC" || ev?.status !== "DONE") continue;
-    if (afterStepIndex !== null && (typeof ev?.step_index !== "number" || ev.step_index <= afterStepIndex)) continue;
-    const hit = parseStrictAskAnswerLine(ev?.content, HUMAN_GATE_OPTION_SET);
-    if (hit) return hit;
+    const stepIndex = typeof ev?.step_index === "number" && Number.isInteger(ev.step_index) ? ev.step_index : null;
+    if (stepIndex !== null && consumedSet.has(stepIndex)) continue;
+    if (afterStepIndex !== null && (stepIndex === null || stepIndex <= afterStepIndex)) continue;
+    const hit = parseStrictAskAnswerLine(ev?.content, HUMAN_GATE_OPTIONS, questionIndex);
+    if (hit) return { answer: hit, stepIndex };
+  }
+  return null;
+}
+
+function matchSingleGatePending(pendings, args) {
+  if (!Array.isArray(pendings) || pendings.length === 0) return null;
+  const questions = Array.isArray(args?.questions) ? args.questions : [];
+  if (questions.length !== 1) return null;
+  const qObj = questions[0];
+  const qText = typeof qObj?.question === "string" ? qObj.question.trim() : "";
+  if (!qText) return null;
+  const opts = Array.isArray(qObj?.options) ? qObj.options : [];
+  const hasGateMarker = qText.includes("Human Gate")
+    || opts.includes(HUMAN_GATE_APPROVE_OPTION)
+    || opts.includes(HUMAN_GATE_REJECT_OPTION)
+    || isCustomHumanGateAsk(qObj);
+  const reversed = [...pendings].reverse();
+  const verifiedExact = reversed.find((p) => p.askVerified === true && p.question === qText);
+  if (verifiedExact) return verifiedExact;
+  if (hasGateMarker) {
+    const verifiedTitle = reversed.find((p) => p.askVerified === true && p.title && qText.includes(p.title));
+    if (verifiedTitle) return verifiedTitle;
+  }
+  const exactUnverified = reversed.find((p) => p.question === qText);
+  if (exactUnverified) return exactUnverified;
+  if (hasGateMarker) {
+    const titleUnverified = reversed.find((p) => p.title && qText.includes(p.title));
+    if (titleUnverified) return titleUnverified;
   }
   return null;
 }
@@ -1123,33 +1236,38 @@ export function createHookEngine(options = {}) {
       try {
         const currentGate = await readHumanGateState(dataPath, conversationId);
         const needUpdateLastInput = currentGate.lastInput?.hash !== rawInputHash;
-        const needMarkReply = Boolean(
-          currentGate.pending
-          && currentGate.pending.originInputHash !== rawInputHash
-          && currentGate.pending.humanRepliedInChat !== true,
-        );
+        const needMarkReply = currentGate.pendings.length === 1
+          && currentGate.pendings[0].originInputHash !== rawInputHash
+          && currentGate.pendings[0].askVerified !== true
+          && currentGate.pendings[0].humanRepliedInChat !== true;
         if (needUpdateLastInput || needMarkReply) {
           const now = Date.now();
           await mutateHumanGateState(dataPath, conversationId, (st) => {
             const nextLastInput = { hash: rawInputHash, at: now, expiresAt: now + HUMAN_GATE_TTL_MS };
-            if (st.pending && st.pending.originInputHash !== rawInputHash) {
+            const hasOtherPending = st.pendings.some((p) => p.originInputHash !== rawInputHash);
+            if (hasOtherPending) {
               if (isExplicitChatRejection(trimmedInput)) {
-                return { pending: null, grant: null, lastInput: nextLastInput };
+                // 仅清空挂起确认项，避免误删其他已获批但尚未消费的 grants
+                return { pendings: [], grants: st.grants, lastInput: nextLastInput };
               }
-              return {
-                pending: {
-                  ...st.pending,
-                  humanRepliedInChat: true,
-                  repliedAt: now,
-                  replyInputHash: rawInputHash,
-                },
-                grant: st.grant,
-                lastInput: nextLastInput,
-              };
+              // 多槽并存时禁止广播 humanRepliedInChat，防止用户针对甲的回复误批准乙
+              if (st.pendings.length === 1 && st.pendings[0].askVerified !== true) {
+                const only = st.pendings[0];
+                return {
+                  pendings: [{
+                    ...only,
+                    humanRepliedInChat: true,
+                    repliedAt: now,
+                    replyInputHash: rawInputHash,
+                  }],
+                  grants: st.grants,
+                  lastInput: nextLastInput,
+                };
+              }
             }
             return {
-              pending: st.pending,
-              grant: st.grant,
+              pendings: st.pendings,
+              grants: st.grants,
               lastInput: nextLastInput,
             };
           });
@@ -1683,7 +1801,8 @@ export function createHookEngine(options = {}) {
       const gate = await resolveHumanGateSpec(ldvhName, toolArgs, { scope, cwd, conversationId, dataPath });
       if (gate.gated) {
         const currentGateState = await readHumanGateState(dataPath, conversationId);
-        if (currentGateState.grant && currentGateState.grant.fingerprint === gate.fingerprint) {
+        const matchedGrant = currentGateState.grants.find((g) => g.fingerprint === gate.fingerprint) ?? null;
+        if (matchedGrant) {
           trustedCtx.humanApprovedViaHook = true;
           trustedCtx.humanGateFingerprint = gate.fingerprint;
           return {
@@ -1691,42 +1810,72 @@ export function createHookEngine(options = {}) {
             overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
           };
         }
+        const matchedPending = currentGateState.pendings.find((p) => p.fingerprint === gate.fingerprint) ?? null;
         if (
-          currentGateState.pending
-          && currentGateState.pending.fingerprint === gate.fingerprint
-          && currentGateState.pending.askVerified === true
+          matchedPending
+          && matchedPending.askVerified === true
           && transcriptPath
         ) {
-          const events = await readJsonLinesTail(transcriptPath);
-          const transcriptAnswer = extractHumanGateAnswer(
+          let events = await readJsonLinesTail(transcriptPath);
+          let answerMeta = extractHumanGateAnswerWithMeta(
             {},
             events,
-            currentGateState.pending.afterStepIndex ?? null,
+            matchedPending.afterStepIndex ?? null,
+            currentGateState.consumedStepIndices,
           );
-          if (transcriptAnswer === HUMAN_GATE_APPROVE_OPTION) {
-            const now = Date.now();
-            await mutateHumanGateState(dataPath, conversationId, () => ({
-              pending: null,
-              grant: {
-                fingerprint: gate.fingerprint,
-                ldvhName: gate.ldvhName,
-                action: gate.action,
-                title: gate.title,
-                grantedAt: now,
-                expiresAt: now + HUMAN_GATE_TTL_MS,
-              },
-            }));
-            trustedCtx.humanApprovedViaHook = true;
-            trustedCtx.humanGateFingerprint = gate.fingerprint;
-            return {
-              decision: "allow",
-              overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
-            };
+          if (!answerMeta) {
+            await new Promise((r) => setTimeout(r, 80));
+            events = await readJsonLinesTail(transcriptPath);
+            answerMeta = extractHumanGateAnswerWithMeta(
+              {},
+              events,
+              matchedPending.afterStepIndex ?? null,
+              currentGateState.consumedStepIndices,
+            );
           }
-          if (transcriptAnswer === HUMAN_GATE_REJECT_OPTION) {
-            await mutateHumanGateState(dataPath, conversationId, () => ({
-              pending: null,
-              grant: null,
+          if (answerMeta?.answer === HUMAN_GATE_APPROVE_OPTION) {
+            const now = Date.now();
+            const consumedStep = answerMeta.stepIndex;
+            let grantedInLock = false;
+            await mutateHumanGateState(dataPath, conversationId, (st) => {
+              if (!st.pendings.some((p) => p.fingerprint === gate.fingerprint)) return st;
+              if (consumedStep !== null && st.consumedStepIndices.includes(consumedStep)) return st;
+              grantedInLock = true;
+              return {
+                pendings: st.pendings.filter((p) => p.fingerprint !== gate.fingerprint),
+                grants: [
+                  ...st.grants.filter((g) => g.fingerprint !== gate.fingerprint),
+                  {
+                    fingerprint: gate.fingerprint,
+                    ldvhName: gate.ldvhName,
+                    action: gate.action,
+                    title: gate.title,
+                    grantedAt: now,
+                    expiresAt: now + HUMAN_GATE_TTL_MS,
+                  },
+                ],
+                consumedStepIndices: consumedStep !== null
+                  ? [...st.consumedStepIndices, consumedStep]
+                  : st.consumedStepIndices,
+              };
+            });
+            if (grantedInLock) {
+              trustedCtx.humanApprovedViaHook = true;
+              trustedCtx.humanGateFingerprint = gate.fingerprint;
+              return {
+                decision: "allow",
+                overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
+              };
+            }
+          }
+          if (answerMeta?.answer === HUMAN_GATE_REJECT_OPTION) {
+            const consumedStep = answerMeta.stepIndex;
+            await mutateHumanGateState(dataPath, conversationId, (st) => ({
+              pendings: st.pendings.filter((p) => p.fingerprint !== gate.fingerprint),
+              grants: st.grants.filter((g) => g.fingerprint !== gate.fingerprint),
+              consumedStepIndices: consumedStep !== null
+                ? [...st.consumedStepIndices, consumedStep]
+                : st.consumedStepIndices,
             }));
             return {
               decision: "deny",
@@ -1735,23 +1884,23 @@ export function createHookEngine(options = {}) {
             };
           }
         }
-        if (
-          !isSubagent
+        const canUseTextFallback = !isSubagent
           && toolArgs.human_confirmed === true
-          && currentGateState.pending
-          && currentGateState.pending.fingerprint === gate.fingerprint
-        ) {
+          && matchedPending
+          && matchedPending.askVerified !== true
+          && currentGateState.pendings.length === 1;
+        if (canUseTextFallback) {
           let transcriptReply = null;
           if (transcriptPath) {
             const eventsForReply = await readJsonLinesTail(transcriptPath);
             transcriptReply = extractTranscriptUserReply(
               eventsForReply,
-              currentGateState.pending.afterStepIndex ?? null,
+              matchedPending.afterStepIndex ?? null,
             );
             if (transcriptReply === "rejected") {
-              await mutateHumanGateState(dataPath, conversationId, () => ({
-                pending: null,
-                grant: null,
+              await mutateHumanGateState(dataPath, conversationId, (st) => ({
+                pendings: st.pendings.filter((p) => p.fingerprint !== gate.fingerprint),
+                grants: st.grants.filter((g) => g.fingerprint !== gate.fingerprint),
               }));
               return {
                 decision: "deny",
@@ -1760,53 +1909,51 @@ export function createHookEngine(options = {}) {
               };
             }
           }
-          const pendingEntry = currentGateState.pending;
-          const textFallbackApproved = pendingEntry.humanRepliedInChat === true
+          const textFallbackApproved = matchedPending.humanRepliedInChat === true
             || transcriptReply === "replied"
-            || (pendingEntry.channelMode === "text_fallback" && !pendingEntry.originInputHash);
+            || (matchedPending.channelMode === "text_fallback" && !matchedPending.originInputHash);
           if (textFallbackApproved) {
             const now = Date.now();
-            await mutateHumanGateState(dataPath, conversationId, () => ({
-              pending: null,
-              grant: {
-                fingerprint: gate.fingerprint,
-                ldvhName: gate.ldvhName,
-                action: gate.action,
-                title: gate.title,
-                channel: "chat_text_fallback",
-                grantedAt: now,
-                expiresAt: now + HUMAN_GATE_TTL_MS,
-              },
-            }));
-            trustedCtx.humanApprovedViaHook = true;
-            trustedCtx.humanGateFingerprint = gate.fingerprint;
-            return {
-              decision: "allow",
-              overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
-            };
+            let grantedInLock = false;
+            await mutateHumanGateState(dataPath, conversationId, (st) => {
+              if (!st.pendings.some((p) => p.fingerprint === gate.fingerprint)) return st;
+              grantedInLock = true;
+              return {
+                pendings: st.pendings.filter((p) => p.fingerprint !== gate.fingerprint),
+                grants: [
+                  ...st.grants.filter((g) => g.fingerprint !== gate.fingerprint),
+                  {
+                    fingerprint: gate.fingerprint,
+                    ldvhName: gate.ldvhName,
+                    action: gate.action,
+                    title: gate.title,
+                    channel: "chat_text_fallback",
+                    grantedAt: now,
+                    expiresAt: now + HUMAN_GATE_TTL_MS,
+                  },
+                ],
+              };
+            });
+            if (grantedInLock) {
+              trustedCtx.humanApprovedViaHook = true;
+              trustedCtx.humanGateFingerprint = gate.fingerprint;
+              return {
+                decision: "allow",
+                overwrite: buildOverwriteWithContext(unwrapped, args, trustedCtx),
+              };
+            }
           }
         }
-        const samePending = Boolean(
-          currentGateState.pending && currentGateState.pending.fingerprint === gate.fingerprint,
-        );
-        const reuseVerifiedPending = samePending && currentGateState.pending.askVerified === true;
+        const reuseVerifiedPending = Boolean(matchedPending && matchedPending.askVerified === true);
         const events = !reuseVerifiedPending && transcriptPath
           ? await readJsonLinesTail(transcriptPath)
           : [];
-        const afterStepIndex = samePending
-          ? (currentGateState.pending.afterStepIndex ?? null)
-          : (transcriptPath ? latestStepIndexFromTranscript(events) : null);
-        const originInputHash = samePending
-          ? (currentGateState.pending.originInputHash ?? null)
-          : (currentGateState.lastInput?.hash ?? null);
-        const channelMode = samePending
-          ? (currentGateState.pending.channelMode ?? (transcriptPath ? "dialog" : "text_fallback"))
-          : (transcriptPath ? "dialog" : "text_fallback");
-        const askFailed = samePending && currentGateState.pending.askFailed === true;
-        const humanRepliedInChat = samePending && currentGateState.pending.humanRepliedInChat === true;
+        const fallbackAfterStepIndex = transcriptPath ? latestStepIndexFromTranscript(events) : null;
+        const askFailed = Boolean(matchedPending && matchedPending.askFailed === true);
         const now = Date.now();
-        await mutateHumanGateState(dataPath, conversationId, () => ({
-          pending: {
+        await mutateHumanGateState(dataPath, conversationId, (st) => {
+          const existing = st.pendings.find((p) => p.fingerprint === gate.fingerprint) ?? null;
+          const nextPending = {
             fingerprint: gate.fingerprint,
             ldvhName: gate.ldvhName,
             action: gate.action,
@@ -1814,27 +1961,44 @@ export function createHookEngine(options = {}) {
             label: gate.label,
             question: gate.question,
             options: gate.options,
-            afterStepIndex,
-            originInputHash,
-            channelMode,
-            askFailed,
-            humanRepliedInChat,
-            ...(samePending && currentGateState.pending.repliedAt
-              ? { repliedAt: currentGateState.pending.repliedAt }
-              : {}),
-            ...(samePending && currentGateState.pending.replyInputHash
-              ? { replyInputHash: currentGateState.pending.replyInputHash }
-              : {}),
-            askVerified: reuseVerifiedPending === true,
-            ...(reuseVerifiedPending && currentGateState.pending.askVerifiedAt
-              ? { askVerifiedAt: currentGateState.pending.askVerifiedAt }
-              : {}),
+            afterStepIndex: existing ? (existing.afterStepIndex ?? null) : fallbackAfterStepIndex,
+            originInputHash: existing ? (existing.originInputHash ?? null) : (st.lastInput?.hash ?? null),
+            channelMode: existing
+              ? (existing.channelMode ?? (transcriptPath ? "dialog" : "text_fallback"))
+              : (transcriptPath ? "dialog" : "text_fallback"),
+            askFailed: existing ? (existing.askFailed === true) : askFailed,
+            humanRepliedInChat: existing ? (existing.humanRepliedInChat === true) : false,
+            ...(existing?.repliedAt ? { repliedAt: existing.repliedAt } : {}),
+            ...(existing?.replyInputHash ? { replyInputHash: existing.replyInputHash } : {}),
+            askVerified: existing ? (existing.askVerified === true) : false,
+            ...(existing?.askVerifiedAt ? { askVerifiedAt: existing.askVerifiedAt } : {}),
             at: now,
             expiresAt: now + HUMAN_GATE_TTL_MS,
-          },
-          grant: null,
-        }));
+          };
+          return {
+            pendings: [
+              ...st.pendings.filter((p) => p.fingerprint !== gate.fingerprint),
+              nextPending,
+            ],
+            grants: st.grants,
+          };
+        });
         const inTextFallbackMode = !transcriptPath || askFailed === true;
+        let diagnosticHint = "";
+        if (matchedPending?.askVerified === true && transcriptPath) {
+          diagnosticHint = "诊断线索：此前 ask_question 弹窗已通过校验，但尚未在回执中解析到有效的「确认执行」选项（可能回执格式异常、含非标准文本或用户尚未完成点击）。";
+        } else if (!isSubagent && toolArgs.human_confirmed === true && matchedPending && currentGateState.pendings.length > 1) {
+          diagnosticHint = "诊断线索：当前存在多个待确认项，为防误授权，文字确认降级仅支持单槽模式，请逐项通过单题 ask_question 确认。";
+        } else if (!matchedPending && (currentGateState.pendings.length > 0 || currentGateState.grants.length > 0)) {
+          const otherTitles = [...new Set(
+            [...currentGateState.grants, ...currentGateState.pendings]
+              .map((item) => item?.title)
+              .filter((t) => typeof t === "string" && t.trim().length > 0),
+          )].slice(-2);
+          if (otherTitles.length > 0) {
+            diagnosticHint = `诊断线索：当前会话存在其他待确认/已授权对象（${otherTitles.join("、")}），但与本次目标或目标状态指纹不匹配。`;
+          }
+        }
         return {
           decision: "deny",
           _humanGateEvent: true,
@@ -1843,6 +2007,7 @@ export function createHookEngine(options = {}) {
               ? "LDVH Human Gate：当前会话已进入无弹窗文字确认模式，请先在正文向 Human 呈报完整依据。"
               : "LDVH Human Gate：该操作需先向 Human 呈报依据并通过 ask_question 取得确认。",
             `待确认对象与动作：${gate.label}`,
+            ...(diagnosticHint ? [diagnosticHint] : []),
             `请先在正文向 Human 呈报完整依据，再原样使用以下参数调用 ask_question（必须保留对象标题且仅提供 2 个选项）：`,
             `- questions: ${JSON.stringify([{ question: gate.question, options: gate.options }])}`,
             `取得「${HUMAN_GATE_APPROVE_OPTION}」后直接重试本次工具调用，Hook 将自动放行；若写入因校验失败被拒，修正参数后直接重试即可，无需重复请示（写入成功后授权自动失效）。`,
@@ -1876,36 +2041,74 @@ export function createHookEngine(options = {}) {
             return { decision: "deny", reason: PITFALL_CREATE_ASK_DENIAL_REASON };
           }
         }
-        if (gateState.pending && questions.length === 1) {
-          const q = questions[0];
-          const opts = Array.isArray(q.options) ? q.options : [];
-          const looksLikeHumanGate = q.question.includes("Human Gate")
-            || opts.includes(HUMAN_GATE_APPROVE_OPTION)
-            || opts.includes(HUMAN_GATE_REJECT_OPTION)
-            || isCustomHumanGateAsk(q);
-          if (looksLikeHumanGate) {
-            if (gateState.pending.title && !q.question.includes(gateState.pending.title)) {
+        if (gateState.pendings.length > 0) {
+          const isGateQuestion = (qObj) => {
+            const qOpts = Array.isArray(qObj?.options) ? qObj.options : [];
+            return qObj.question.includes("Human Gate")
+              || qOpts.includes(HUMAN_GATE_APPROVE_OPTION)
+              || qOpts.includes(HUMAN_GATE_REJECT_OPTION)
+              || isCustomHumanGateAsk(qObj);
+          };
+          const gateQuestions = questions.filter(isGateQuestion);
+          if (questions.length > 1 && gateQuestions.length > 0) {
+            const targetHint = gateState.pendings.find((p) => (
+              gateQuestions.some((gq) => gq.question === p.question || (p.title && gq.question.includes(p.title)))
+            )) ?? gateState.pending;
+            return {
+              decision: "deny",
+              reason: `LDVH Human Gate 提问守卫：高风险人工门禁必须单题独立调用 ask_question（questions 仅允许 1 题，禁止与其它问题或多个门禁合并弹窗）。请单独调用 ask_question 确认：${targetHint.question}`,
+            };
+          }
+          if (questions.length === 1 && gateQuestions.length === 1) {
+            const q = questions[0];
+            const opts = Array.isArray(q.options) ? q.options : [];
+            const reversedPendings = [...gateState.pendings].reverse();
+            const matched = reversedPendings.find((p) => p.question === q.question)
+              ?? reversedPendings.find((p) => p.title && q.question.includes(p.title))
+              ?? null;
+            if (!matched) {
+              const titles = gateState.pendings.map((p) => p.title).filter(Boolean);
               return {
                 decision: "deny",
-                reason: `LDVH Human Gate 提问守卫：question 必须包含待确认对象标题「${gateState.pending.title}」（建议原样使用：${gateState.pending.question}）`,
+                reason: `LDVH Human Gate 提问守卫：question 必须包含待确认对象标题「${titles.join(" / ") || gateState.pending.title}」（建议原样使用：${gateState.pending.question}）`,
               };
             }
             if (opts.length !== 2 || opts[0] !== HUMAN_GATE_APPROVE_OPTION || opts[1] !== HUMAN_GATE_REJECT_OPTION) {
               return {
                 decision: "deny",
-                reason: `LDVH Human Gate 提问守卫：options 必须恰好为 ${JSON.stringify(HUMAN_GATE_OPTIONS)}（仅 2 项，建议原样使用：${gateState.pending.question}）`,
+                reason: `LDVH Human Gate 提问守卫：options 必须恰好为 ${JSON.stringify(HUMAN_GATE_OPTIONS)}（仅 2 项，建议原样使用：${matched.question}）`,
               };
             }
-            await mutateHumanGateState(dataPath, conversationId, (st) => ({
-              pending: st.pending ? {
-                ...st.pending,
+            const verifiedNow = Date.now();
+            const currentTranscriptStep = transcriptPath
+              ? latestStepIndexFromTranscript(await readJsonLinesTail(transcriptPath))
+              : null;
+            await mutateHumanGateState(dataPath, conversationId, (st) => {
+              const target = st.pendings.find((p) => p.fingerprint === matched.fingerprint);
+              if (!target) return st;
+              const maxAt = st.pendings.reduce((acc, p) => Math.max(acc, Number(p.at ?? 0)), 0);
+              const refreshedAfterStep = currentTranscriptStep !== null
+                ? (target.afterStepIndex !== null && target.afterStepIndex !== undefined
+                  ? Math.max(Number(target.afterStepIndex), currentTranscriptStep)
+                  : currentTranscriptStep)
+                : (target.afterStepIndex ?? null);
+              const updatedTarget = {
+                ...target,
                 askVerified: true,
-                askVerifiedAt: Date.now(),
-              } : null,
-              grant: st.grant,
-            }));
+                askVerifiedAt: verifiedNow,
+                afterStepIndex: refreshedAfterStep,
+                at: Math.max(verifiedNow, maxAt + 1),
+              };
+              return {
+                pendings: [
+                  ...st.pendings.filter((p) => p.fingerprint !== matched.fingerprint),
+                  updatedTarget,
+                ],
+                grants: st.grants,
+              };
+            });
           }
-        } else if (!gateState.pending) {
+        } else {
           for (const q of questions) {
             if (isCustomHumanGateAsk(q)) {
               return {
@@ -2044,14 +2247,15 @@ export function createHookEngine(options = {}) {
       entry.errorSignals += 1;
       if (rawName === "ask_question") {
         await mutateHumanGateState(dataPath, conversationId, (st) => {
-          if (!st.pending) return st;
+          const target = matchSingleGatePending(st.pendings, args);
+          if (!target) return st;
           return {
-            pending: {
-              ...st.pending,
-              channelMode: "text_fallback",
-              askFailed: true,
-            },
-            grant: st.grant,
+            pendings: st.pendings.map((p) => (
+              p.fingerprint === target.fingerprint
+                ? { ...p, channelMode: "text_fallback", askFailed: true }
+                : p
+            )),
+            grants: st.grants,
           };
         }).catch(() => {});
       }
@@ -2184,29 +2388,59 @@ export function createHookEngine(options = {}) {
 
     if (rawName === "ask_question") {
       const gateState = await readHumanGateState(dataPath, conversationId);
-      if (gateState.pending) {
+      const targetPending = matchSingleGatePending(gateState.pendings, args);
+      if (targetPending) {
         let events = transcriptPath ? await readJsonLinesTail(transcriptPath) : [];
-        let gateAnswer = extractHumanGateAnswer(payload, events, gateState.pending.afterStepIndex ?? null);
-        if (!gateAnswer && transcriptPath) {
+        let answerMeta = extractHumanGateAnswerWithMeta(
+          payload,
+          events,
+          targetPending.afterStepIndex ?? null,
+          gateState.consumedStepIndices,
+        );
+        if (!answerMeta && transcriptPath) {
           await new Promise((r) => setTimeout(r, 80));
           events = await readJsonLinesTail(transcriptPath);
-          gateAnswer = extractHumanGateAnswer(payload, events, gateState.pending.afterStepIndex ?? null);
+          answerMeta = extractHumanGateAnswerWithMeta(
+            payload,
+            events,
+            targetPending.afterStepIndex ?? null,
+            gateState.consumedStepIndices,
+          );
         }
-        if (gateAnswer === HUMAN_GATE_APPROVE_OPTION) {
+        if (answerMeta?.answer === HUMAN_GATE_APPROVE_OPTION) {
           const now = Date.now();
+          const consumedStep = answerMeta.stepIndex;
+          await mutateHumanGateState(dataPath, conversationId, (st) => {
+            const currentTarget = st.pendings.find((p) => p.fingerprint === targetPending.fingerprint);
+            if (!currentTarget) return st;
+            if (consumedStep !== null && st.consumedStepIndices.includes(consumedStep)) return st;
+            return {
+              pendings: st.pendings.filter((p) => p.fingerprint !== targetPending.fingerprint),
+              grants: [
+                ...st.grants.filter((g) => g.fingerprint !== targetPending.fingerprint),
+                {
+                  fingerprint: currentTarget.fingerprint,
+                  ldvhName: currentTarget.ldvhName,
+                  action: currentTarget.action,
+                  title: currentTarget.title,
+                  grantedAt: now,
+                  expiresAt: now + HUMAN_GATE_TTL_MS,
+                },
+              ],
+              consumedStepIndices: consumedStep !== null
+                ? [...st.consumedStepIndices, consumedStep]
+                : st.consumedStepIndices,
+            };
+          });
+        } else if (answerMeta?.answer === HUMAN_GATE_REJECT_OPTION) {
+          const consumedStep = answerMeta.stepIndex;
           await mutateHumanGateState(dataPath, conversationId, (st) => ({
-            pending: null,
-            grant: st.pending ? {
-              fingerprint: st.pending.fingerprint,
-              ldvhName: st.pending.ldvhName,
-              action: st.pending.action,
-              title: st.pending.title,
-              grantedAt: now,
-              expiresAt: now + HUMAN_GATE_TTL_MS,
-            } : null,
+            pendings: st.pendings.filter((p) => p.fingerprint !== targetPending.fingerprint),
+            grants: st.grants.filter((g) => g.fingerprint !== targetPending.fingerprint),
+            consumedStepIndices: consumedStep !== null
+              ? [...st.consumedStepIndices, consumedStep]
+              : st.consumedStepIndices,
           }));
-        } else if (gateAnswer === HUMAN_GATE_REJECT_OPTION) {
-          await mutateHumanGateState(dataPath, conversationId, () => ({ pending: null, grant: null }));
         }
       }
       return {};

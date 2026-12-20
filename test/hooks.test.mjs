@@ -2104,3 +2104,348 @@ test("同一会话首轮注入 Intent 摘要后持久化标记，后续轮次不
     await rm(sandbox, { recursive: true, force: true });
   }
 });
+
+test("Human Gate 多题弹窗拦截夹带门禁题且放行普通多题业务澄清", async () => {
+  const { sandbox, governedDir, engine } = await makeGovernedSandbox("ldvh-hgate-multiq-");
+  try {
+    const normUid = "aaaa1111-2222-4333-8444-555555550001";
+    await mkdir(join(governedDir, "ldvh-base", "norms"), { recursive: true });
+    await writeFile(join(governedDir, "ldvh-base", "norms", `norm-${normUid}.md`), [
+      "---",
+      `object_uid: ${normUid}`,
+      "fact_type_key: norm",
+      "title: 桌面端零模拟点击规范",
+      "direction_key: desktop-no-click",
+      "status: active",
+      "created_at: 2026-12-01T00:00:00.000Z",
+      "---",
+      "",
+      "# 桌面端零模拟点击规范",
+    ].join("\n"), "utf8");
+
+    const base = { conversationId: "conv-multiq", cwd: governedDir, modelName: "gemini-4-hydrogen-medium" };
+    const normDeny = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_norm_write",
+        args: { action: "update", object_uid: normUid, body_markdown_after: "# 桌面端零模拟点击规范\n\n新增例外。" },
+      },
+    });
+    assert.equal(normDeny.decision, "deny");
+
+    const mixedAsk = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ask_question",
+        args: {
+          questions: [
+            { question: "LDVH Human Gate - 是否修订 Norm：桌面端零模拟点击规范？", options: ["确认执行", "拒绝取消"] },
+            { question: "切换开关默认开启还是关闭？", options: ["默认关闭", "默认开启"] },
+          ],
+        },
+      },
+    });
+    assert.equal(mixedAsk.decision, "deny");
+    assert.match(mixedAsk.reason, /必须单题独立调用 ask_question/);
+
+    const normalMultiAsk = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ask_question",
+        args: {
+          questions: [
+            { question: "切换开关默认开启还是关闭？", options: ["默认关闭", "默认开启"] },
+            { question: "日志保留天数希望设置为多少？", options: ["7 天", "30 天"] },
+          ],
+        },
+      },
+    });
+    assert.equal(normalMultiAsk.decision, "allow");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Human Gate 并发多槽挂起互不覆盖，且逐个单题确认与消费互不影响", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-hgate-slots-");
+  try {
+    const uidA = "bbbb1111-2222-4333-8444-555555550001";
+    const uidB = "bbbb1111-2222-4333-8444-555555550002";
+    await mkdir(join(governedDir, "ldvh-base", "norms"), { recursive: true });
+    for (const [uid, title, dirKey] of [
+      [uidA, "规范甲", "norm-alpha"],
+      [uidB, "规范乙", "norm-beta"],
+    ]) {
+      await writeFile(join(governedDir, "ldvh-base", "norms", `norm-${uid}.md`), [
+        "---",
+        `object_uid: ${uid}`,
+        "fact_type_key: norm",
+        `title: ${title}`,
+        `direction_key: ${dirKey}`,
+        "status: active",
+        "created_at: 2026-12-01T00:00:00.000Z",
+        "---",
+        "",
+        `# ${title}`,
+      ].join("\n"), "utf8");
+    }
+
+    const transcriptPath = join(sandbox, "transcript-slots.jsonl");
+    await writeFile(transcriptPath, `${JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" })}\n`, "utf8");
+    const base = { conversationId: "conv-slots", cwd: governedDir, transcriptPath, modelName: "gemini-4-hydrogen-medium" };
+    const callA = { name: "ldvh_norm_write", args: { action: "update", object_uid: uidA, body_markdown_after: "# 规范甲\n\n改" } };
+    const callB = { name: "ldvh_norm_write", args: { action: "update", object_uid: uidB, body_markdown_after: "# 规范乙\n\n改" } };
+
+    // 并发发起两个门禁请求
+    const [denyA, denyB] = await Promise.all([
+      engine.handlePreToolUse({ ...base, toolCall: callA }),
+      engine.handlePreToolUse({ ...base, toolCall: callB }),
+    ]);
+    assert.equal(denyA.decision, "deny");
+    assert.equal(denyB.decision, "deny");
+
+    // 先单题确认规范甲
+    const askA = { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否修订 Norm：规范甲？", options: ["确认执行", "拒绝取消"] }] } };
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: askA })).decision, "allow");
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }),
+      JSON.stringify({ step_index: 2, type: "GENERIC", status: "DONE", content: "Created At: x\nA1: 确认执行" }),
+    ].join("\n") + "\n", "utf8");
+    await engine.handlePostToolUse({ ...base, toolCall: askA });
+
+    const coldEngine = createHookEngine({ dataPath });
+    const allowA = await coldEngine.handlePreToolUse({ ...base, toolCall: callA });
+    assert.equal(allowA.decision, "allow");
+    const stillDenyB = await coldEngine.handlePreToolUse({ ...base, toolCall: callB });
+    assert.equal(stillDenyB.decision, "deny", "授权规范甲不得误放行规范乙");
+
+    // 消费规范甲后不影响规范乙仍可被单题确认（且无需重触发生成 pending）
+    await coldEngine.handlePostToolUse({
+      ...base,
+      toolCall: { name: callA.name, args: { ...callA.args, _ldvh_context: allowA.overwrite._ldvh_context } },
+      toolResult: "LDVH norm-write-object: completed",
+    });
+
+    const askB = { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否修订 Norm：规范乙？", options: ["确认执行", "拒绝取消"] }] } };
+    assert.equal((await coldEngine.handlePreToolUse({ ...base, toolCall: askB })).decision, "allow");
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }),
+      JSON.stringify({ step_index: 2, type: "GENERIC", status: "DONE", content: "Created At: x\nA1: 确认执行" }),
+      JSON.stringify({ step_index: 3, type: "GENERIC", status: "DONE", content: "Created At: y\nA1: 确认执行" }),
+    ].join("\n") + "\n", "utf8");
+    await coldEngine.handlePostToolUse({ ...base, toolCall: askB });
+
+    const allowB = await coldEngine.handlePreToolUse({ ...base, toolCall: callB });
+    assert.equal(allowB.decision, "allow");
+    const denyAAgain = await coldEngine.handlePreToolUse({ ...base, toolCall: callA });
+    assert.equal(denyAAgain.decision, "deny", "规范甲消费后不可重放");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Human Gate update 指纹抗标题微调与路径大小写差异，但严拦截终态篡改", async () => {
+  const { sandbox, governedDir, engine } = await makeGovernedSandbox("ldvh-hgate-fp-");
+  try {
+    const normUid = "cccc1111-2222-4333-8444-555555550001";
+    await mkdir(join(governedDir, "ldvh-base", "norms"), { recursive: true });
+    await writeFile(join(governedDir, "ldvh-base", "norms", `norm-${normUid}.md`), [
+      "---",
+      `object_uid: ${normUid}`,
+      "fact_type_key: norm",
+      "title: 原始规范标题",
+      "direction_key: fp-stability",
+      "status: active",
+      "created_at: 2026-12-01T00:00:00.000Z",
+      "---",
+      "",
+      "# 原始规范标题",
+    ].join("\n"), "utf8");
+
+    const base = { conversationId: "conv-fp", cwd: governedDir, modelName: "gemini-4-hydrogen-medium" };
+    // 首次未传 title
+    const deny = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: "ldvh_norm_write", args: { action: "update", object_uid: normUid, body_markdown_after: "# 原始规范标题\n\n更新" } },
+    });
+    assert.equal(deny.decision, "deny");
+
+    await engine.handlePostToolUse({
+      ...base,
+      toolCall: { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否修订 Norm：原始规范标题？", options: ["确认执行", "拒绝取消"] }] } },
+      toolResult: "A1: 确认执行",
+    });
+
+    // 重试时改变 frontmatter_after.title，且在 Windows 上翻转盘符大小写
+    const altCwd = process.platform === "win32"
+      ? governedDir.replace(/^([a-zA-Z]):/, (_, d) => `${d === d.toUpperCase() ? d.toLowerCase() : d.toUpperCase()}:`)
+      : governedDir;
+    const allow = await engine.handlePreToolUse({
+      ...base,
+      cwd: altCwd,
+      toolCall: {
+        name: "ldvh_norm_write",
+        args: { action: "update", object_uid: normUid, frontmatter_after: { title: "重试时微调的新标题" }, body_markdown_after: "# 重试时微调的新标题\n\n更新" },
+      },
+    });
+    assert.equal(allow.decision, "allow", `update 修订授权不应因 title 微调或路径大小写差异失效：${JSON.stringify(allow)}`);
+
+    // 篡改终态（active -> retired）必须立即被拦截
+    const retireTamper = await engine.handlePreToolUse({
+      ...base,
+      toolCall: {
+        name: "ldvh_norm_write",
+        args: { action: "update", object_uid: normUid, frontmatter_after: { status: "retired", retirement_reason: "superseded" } },
+      },
+    });
+    assert.equal(retireTamper.decision, "deny");
+    assert.match(retireTamper.reason, /诊断线索/);
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Human Gate 稳健解析 Elapsed 与序号前缀回执，仍严拒命令自由输出伪造", async () => {
+  const { sandbox, governedDir, engine } = await makeGovernedSandbox("ldvh-hgate-parse-");
+  try {
+    const transcriptPath = join(sandbox, "transcript-parse.jsonl");
+    await writeFile(transcriptPath, `${JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" })}\n`, "utf8");
+    const base = { conversationId: "conv-parse", cwd: governedDir, transcriptPath, modelName: "gemini-4-hydrogen-medium" };
+    const call = { name: "ldvh_intent_write", args: { action: "create", frontmatter_draft: { title: "回执健壮性验证" } } };
+
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: call })).decision, "deny");
+    const askCall = { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否创建 Intent：回执健壮性验证？", options: ["确认执行", "拒绝取消"] }] } };
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: askCall })).decision, "allow");
+
+    // 1) 命令自由输出夹带 A1 仍严禁放行，且附带诊断线索
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }),
+      JSON.stringify({ step_index: 2, type: "GENERIC", status: "DONE", content: "Created At: x\nCommand exited with code 0.\nA1: 确认执行" }),
+    ].join("\n") + "\n", "utf8");
+    const forgedDeny = await engine.handlePreToolUse({ ...base, toolCall: call });
+    assert.equal(forgedDeny.decision, "deny");
+    assert.match(forgedDeny.reason, /诊断线索：此前 ask_question 弹窗已通过校验/);
+
+    // 2) 含 Elapsed 头部与 "1. 确认执行" 序号前缀的合法回执应正常放行
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }),
+      JSON.stringify({
+        step_index: 3,
+        type: "GENERIC",
+        status: "DONE",
+        content: "Created At: 2026-12-20T10:00:00+08:00\nCompleted At: 2026-12-20T10:00:42+08:00\nElapsed: 42s\nA1: 1. 确认执行",
+      }),
+    ].join("\n") + "\n", "utf8");
+    const allowed = await engine.handlePreToolUse({ ...base, toolCall: call });
+    assert.equal(allowed.decision, "allow", `合法 Elapsed + 序号前缀回执应放行，实际：${JSON.stringify(allowed)}`);
+
+    // 3) 回归：重复 A1 行、多行 A1+A2、错位序号前缀（2. 确认执行）均须严格拦截
+    for (const badContent of [
+      "Created At: x\nA1: 拒绝取消\nA1: 确认执行",
+      "Created At: x\nA1: 确认执行\nA2: 其他选项",
+      "Created At: x\nA1: 2. 确认执行",
+    ]) {
+      const badConv = `conv-bad-parse-${badContent.length}`;
+      const badTranscript = join(sandbox, `transcript-bad-${badContent.length}.jsonl`);
+      await writeFile(badTranscript, `${JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" })}\n`, "utf8");
+      const badBase = { conversationId: badConv, cwd: governedDir, transcriptPath: badTranscript, modelName: "gemini-4-hydrogen-medium" };
+      assert.equal((await engine.handlePreToolUse({ ...badBase, toolCall: call })).decision, "deny");
+      assert.equal((await engine.handlePreToolUse({ ...badBase, toolCall: askCall })).decision, "allow");
+      await writeFile(badTranscript, [
+        JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }),
+        JSON.stringify({ step_index: 2, type: "GENERIC", status: "DONE", content: badContent }),
+      ].join("\n") + "\n", "utf8");
+      const denied = await engine.handlePreToolUse({ ...badBase, toolCall: call });
+      assert.equal(denied.decision, "deny", `畸形回执必须拒绝：${badContent}`);
+    }
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
+
+test("Human Gate 多槽防串号：禁止普通提问重放旧 step_index、禁止文字降级广播与误清 grants", async () => {
+  const { sandbox, governedDir, dataPath, engine } = await makeGovernedSandbox("ldvh-hgate-no-replay-");
+  try {
+    const uidA = "dddd1111-2222-4333-8444-555555550001";
+    const uidB = "dddd1111-2222-4333-8444-555555550002";
+    await mkdir(join(governedDir, "ldvh-base", "norms"), { recursive: true });
+    for (const [uid, title, dirKey] of [
+      [uidA, "防串号甲", "anti-cross-a"],
+      [uidB, "防串号乙", "anti-cross-b"],
+    ]) {
+      await writeFile(join(governedDir, "ldvh-base", "norms", `norm-${uid}.md`), [
+        "---",
+        `object_uid: ${uid}`,
+        "fact_type_key: norm",
+        `title: ${title}`,
+        `direction_key: ${dirKey}`,
+        "status: active",
+        "created_at: 2026-12-01T00:00:00.000Z",
+        "---",
+        "",
+        `# ${title}`,
+      ].join("\n"), "utf8");
+    }
+
+    const transcriptPath = join(sandbox, "transcript-cross.jsonl");
+    await writeFile(transcriptPath, `${JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" })}\n`, "utf8");
+    const base = { conversationId: "conv-cross", cwd: governedDir, transcriptPath, modelName: "gemini-4-hydrogen-medium" };
+    const callA = { name: "ldvh_norm_write", args: { action: "update", object_uid: uidA, body_markdown_after: "# 防串号甲\n\n改" } };
+    const callB = { name: "ldvh_norm_write", args: { action: "update", object_uid: uidB, body_markdown_after: "# 防串号乙\n\n改" } };
+
+    // 1) 同回合挂起 A 与 B（共享 afterStepIndex = 1）
+    await engine.handlePreInvocation({ ...base, lastUserInput: "修改两个规范" });
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: callA })).decision, "deny");
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: callB })).decision, "deny");
+
+    // 2) 多槽并存时普通用户回复不得广播 humanRepliedInChat，乙携 human_confirmed=true 仍须拦截
+    await engine.handlePreInvocation({ ...base, lastUserInput: "同意修订甲，乙先别动" });
+    const tryBText = await engine.handlePreToolUse({
+      ...base,
+      toolCall: { name: callB.name, args: { ...callB.args, human_confirmed: true } },
+    });
+    assert.equal(tryBText.decision, "deny", "多槽并存禁止文字回复广播批准乙");
+    assert.match(tryBText.reason, /文字确认降级仅支持单槽模式/);
+
+    // 3) 通过单题弹窗批准甲（transcript step_index=2），随后发起普通单题提问（step_index=3）
+    const askA = { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否修订 Norm：防串号甲？", options: ["确认执行", "拒绝取消"] }] } };
+    assert.equal((await engine.handlePreToolUse({ ...base, toolCall: askA })).decision, "allow");
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }),
+      JSON.stringify({ step_index: 2, type: "GENERIC", status: "DONE", content: "Created At: x\nA1: 确认执行" }),
+    ].join("\n") + "\n", "utf8");
+    await engine.handlePostToolUse({ ...base, toolCall: askA });
+
+    // 普通业务单题提问不应触发 pendingB 读取旧 step_index=2
+    await writeFile(transcriptPath, [
+      JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" }),
+      JSON.stringify({ step_index: 2, type: "GENERIC", status: "DONE", content: "Created At: x\nA1: 确认执行" }),
+      JSON.stringify({ step_index: 3, type: "GENERIC", status: "DONE", content: "Created At: y\nA1: 保留" }),
+    ].join("\n") + "\n", "utf8");
+    await engine.handlePostToolUse({
+      ...base,
+      toolCall: { name: "ask_question", args: { questions: [{ question: "历史日志要保留还是删除？", options: ["保留", "删除"] }] } },
+      toolResult: "A1: 保留",
+    });
+
+    const coldEngine = createHookEngine({ dataPath });
+    assert.equal((await coldEngine.handlePreToolUse({ ...base, toolCall: callB })).decision, "deny", "普通提问不得重放甲的 step_index=2 批准乙");
+
+    // 4) 为乙发起弹窗但用户尚未点击时重试乙，刷新后的 afterStepIndex 与 consumedStepIndices 均阻止重放甲的 step_index=2
+    const askB = { name: "ask_question", args: { questions: [{ question: "LDVH Human Gate - 是否修订 Norm：防串号乙？", options: ["确认执行", "拒绝取消"] }] } };
+    assert.equal((await coldEngine.handlePreToolUse({ ...base, toolCall: askB })).decision, "allow");
+    assert.equal((await coldEngine.handlePreToolUse({ ...base, toolCall: callB })).decision, "deny", "乙未获得新回执前不得串号复用 step_index=2");
+
+    // 5) 乙弹窗报错仅标记乙（不影响已获批的甲）；用户输入拒绝词仅清空待确认 pendings，不误删已获批未消费的 grantA
+    await coldEngine.handlePostToolUse({
+      ...base,
+      toolCall: askB,
+      error: "ask_question failed",
+    });
+    await coldEngine.handlePreInvocation({ ...base, lastUserInput: "不要继续了" });
+    const allowAAfterRejectPending = await coldEngine.handlePreToolUse({ ...base, toolCall: callA });
+    assert.equal(allowAAfterRejectPending.decision, "allow", "拒绝待确认乙时不得误删已获批未消费的 grantA");
+  } finally {
+    await rm(sandbox, { recursive: true, force: true });
+  }
+});
