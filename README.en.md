@@ -47,7 +47,7 @@ All hosts share one data directory, **`~/.ldvh`** by default, so a goal recorded
 
 ## Core Pillars (LDVH 2.0)
 
-Goal planning (`Goal`) · Intent Board (`active / parked / idea / done / dropped` + zero-gate inbox & cross-branch view) · Path-bound pitfall reminders & compact Norm directory (zero lexical bloat) · Background zero-context pitfall capture (`ldvh-experience-recorder`) & read-only adversarial review (`ldvh-reviewer`).
+Goal planning (`Goal`) · Intents (`active / parked / idea / done / dropped` + zero-gate inbox & cross-branch view) · Path-bound pitfall reminders & compact Norm directory (zero lexical bloat) · Background zero-context pitfall capture (`ldvh-experience-recorder`) & read-only adversarial review (`ldvh-reviewer`).
 
 Two lines of defence: self-check → mechanical verification (CAS concurrency guard, post-write read-back, Git Gate; Human Gate grants survive failed validation retries until persisted).
 
@@ -87,14 +87,14 @@ node cli/ldvh.mjs migrate --project /abs/path/to/repo --apply --archive-reports
 ## Web dashboard
 
 - **Local, LAN & Remote**: The daemon listens on `0.0.0.0:3299` by default (random free port on conflict): `http://127.0.0.1:3299/ldvh/`. The Antigravity MCP App (`ui://ldvh/app.html`) is bundled as a self-contained single HTML file tunneling API calls via `ldvh_app_api_proxy`, so it works cleanly even on remote `antigravity.google.com`, with hot-reload and self-healing on sync/shutdown.
-- **Pages**: Intent Board (active/parked/idea flows, local inbox promotion, cross-branch view), Goal & Norms, Pitfall Radar (`paths`/`symbols` bindings & hit stats), Directory, Changes & Commits (deleted-file diffs in working tree & history, Chinese commits & signature inspection), Diagnostics (unified ledger reading `~/.ldvh/ldvh/gate-events.jsonl` across MCP / Hook / CLI / Git Gate with correlation trace lookup), Settings (Experience Accumulation card, native OS folder picker, three-row vertical project cards), and a 5-chapter Help guide (`/help`).
+- **Pages**: Intents (active/parked/idea flows, local inbox promotion, cross-branch view), Norms (active rules & Goal anchor), Pitfalls (`paths`/`symbols` bindings & hit stats), Directory, Changes & Commits (deleted-file diffs in working tree & history, Chinese commits & signature inspection), Diagnostics (unified ledger reading `~/.ldvh/ldvh/gate-events.jsonl` across MCP / Hook / CLI / Git Gate with correlation trace lookup), Settings (Experience Accumulation card, native OS folder picker, three-row vertical project cards), and a 3-view Help quick reference (`/help`).
 - **Prebuilt API**: `pnpm run build:dsh` outputs precompiled `web/api-js` and `web/shared-js` for instant startup.
 
-| Intent Board (Goal Anchor / Inbox / Active) | Pitfall Radar (Paths & Hit Stats) |
+| Intents (Goal Anchor / Inbox / Active) | Pitfalls (Paths & Hit Stats) |
 | :---: | :---: |
-| ![Intent Board](docs/screenshots/01-focus.png) | ![Pitfall Radar](docs/screenshots/02-facts.png) |
-| **Diagnostics & Multi-Channel Event Ledger** | **5-Chapter Interactive Help Guide** |
-| ![Diagnostics](docs/screenshots/03-diagnostics.png) | ![Help Guide](docs/screenshots/04-help.png) |
+| ![Intents](docs/screenshots/01-focus.png) | ![Pitfalls](docs/screenshots/02-facts.png) |
+| **Diagnostics & Multi-Channel Event Ledger** | **3-View Engineering Help Reference** |
+| ![Diagnostics](docs/screenshots/03-diagnostics.png) | ![Help](docs/screenshots/04-help.png) |
 
 ## Controlled commits & automatic signing
 

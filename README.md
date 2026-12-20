@@ -50,7 +50,7 @@ LDVH 给 AI 套一副工程缰绳：把目标、想法、规范、经验沉淀�
 | 价值 | 核心机制 | 作用 |
 | :--- | :--- | :--- |
 | 对齐 Vibe | 目标规划（Goal） | Goal 单例冻结项目长期目标陈述与达成边界 |
-| 对齐 Vibe | 意图指挥板（Intent 2.0） | 管理 `active` / `parked` / `idea` / `done` / `dropped` 主线，配合免门禁本机收件箱（`propose` / `promote`）与跨分支透视 |
+| 对齐 Vibe | 意图（Intent 2.0） | 管理 `active` / `parked` / `idea` / `done` / `dropped` 主线，配合免门禁本机收件箱（`propose` / `promote`）与跨分支透视 |
 | 对齐 Vibe | 路径精准提醒 & 轻量 Norm 目录 | 仅在读写文件时按 `paths` / `symbols` 精准弹出历史 Pitfall 提醒（零词法噪音），按会话增量推送轻量 Goal / Norm 目录 |
 | 协调 Coding | 后台经验沉淀 & 静默对抗复核 | 主控授权后台 `ldvh-experience-recorder` 查重/写入/软退役 Pitfall；高风险改动由只读 `ldvh-reviewer` 静默复核 |
 
@@ -105,14 +105,14 @@ node cli/ldvh.mjs migrate --project /abs/path/to/repo --apply --archive-reports
 ## Web 看板
 
 - **多端访问**：本地守护服务默认监听 `0.0.0.0:3299`（端口冲突自动顺延），本机与局域网设备均可访问 `http://127.0.0.1:3299/ldvh/`。Antigravity 面板内的 MCP App（`ui://ldvh/app.html`）采用单文件自包含打包并通过 `ldvh_app_api_proxy` 隧道代理请求，在远程 `antigravity.google.com` 同样全功能直连可用；插件同步或异常关闭时支持热重载与并发自愈。
-- **核心页面**：意图看板（活跃 / 搁置 / 灵感三态流转、本机收件箱认领与跨分支意图透视）、规范与目标、踩坑雷达（`paths` / `symbols` 绑定与命中统计）、目录、变更与提交（工作区/暂存区与历史已删文件 Diff 查看、中文提交与署名审计）、诊断（单页统一观测面板直读 `~/.ldvh/ldvh/gate-events.jsonl`，聚合 `MCP` / `Hook` / `CLI` / `Git Gate` 多渠道，支持关联追踪）、设置（「经验积累」开关、原生目录选择框与三层垂直布局的管辖项目卡片）以及 5 章节帮助手册（`/help`）。
+- **核心页面**：意图（活跃 / 搁置 / 灵感三态流转、本机收件箱认领与跨分支意图透视）、规范（生效规范清单与 Goal 边界）、经验（`paths` / `symbols` 绑定与命中统计）、目录、变更与提交（工作区/暂存区与历史已删文件 Diff 查看、中文提交与署名审计）、诊断（单页统一观测面板直读 `~/.ldvh/ldvh/gate-events.jsonl`，聚合 `MCP` / `Hook` / `CLI` / `Git Gate` 多渠道，支持关联追踪）、设置（「经验积累」开关、原生目录选择框与三层垂直布局的管辖项目卡片）以及精简 3 视图帮助速查（`/help`）。
 - **预编译直跑**：前端构建产物包含 `web/api-js` 与 `web/shared-js` 预编译后端，免实时转译启动。
 
-| 意图看板（Goal 锚点 / 待认领 / 推进中） | 踩坑雷达（paths/symbols 绑定与命中统计） |
+| 意图（Goal 锚点 / 待认领 / 推进中） | 经验（paths/symbols 绑定与命中统计） |
 | :---: | :---: |
-| ![意图看板](docs/screenshots/01-focus.png) | ![踩坑雷达](docs/screenshots/02-facts.png) |
-| **诊断与事件账（MCP / Hook / CLI / Git Gate）** | **五章节交互式帮助手册** |
-| ![诊断与事件账](docs/screenshots/03-diagnostics.png) | ![帮助手册](docs/screenshots/04-help.png) |
+| ![意图](docs/screenshots/01-focus.png) | ![经验](docs/screenshots/02-facts.png) |
+| **诊断与事件账（MCP / Hook / CLI / Git Gate）** | **3 视图工程速查帮助页** |
+| ![诊断与事件账](docs/screenshots/03-diagnostics.png) | ![帮助](docs/screenshots/04-help.png) |
 
 ## 中文无感 Git Gate 与自动署名
 

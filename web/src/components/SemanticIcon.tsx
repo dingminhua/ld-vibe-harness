@@ -5,35 +5,23 @@ import {
   CircleHelp,
   ClipboardCheck,
   Cog,
-  Combine,
   Compass,
   FileText,
   ClipboardList,
-  FolderPlus,
   GitCommit,
   Github,
   GitPullRequestArrow,
   FolderTree,
   Globe2,
   Info,
-  KeyRound,
-  Layers,
   LayoutDashboard,
-  Library,
   Lightbulb,
   Link2,
-  MapPinned,
-  PackageCheck,
-  Rocket,
   Ruler,
   ShieldCheck,
   Sparkles,
-  Sprout,
   Target,
-  Telescope,
   UserRound,
-  Users,
-  Waypoints,
   Workflow,
   type LucideProps,
 } from 'lucide-react';
@@ -69,40 +57,23 @@ export const NAV_ICONS: Record<string, SemanticIconComponent> = {
   projectFiles: FolderTree,
   changes: GitPullRequestArrow,
   changelog: GitHubSilhouetteIcon,
-  help: MapPinned,
+  help: CircleHelp,
   diagnostics: Activity,
   federation: Globe2,
   settings: Cog,
 };
 
 // eslint-disable-next-line react-refresh/only-export-components
-export const SYSTEM_ICONS: Record<string, SemanticIconComponent> = {
-  goalPlanning: Waypoints,
-  intentRecord: Sprout,
-  researchAbsorb: Telescope,
-  dualRecall: Combine,
-  experience: Library,
-};
-
-// eslint-disable-next-line react-refresh/only-export-components
 export const HELP_TAB_ICONS: Record<string, SemanticIconComponent> = {
-  quickstart: Rocket,
-  facts: Layers,
-  guards: ShieldCheck,
-  workspace: Compass,
-  verify: ClipboardCheck,
+  overview: Compass,
+  workflow: ShieldCheck,
+  reference: ClipboardCheck,
 };
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const HELP_ICONS: Record<string, SemanticIconComponent> = {
   ai: BrainCircuit,
   human: UserRound,
-  amplify: Users,
-  inquiry: CircleHelp,
-  plan: ClipboardCheck,
-  authorization: KeyRound,
-  handover: PackageCheck,
-  registration: FolderPlus,
   info: Info,
 };
 

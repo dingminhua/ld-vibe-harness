@@ -37,6 +37,7 @@ const NAV_GROUPS: readonly (readonly NavItem[])[] = [
   [
     { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: NAV_ICONS.diagnostics },
     { to: '/settings', labelKey: 'nav.settings', icon: NAV_ICONS.settings },
+    { to: '/help', labelKey: 'nav.help', icon: NAV_ICONS.help },
   ],
 ];
 
